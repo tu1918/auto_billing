@@ -120,7 +120,7 @@ void main() {
     expect(session.view.receivablesCents, 20000);
     expect(session.view.externalPayablesCents, 8000);
     expect(session.view.balancesCents['acct:零钱'], 100000);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('手动往来的状态文案区分待收与待还', () async {
@@ -153,13 +153,13 @@ void main() {
         ),
       );
     });
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     clock.value = t0.add(const Duration(minutes: 1));
 
     final id = await AdvanceUseCase(session: session)
         .markPayable(txnId: txn.id, externalParty: '小李', reason: '临时周转');
 
-    final origin = session.view.txns.single;
+    final origin = session.view.txnsOf().single;
     final borrow = session.view.borrows.single;
     expect(borrow.id, id);
     expect(borrow.isPayable, isTrue);

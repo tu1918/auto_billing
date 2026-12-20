@@ -25,7 +25,7 @@ void main() {
       initialSavedCents: 1000000,
       initialSavedNote: '现有存款划拨',
     );
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(session.view.balancesCents, isEmpty);
     final summary = session.planView.summaryById(id)!;
     expect(summary.funding!.savedCents, 1000000);
@@ -203,7 +203,7 @@ void main() {
       expectedAt: DateTime(2026, 12, 20),
       planId: id,
     );
-    final before = session.view.txns.length;
+    final before = session.view.txnsOf().length;
 
     await lifecycle.delete(id);
 
@@ -213,6 +213,6 @@ void main() {
       session.planning.flows.firstWhere((flow) => flow.spec.id == flowId).planId,
       isNull,
     );
-    expect(session.view.txns.length, before);
+    expect(session.view.txnsOf().length, before);
   });
 }

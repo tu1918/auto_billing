@@ -39,7 +39,7 @@ void main() {
 
     expect(session.fundingAllocations.single.id, allocationId);
     expect(session.fundingAllocations.single.amountCents, 30000);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(session.view.balancesCents, isEmpty);
   });
 

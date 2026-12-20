@@ -103,8 +103,8 @@ void main() {
         .single;
     expect(event.eventKind, WechatTransferEventKind.initiated);
     expect(event.sourceRawId, 'raw:old');
-    expect(session.view.txns.single.id, 'txn:wechat:raw:old:out');
-    expect(session.view.txns.single.status, TxnStatus.pending);
+    expect(session.view.txnsOf().single.id, 'txn:wechat:raw:old:out');
+    expect(session.view.txnsOf().single.status, TxnStatus.pending);
   });
 
   test('R-02 非转账页与已是最新事件版本的 raw 不重放', () async {

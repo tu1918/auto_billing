@@ -227,7 +227,7 @@ void main() {
       expect(report.stored, 1);
       final parsed = session.evidence.parsedByRaw['raw:method-1'];
       expect(parsed?.paymentMethod?.method, '工商银行储蓄卡(5590)');
-      expect(session.view.txns, isEmpty);
+      expect(session.view.txnsOf(), isEmpty);
     },
   );
 
@@ -273,7 +273,7 @@ void main() {
 
       await useCase();
 
-      final txn = session.view.txns.single;
+      final txn = session.view.txnsOf().single;
       expect(txn.accountId, 'acct:工商银行储蓄卡(5590)');
       expect(txn.accountInferred, isFalse);
       expect(
@@ -342,7 +342,7 @@ void main() {
 
     await useCase();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.accountId, 'acct:支付宝余额');
     expect(txn.accountInferred, isTrue);
     final cancelled = session.evidence.parsedByRaw['raw:cancel-1'];
@@ -397,10 +397,10 @@ void main() {
 
     await useCase();
 
-    final first = session.view.txns.firstWhere(
+    final first = session.view.txnsOf().firstWhere(
       (txn) => txn.amountCents == 8990,
     );
-    final second = session.view.txns.firstWhere(
+    final second = session.view.txnsOf().firstWhere(
       (txn) => txn.amountCents == 1200,
     );
     expect(first.accountId, 'acct:工商银行储蓄卡(5590)');
@@ -446,7 +446,7 @@ void main() {
 
     await useCase();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.accountId, 'acct:支付宝余额');
     expect(txn.accountInferred, isTrue);
   });
@@ -502,7 +502,7 @@ void main() {
       diagnostics: RecordingDiagnostics(),
     )();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.accountId, 'acct:工商银行');
     expect(txn.accountInferred, isFalse);
   });
@@ -558,7 +558,7 @@ void main() {
       diagnostics: RecordingDiagnostics(),
     )();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.accountId, 'acct:工商银行储蓄卡(5590)');
     expect(txn.accountInferred, isFalse);
   });

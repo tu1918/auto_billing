@@ -486,7 +486,7 @@ void main() {
       occurredAt: DateTime(2026, 11, 22),
       counterparty: '便利店',
     );
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
 
     await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
     await tester.pumpAndSettle();

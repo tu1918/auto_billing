@@ -141,7 +141,7 @@ void main() {
     expect(report.parsed, 1);
     expect(report.failed, 0);
     expect(report.newTxns, 1);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect((await inbox.find(bill.id))!.state, BillInboxState.parsed);
     expect(
       passwords.book.boundCode(

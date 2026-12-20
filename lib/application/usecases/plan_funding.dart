@@ -234,7 +234,7 @@ final class PlanFundingUseCase {
     required int amountCents,
   }) async {
     await session.run((tx) async {
-      final txn = session.view.txns
+      final txn = session.view.txnsOf()
           .where((value) => value.id == txnId)
           .firstOrNull;
       if (txn == null) throw ArgumentError('流水不存在');
@@ -296,7 +296,7 @@ final class PlanFundingUseCase {
     await session.run((tx) async {
       final node = derivePlanBudgetView(tx.evidence).byId(nodeId);
       if (node == null) throw ArgumentError('计划预算不存在');
-      final txnsById = {for (final txn in session.view.txns) txn.id: txn};
+      final txnsById = {for (final txn in session.view.txnsOf()) txn.id: txn};
       final funding = derivePlanFundingView(tx.evidence);
 
       final prepared =
@@ -345,7 +345,7 @@ final class PlanFundingUseCase {
       if (amountCents <= 0) throw ArgumentError('关联金额必须大于 0');
       final node = derivePlanBudgetView(tx.evidence).byId(nodeId);
       if (node == null) throw ArgumentError('计划预算不存在');
-      final txn = session.view.txns
+      final txn = session.view.txnsOf()
           .where((value) => value.id == txnId)
           .firstOrNull;
       if (txn == null) throw ArgumentError('流水不存在');

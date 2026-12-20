@@ -22,7 +22,7 @@ void main() {
     expect(op.planId, id);
     expect(op.version.effectiveFrom, DateTime(2026, 11, 1));
     expect(op.version.categoryId, 'cat:expense.food');
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('BU-02 类目方向不一致时拒绝创建', () async {

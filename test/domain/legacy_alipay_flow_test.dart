@@ -56,7 +56,7 @@ LedgerView viewWith(int parserVersion) => derive(
 
 void main() {
   test('L-01 旧版支付宝「不计收支」的商户消费按支出重算', () {
-    final txns = viewWith(1).txns;
+    final txns = viewWith(1).txnsOf();
     expect(txns, hasLength(2));
     expect(txns[0].description, '公共服务平台餐厅');
     expect(txns[0].flow, FlowKind.expense);
@@ -66,7 +66,7 @@ void main() {
   });
 
   test('L-02 新版本解析器按分类给出的结果不再被兼容规则改写', () {
-    final txns = viewWith(2).txns;
+    final txns = viewWith(2).txnsOf();
     expect(txns.first.flow, FlowKind.transfer);
   });
 }

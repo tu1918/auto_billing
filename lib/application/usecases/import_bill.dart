@@ -196,7 +196,7 @@ final class ImportBillUseCase {
         );
       }
     }
-    for (final txn in _session.view.txns) {
+    for (final txn in _session.view.txnsOf()) {
       if (!txn.id.startsWith('transferMark:') ||
           txn.externalId == null ||
           txn.externalId!.isEmpty) {
@@ -213,7 +213,7 @@ final class ImportBillUseCase {
         '${canonicalAccountHint(hint)}\u0000$amountCents\u0000${direction.name}';
 
     final generatedTransferLegs = <String, List<_TransferLeg>>{};
-    for (final txn in _session.view.txns) {
+    for (final txn in _session.view.txnsOf()) {
       if (!txn.id.startsWith('transferMark:') ||
           txn.flow != FlowKind.transfer) {
         continue;
@@ -273,7 +273,7 @@ final class ImportBillUseCase {
       }
       final match = matchImportDraft(
         draft: draft,
-        txns: _session.view.txns,
+        txns: _session.view.txnsOf(),
         rawId: rawId,
         mergeWindow: _session.config.mergeWindow,
       );

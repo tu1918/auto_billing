@@ -479,7 +479,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
   _CaptureReviewPage get _sheet => widget.sheet;
 
   Txn get _currentTxn =>
-      _sheet.session.view.txns
+      _sheet.session.view.txnsOf()
           .where((txn) => txn.id == widget.txn.id)
           .firstOrNull ??
       widget.txn;

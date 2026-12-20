@@ -97,7 +97,7 @@ void main() {
       counterparty: '便利店',
       description: '午饭',
     );
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
 
     // 方向一致的支出计划。
     final food = await _createNode(
@@ -145,7 +145,7 @@ void main() {
     );
 
     final balanceBefore = session.view.balancesCents[accountId];
-    final txnCountBefore = session.view.txns.length;
+    final txnCountBefore = session.view.txnsOf().length;
 
     expect(find.byKey(const ValueKey('txn-plan-link')), findsOneWidget);
     expect(find.text('选计划'), findsOneWidget);
@@ -177,7 +177,7 @@ void main() {
     expect(settlement.path, contains(food.id));
     expect(session.planFunding.actualPaidByNode(food.id), 30000);
     // 归属不重复记账：不写新流水，也不改变余额。
-    expect(session.view.txns, hasLength(txnCountBefore));
+    expect(session.view.txnsOf(), hasLength(txnCountBefore));
     expect(session.view.balancesCents[accountId], balanceBefore);
 
     // 详情里的计划行显示已归属的计划与金额。
@@ -219,7 +219,7 @@ void main() {
       direction: Direction.outflow,
       occurredAt: DateTime(2026, 12, 15, 12),
     );
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     final inside = await _createNode(
       session,
       title: '本月预算',
@@ -259,7 +259,7 @@ void main() {
       direction: Direction.outflow,
       occurredAt: DateTime(2026, 12, 15, 12),
     );
-    final transfer = session.view.txns.firstWhere(
+    final transfer = session.view.txnsOf().firstWhere(
       (value) => value.flow == FlowKind.excluded,
     );
     expect(txnPlanCandidates(session, transfer), isEmpty);
@@ -274,7 +274,7 @@ void main() {
       direction: Direction.outflow,
       occurredAt: DateTime(2026, 12, 15, 12),
     );
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     final node = await _createNode(
       session,
       title: '餐饮预算',

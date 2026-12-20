@@ -171,7 +171,7 @@ final class AdvanceUseCase {
     String? reason,
     bool settleToOrigin = true,
   }) async {
-    final txn = session.view.txns.where((item) => item.id == txnId).firstOrNull;
+    final txn = session.view.txnsOf().where((item) => item.id == txnId).firstOrNull;
     if (txn == null) throw ArgumentError('流水不存在');
     if (!txn.isEffective || txn.direction != Direction.outflow) {
       throw ArgumentError('只有有效的出账流水可以标记为可报销');
@@ -225,7 +225,7 @@ final class AdvanceUseCase {
     String? reason,
     bool settleToOrigin = true,
   }) async {
-    final txn = session.view.txns.where((item) => item.id == txnId).firstOrNull;
+    final txn = session.view.txnsOf().where((item) => item.id == txnId).firstOrNull;
     if (txn == null) throw ArgumentError('流水不存在');
     if (!txn.isEffective || txn.direction != Direction.inflow) {
       throw ArgumentError('只有有效的入账流水可以标记为待还');
@@ -388,7 +388,7 @@ final class AdvanceUseCase {
     }
 
     if (linked != null && linked.isNotEmpty) {
-      final txn = session.view.txns
+      final txn = session.view.txnsOf()
           .where((item) => item.id == linked)
           .firstOrNull;
       if (txn == null) throw ArgumentError('关联流水不存在');

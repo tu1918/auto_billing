@@ -99,7 +99,7 @@ void main() {
     await subject.run((tx) async {
       tx.append((id, now) => parsedOp(id, now));
     });
-    expect(subject.view.txns, hasLength(1));
+    expect(subject.view.txnsOf(), hasLength(1));
   });
 
   test('L-05 用例抛异常时不写入也不改视图', () async {
@@ -113,6 +113,6 @@ void main() {
       throwsA(isA<StateError>()),
     );
     expect(await store.readAll(), isEmpty);
-    expect(subject.view.txns, isEmpty);
+    expect(subject.view.txnsOf(), isEmpty);
   });
 }

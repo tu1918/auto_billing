@@ -86,7 +86,7 @@ final class SmartRepaymentPlanUseCase {
     if (profile.direction != SmartRepaymentDirection.payable) {
       throw ArgumentError('只有待还计划可以归集消费');
     }
-    final txn = session.view.txns.where((item) => item.id == txnId).firstOrNull;
+    final txn = session.view.txnsOf().where((item) => item.id == txnId).firstOrNull;
     if (txn == null) throw ArgumentError('流水不存在');
     if (!txn.isEffective || txn.flow != FlowKind.expense) {
       throw ArgumentError('只有有效的消费支出可以加入还款计划');
@@ -230,7 +230,7 @@ final class SmartRepaymentPlanUseCase {
 
   int _openingForAssignment(String accountId, Txn current, DateTime now) {
     var signed = 0;
-    for (final item in session.view.txns) {
+    for (final item in session.view.txnsOf()) {
       if (!item.isEffective || item.isAccountUnread || !item.affectsBalance) {
         continue;
       }

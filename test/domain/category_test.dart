@@ -68,7 +68,7 @@ void main() {
       ]),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.categoryId, 'cat:expense.food');
     expect(txn.categoryPath, '餐饮');
     expect(txn.categorySource, CategorySource.bill);
@@ -89,7 +89,7 @@ void main() {
       ]),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.categoryId, 'cat:expense.food.takeout');
     expect(txn.categoryPath, '餐饮 / 外卖');
     expect(txn.categorySource, CategorySource.keyword);
@@ -110,7 +110,7 @@ void main() {
       ]),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.categoryId, 'cat:expense.transport.taxi');
     expect(txn.categoryPath, '交通 / 打车');
     expect(txn.categorySource, CategorySource.user);
@@ -139,8 +139,8 @@ void main() {
       ]),
     );
 
-    final first = view.txns.firstWhere((txn) => txn.id == 'txn:r1:1');
-    final second = view.txns.firstWhere((txn) => txn.id == 'txn:r1:2');
+    final first = view.txnsOf().firstWhere((txn) => txn.id == 'txn:r1:1');
+    final second = view.txnsOf().firstWhere((txn) => txn.id == 'txn:r1:2');
     expect(first.categoryId, 'cat:expense.housing.repair');
     expect(second.categoryId, 'cat:expense.housing.repair');
     expect(second.categorySource, CategorySource.merchant);
@@ -160,9 +160,9 @@ void main() {
       ]),
     );
 
-    expect(view.txns.single.categoryId, isNull);
-    expect(view.txns.single.categoryPath, isNull);
-    expect(view.txns.single.categorySource, CategorySource.none);
+    expect(view.txnsOf().single.categoryId, isNull);
+    expect(view.txnsOf().single.categoryPath, isNull);
+    expect(view.txnsOf().single.categorySource, CategorySource.none);
   });
 
   test('C-06 收入按收入类目归类', () {
@@ -187,8 +187,8 @@ void main() {
       ]),
     );
 
-    final wage = view.txns.firstWhere((txn) => txn.id == 'txn:r1:1');
-    final reimbursement = view.txns.firstWhere((txn) => txn.id == 'txn:r1:2');
+    final wage = view.txnsOf().firstWhere((txn) => txn.id == 'txn:r1:1');
+    final reimbursement = view.txnsOf().firstWhere((txn) => txn.id == 'txn:r1:2');
     expect(wage.categoryId, 'cat:income.salary.wage');
     expect(wage.categoryPath, '工资 / 工资');
     expect(reimbursement.categoryId, 'cat:income.reimbursement.reimbursement');
@@ -217,7 +217,7 @@ void main() {
       ]),
     );
 
-    expect(view.txns.every((txn) => txn.categoryId == null), isTrue);
+    expect(view.txnsOf().every((txn) => txn.categoryId == null), isTrue);
   });
 
   test('C-08 停用类目不再自动命中', () {
@@ -242,7 +242,7 @@ void main() {
       ]),
     );
 
-    expect(view.txns.single.categoryId, isNull);
+    expect(view.txnsOf().single.categoryId, isNull);
   });
 
   test('C-09 用户自定义类目可以参与分类与展示', () {
@@ -269,7 +269,7 @@ void main() {
       ]),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.categoryId, 'custom-pet');
     expect(txn.categoryPath, '购物 / 宠物');
     expect(

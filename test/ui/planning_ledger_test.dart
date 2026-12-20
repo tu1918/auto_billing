@@ -162,7 +162,7 @@ void main() {
     );
     await planning.linkSettlement(
       futureFlowId: doneId,
-      txnId: session.view.txns.last.id,
+      txnId: session.view.txnsOf().last.id,
       amountCents: 12000,
     );
 

@@ -47,7 +47,7 @@ List<AdvanceMatchCandidate> matchAdvances(
       const Duration(days: 30),
     );
     final party = _normalize(borrow.externalParty ?? '');
-    for (final txn in view.txns) {
+    for (final txn in view.txnsOf()) {
       if (!txn.isEffective ||
           txn.direction != expectedDirection ||
           txn.advanceId != null) {

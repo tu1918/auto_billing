@@ -177,7 +177,7 @@ Future<LedgerSession> sessionWith(List<Op> ops) async {
 void main() {
   test('待入账确认可同时补充字段并标记复核完成', () async {
     final session = await sessionWith(singleOutflowOps());
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
 
     await EditTxnUseCase(session: session)(
       txnId: txn.id,
@@ -187,7 +187,7 @@ void main() {
       completeReview: true,
     );
 
-    final updated = session.view.txns.single;
+    final updated = session.view.txnsOf().single;
     expect(updated.counterparty, '咖啡店');
     expect(updated.description, '早餐咖啡');
     expect(
@@ -198,7 +198,7 @@ void main() {
 
   test('修改流水日期时间写 occurredAt 字段锁并立即生效', () async {
     final session = await sessionWith(singleOutflowOps());
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     final changed = DateTime(2026, 11, 8, 9, 45);
 
     await EditTxnUseCase(session: session)(txnId: txn.id, occurredAt: changed);
@@ -207,12 +207,12 @@ void main() {
     expect(lock.txnId, txn.id);
     expect(lock.field, 'occurredAt');
     expect(lock.value, changed.toIso8601String());
-    expect(session.view.txns.single.occurredAt, changed);
+    expect(session.view.txnsOf().single.occurredAt, changed);
   });
 
   test('A-01 改状态写一条 flow 字段锁并立即生效', () async {
     final session = await sessionWith(duplicateOps());
-    final txn = session.view.txns.first;
+    final txn = session.view.txnsOf().first;
 
     await EditTxnUseCase(session: session)(
       txnId: txn.id,
@@ -224,7 +224,7 @@ void main() {
     expect(lock.field, 'flow');
     expect(lock.value, 'excluded');
     expect(
-      session.view.txns.firstWhere((item) => item.id == txn.id).flow,
+      session.view.txnsOf().firstWhere((item) => item.id == txn.id).flow,
       FlowKind.excluded,
     );
   });
@@ -242,7 +242,7 @@ void main() {
 
   test('A-03 确认合并后只保留一笔', () async {
     final session = await sessionWith(duplicateOps());
-    final ids = [for (final txn in session.view.txns) txn.id];
+    final ids = [for (final txn in session.view.txnsOf()) txn.id];
 
     await ConfirmTxnMergeUseCase(session: session)(ids);
 
@@ -250,7 +250,7 @@ void main() {
       session.evidence.decisions.whereType<TxnMergeConfirmed>(),
       hasLength(1),
     );
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(
       session.view.pending.where(
         (item) => item.kind == PendingKind.mergeCandidate,
@@ -261,7 +261,7 @@ void main() {
 
   test('A-03b 人工合并记录保留的是哪一笔', () async {
     final session = await sessionWith(duplicateOps());
-    final ids = [for (final txn in session.view.txns) txn.id];
+    final ids = [for (final txn in session.view.txnsOf()) txn.id];
     final keep = ids.last;
 
     await ConfirmTxnMergeUseCase(session: session)(ids, keepTxnId: keep);
@@ -270,12 +270,12 @@ void main() {
         .whereType<TxnMergeConfirmed>()
         .single;
     expect(decision.keepTxnId, keep);
-    expect(session.view.txns.single.id, keep);
+    expect(session.view.txnsOf().single.id, keep);
   });
 
   test('A-03c 保留的流水必须在合并组里', () async {
     final session = await sessionWith(duplicateOps());
-    final ids = [for (final txn in session.view.txns) txn.id];
+    final ids = [for (final txn in session.view.txnsOf()) txn.id];
 
     await expectLater(
       ConfirmTxnMergeUseCase(session: session)(ids, keepTxnId: 'txn:不存在'),
@@ -285,7 +285,7 @@ void main() {
 
   test('A-04 拒绝合并后保留两笔且不再提示', () async {
     final session = await sessionWith(duplicateOps());
-    final ids = [for (final txn in session.view.txns) txn.id];
+    final ids = [for (final txn in session.view.txnsOf()) txn.id];
 
     await RejectTxnMergeUseCase(session: session)(ids);
 
@@ -293,7 +293,7 @@ void main() {
       session.evidence.decisions.whereType<TxnMergeRejected>(),
       hasLength(1),
     );
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txnsOf(), hasLength(2));
     expect(
       session.view.pending.where(
         (item) => item.kind == PendingKind.mergeCandidate,
@@ -325,8 +325,8 @@ void main() {
     final added = session.evidence.decisions.whereType<TxnAdded>().single;
     expect(added.accountHint, '现金');
     expect(added.direction, Direction.outflow);
-    expect(session.view.txns.single.id, 'manual:$createdId');
-    expect(session.view.txns.single.description, '晚饭');
+    expect(session.view.txnsOf().single.id, 'manual:$createdId');
+    expect(session.view.txnsOf().single.description, '晚饭');
     expect(session.view.expenseCents(DateTime(2026, 11)), 2550);
   });
 
@@ -345,7 +345,7 @@ void main() {
 
     final added = session.evidence.decisions.whereType<TxnAdded>().single;
     expect(added.categoryId, 'cat:expense.food.lunch');
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.categoryId, 'cat:expense.food.lunch');
     expect(txn.categoryPath, '餐饮 / 午餐');
     expect(txn.categorySource, CategorySource.user);
@@ -365,7 +365,7 @@ void main() {
       ),
       throwsArgumentError,
     );
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('A-07 收入方向由状态决定，不计入只留记录不动余额', () async {
@@ -415,7 +415,7 @@ void main() {
     expect(transfer.fromAccountHint, '招商银行储蓄卡');
     expect(transfer.toAccountHint, '零钱');
     expect(transfer.needsRepay, isTrue);
-    expect(session.view.txns, hasLength(3));
+    expect(session.view.txnsOf(), hasLength(3));
     expect(session.view.groups, hasLength(1));
     expect(session.view.borrows.single.outstandingCents, 2550);
     expect(session.view.expenseCents(DateTime(2026, 11)), 2550);
@@ -441,7 +441,7 @@ void main() {
 
     expect(session.evidence.decisions.whereType<TxnAdded>(), isEmpty);
     expect(session.evidence.decisions.whereType<TransferAdded>(), hasLength(1));
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txnsOf(), hasLength(2));
     expect(session.view.groups, hasLength(1));
     expect(session.view.expenseCents(DateTime(2026, 11)), 0);
     expect(session.view.incomeCents(DateTime(2026, 11)), 0);
@@ -479,12 +479,12 @@ void main() {
       ),
       throwsArgumentError,
     );
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('A-17 已有流水可以改为资金转移并设置补回', () async {
     final session = await sessionWith(twoAccountOps());
-    final txn = session.view.txns.firstWhere(
+    final txn = session.view.txnsOf().firstWhere(
       (item) => item.accountId == 'acct:零钱',
     );
 
@@ -497,10 +497,10 @@ void main() {
     );
 
     expect(
-      session.view.txns.firstWhere((item) => item.id == txn.id).flow,
+      session.view.txnsOf().firstWhere((item) => item.id == txn.id).flow,
       FlowKind.transfer,
     );
-    final mirror = session.view.txns.singleWhere(
+    final mirror = session.view.txnsOf().singleWhere(
       (item) => item.accountId == 'acct:银行卡' && item.flow == FlowKind.transfer,
     );
     expect(mirror.direction, Direction.inflow);
@@ -520,7 +520,7 @@ void main() {
 
   test('A-18 取消补回后只保留资金转移状态', () async {
     final session = await sessionWith(twoAccountOps());
-    final txn = session.view.txns.firstWhere(
+    final txn = session.view.txnsOf().firstWhere(
       (item) => item.accountId == 'acct:零钱',
     );
     final edit = EditTxnUseCase(session: session);
@@ -545,14 +545,14 @@ void main() {
     expect(session.view.borrows, isEmpty);
     expect(session.view.borrowPositionsCents, isEmpty);
     expect(
-      session.view.txns.firstWhere((item) => item.id == txn.id).flow,
+      session.view.txnsOf().firstWhere((item) => item.id == txn.id).flow,
       FlowKind.transfer,
     );
   });
 
   test('A-19 补回需要两个不同且存在的账户', () async {
     final session = await sessionWith(twoAccountOps());
-    final txn = session.view.txns.firstWhere(
+    final txn = session.view.txnsOf().firstWhere(
       (item) => item.accountId == 'acct:零钱',
     );
     final edit = EditTxnUseCase(session: session);
@@ -591,7 +591,7 @@ void main() {
 
   test('A-09 改为收入时方向与余额一起翻正', () async {
     final session = await sessionWith(singleOutflowOps());
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(session.view.balancesCents[txn.accountId], -1200);
 
     await EditTxnUseCase(session: session)(
@@ -599,7 +599,7 @@ void main() {
       flow: FlowKind.income,
     );
 
-    final income = session.view.txns.single;
+    final income = session.view.txnsOf().single;
     expect(income.flow, FlowKind.income);
     expect(income.direction, Direction.inflow);
     expect(session.view.balancesCents[txn.accountId], 1200);
@@ -610,14 +610,14 @@ void main() {
     );
 
     // 「不计入」不带方向信息：回到原始解析出的方向，只影响统计口径。
-    final excluded = session.view.txns.single;
+    final excluded = session.view.txnsOf().single;
     expect(excluded.direction, Direction.outflow);
     expect(session.view.balancesCents[txn.accountId], -1200);
   });
 
   test('A-10 改账户写 accountId 字段锁，余额跟着迁移', () async {
     final session = await sessionWith(twoAccountOps());
-    final txn = session.view.txns.firstWhere(
+    final txn = session.view.txnsOf().firstWhere(
       (item) => item.accountId == 'acct:零钱',
     );
     const target = 'acct:银行卡';
@@ -628,7 +628,7 @@ void main() {
     expect(lock.field, 'accountId');
     expect(lock.value, target);
     expect(
-      session.view.txns.firstWhere((item) => item.id == txn.id).accountId,
+      session.view.txnsOf().firstWhere((item) => item.id == txn.id).accountId,
       target,
     );
     expect(session.view.balancesCents['acct:零钱'], 0);
@@ -637,7 +637,7 @@ void main() {
 
   test('A-11 改对方写 counterparty 字段锁并立即生效', () async {
     final session = await sessionWith(twoAccountOps());
-    final txn = session.view.txns.first;
+    final txn = session.view.txnsOf().first;
 
     await EditTxnUseCase(session: session)(txnId: txn.id, counterparty: '街角咖啡');
 
@@ -645,14 +645,14 @@ void main() {
     expect(lock.field, 'counterparty');
     expect(lock.value, '街角咖啡');
     expect(
-      session.view.txns.firstWhere((item) => item.id == txn.id).counterparty,
+      session.view.txnsOf().firstWhere((item) => item.id == txn.id).counterparty,
       '街角咖啡',
     );
   });
 
   test('A-11b 改标题、金额与说明写字段锁并立即生效', () async {
     final session = await sessionWith(twoAccountOps());
-    final txn = session.view.txns.first;
+    final txn = session.view.txnsOf().first;
 
     await EditTxnUseCase(session: session)(
       txnId: txn.id,
@@ -667,7 +667,7 @@ void main() {
       'amountCents',
       'description',
     ]);
-    final changed = session.view.txns.firstWhere((item) => item.id == txn.id);
+    final changed = session.view.txnsOf().firstWhere((item) => item.id == txn.id);
     expect(changed.displayTitle, '街角咖啡');
     expect(changed.amountCents, 8880);
     expect(changed.description, '和朋友');
@@ -676,7 +676,7 @@ void main() {
 
   test('A-11c 编辑金额必须大于 0', () async {
     final session = await sessionWith(twoAccountOps());
-    final txn = session.view.txns.first;
+    final txn = session.view.txnsOf().first;
 
     await expectLater(
       EditTxnUseCase(session: session)(txnId: txn.id, amountCents: 0),
@@ -686,7 +686,7 @@ void main() {
 
   test('A-12 未知账户不能写入', () async {
     final session = await sessionWith(twoAccountOps());
-    final txn = session.view.txns.first;
+    final txn = session.view.txnsOf().first;
 
     await expectLater(
       EditTxnUseCase(session: session)(txnId: txn.id, accountId: 'acct:不存在'),
@@ -697,11 +697,11 @@ void main() {
   test('A-13 手改收支状态能压过自动配对出的转账', () async {
     final session = await sessionWith(transferPairOps());
     expect(
-      session.view.txns.map((item) => item.flow),
+      session.view.txnsOf().map((item) => item.flow),
       everyElement(FlowKind.transfer),
     );
 
-    final outgoing = session.view.txns.firstWhere(
+    final outgoing = session.view.txnsOf().firstWhere(
       (item) => item.direction == Direction.outflow,
     );
     await EditTxnUseCase(session: session)(
@@ -709,7 +709,7 @@ void main() {
       flow: FlowKind.expense,
     );
 
-    final changed = session.view.txns.firstWhere(
+    final changed = session.view.txnsOf().firstWhere(
       (item) => item.id == outgoing.id,
     );
     expect(changed.flow, FlowKind.expense);

@@ -406,7 +406,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.amountCents, 3000);
     final settlement = session.planFunding.settlements.single;
     expect(settlement.nodeId, budget.id);

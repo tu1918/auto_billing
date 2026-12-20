@@ -45,7 +45,7 @@ void main() {
       const DerivationConfig(accountTrackingEnabled: false),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.accountId, isNull);
     expect(txn.effects.accountDeltaCents, 0);
     expect(txn.effects.economicExpenseCents, 1250);
@@ -74,7 +74,7 @@ void main() {
     );
 
     expect(txnId, isNotNull);
-    expect(session.view.txns.single.accountId, isNull);
+    expect(session.view.txnsOf().single.accountId, isNull);
     expect(session.view.expenseCents(_t0), 1250);
   });
 

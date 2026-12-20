@@ -7,7 +7,6 @@ import 'package:flowledger/application/recognition/recognition_registry.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
-import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
@@ -15,7 +14,6 @@ import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/domain/parser/sms.dart';
-import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/diagnostics.dart';
@@ -107,7 +105,6 @@ CaptureEventsUseCase useCaseWith(
   LedgerSession session,
   BillingWatcher watcher,
   Diagnostics diagnostics, {
-  UiPrefsUseCase? uiPrefs,
   CsvParseResult Function(CapturedEvent event)? notify,
 }) => CaptureEventsUseCase(
   session: session,
@@ -143,7 +140,6 @@ CaptureEventsUseCase useCaseWith(
     ),
   ]),
   diagnostics: diagnostics,
-  uiPrefs: uiPrefs,
 );
 
 CapturedEvent notification({
@@ -246,9 +242,9 @@ void main() {
     final parsed = session.evidence.parsedByRaw['raw:e1'];
     expect(parsed!.parserVersion, 7);
     expect(parsed.drafts, hasLength(1));
-    expect(session.view.txns.single.amountCents, 1200);
-    expect(session.view.txns.single.accountId, 'acct:零钱');
-    expect(session.view.txns.single.description, '微信支付通知');
+    expect(session.view.txnsOf().single.amountCents, 1200);
+    expect(session.view.txnsOf().single.accountId, 'acct:零钱');
+    expect(session.view.txnsOf().single.description, '微信支付通知');
 
     expect(
       diagnostics.logs.where((entry) => entry.event == 'capture.event'),
@@ -261,7 +257,7 @@ void main() {
     final created = diagnostics.logs
         .where((entry) => entry.event == 'capture.txn_created')
         .single;
-    expect(created.fields?['txnId'], session.view.txns.single.id);
+    expect(created.fields?['txnId'], session.view.txnsOf().single.id);
     expect(created.fields?['rawId'], 'raw:e1');
   });
 
@@ -276,9 +272,9 @@ void main() {
     final raw = session.evidence.raws['raw:sms-1'];
     expect(raw!.source, CaptureKind.bankSms);
     expect(raw.meta['balance'], '1000.00');
-    expect(session.view.txns.single.accountId, 'acct:招商银行储蓄卡(1234)');
-    expect(session.view.txns.single.amountCents, 1200);
-    expect(session.view.txns.single.direction, Direction.outflow);
+    expect(session.view.txnsOf().single.accountId, 'acct:招商银行储蓄卡(1234)');
+    expect(session.view.txnsOf().single.amountCents, 1200);
+    expect(session.view.txnsOf().single.direction, Direction.outflow);
     expect(session.view.balancesCents['acct:招商银行储蓄卡(1234)'], -1200);
   });
 
@@ -301,7 +297,7 @@ void main() {
     expect(second.skipped, 1);
     expect(second.newTxns, 0);
     expect(session.evidence.raws, hasLength(1));
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(watcher.ackCount, 2);
     expect(
       diagnostics.logs.where((entry) => entry.event == 'capture.event_skipped'),
@@ -309,40 +305,8 @@ void main() {
     );
   });
 
-  test('删除后不再识别开启时同图截图不再次入账', () async {
+  test('删除后同图截图作为新证据重新入账', () async {
     final session = await sessionWithDeletedScreenshot();
-    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await prefs.load();
-    final diagnostics = RecordingDiagnostics();
-    final watcher = FakeWatcher(
-      source: TxnSource.notify,
-      events: [notification(id: 'page-again', imageSha256: 'same-image')],
-    );
-
-    final report = await useCaseWith(
-      session,
-      watcher,
-      diagnostics,
-      uiPrefs: prefs,
-    )();
-
-    expect(report.received, 1);
-    expect(report.stored, 0);
-    expect(report.skipped, 1);
-    expect(report.newTxns, 0);
-    expect(session.evidence.raws.keys, ['raw:old-page']);
-    expect(session.view.txns, isEmpty);
-    final skipped = diagnostics.logs.singleWhere(
-      (entry) => entry.event == 'capture.event_skipped',
-    );
-    expect(skipped.fields!['reason'], 'deleted_capture');
-  });
-
-  test('删除后不再识别关闭时同图截图重新恢复并入账', () async {
-    final session = await sessionWithDeletedScreenshot();
-    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await prefs.load();
-    await prefs.setIgnoreDeletedCaptures(false);
     final watcher = FakeWatcher(
       source: TxnSource.notify,
       events: [notification(id: 'page-again', imageSha256: 'same-image')],
@@ -352,39 +316,15 @@ void main() {
       session,
       watcher,
       RecordingDiagnostics(),
-      uiPrefs: prefs,
     )();
 
     expect(report.received, 1);
     expect(report.stored, 1);
     expect(report.skipped, 0);
-    expect(session.view.txns.single.amountCents, 1200);
-    expect(session.evidence.decisions.whereType<TxnRestored>(), hasLength(1));
+    expect(session.view.txnsOf().single.amountCents, 1200);
+    expect(session.evidence.raws.keys, ['raw:old-page', 'raw:page-again']);
+    expect(session.evidence.decisions.whereType<TxnRestored>(), isEmpty);
   });
-
-  test('删除后不再识别关闭时同一账单的新截图重新入账', () async {
-    final session = await sessionWithDeletedScreenshot();
-    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await prefs.load();
-    await prefs.setIgnoreDeletedCaptures(false);
-    final watcher = FakeWatcher(
-      source: TxnSource.notify,
-      events: [notification(id: 'page-reshot', imageSha256: 'new-image')],
-    );
-
-    final report = await useCaseWith(
-      session,
-      watcher,
-      RecordingDiagnostics(),
-      uiPrefs: prefs,
-    )();
-
-    expect(report.received, 1);
-    expect(report.stored, 1);
-    expect(report.skipped, 0);
-    expect(session.view.txns.single.amountCents, 1200);
-  });
-
   test('结果页与等待收货详情截图作为同一笔主证据合并', () async {
     final session = await emptySession();
     final watcher = FakeWatcher(
@@ -450,9 +390,9 @@ void main() {
     expect(report.drafts, 2);
     expect(report.issues, 0);
     expect(session.evidence.raws, hasLength(2));
-    expect(session.view.txns, hasLength(1));
-    expect(session.view.txns.single.amountCents, 17055);
-    expect(session.view.txns.single.accountId, 'acct:工商银行储蓄卡(5590)');
+    expect(session.view.txnsOf(), hasLength(1));
+    expect(session.view.txnsOf().single.amountCents, 17055);
+    expect(session.view.txnsOf().single.accountId, 'acct:工商银行储蓄卡(5590)');
   });
 
   test('解析失败也保留原文，并把问题挂到同一条 raw 上', () async {
@@ -633,7 +573,7 @@ void main() {
     expect(events.single.eventKind, WechatTransferEventKind.initiated);
     expect(events.single.sourceRawId, 'raw:e1');
     expect(session.evidence.parsedByRaw['raw:e1']!.drafts, isEmpty);
-    expect(session.view.txns.single.status, TxnStatus.pending);
+    expect(session.view.txnsOf().single.status, TxnStatus.pending);
   });
 
   test('C-04b 支付成功页的推断时间写进事件 op，重放后仍能校正', () async {

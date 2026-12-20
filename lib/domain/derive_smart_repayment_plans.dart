@@ -59,7 +59,7 @@ SmartRepaymentPlanView deriveSmartRepaymentPlanView({
 
   for (final profile in profiles) {
     final charges = [
-      for (final txn in ledger.txns)
+      for (final txn in ledger.txnsOf())
         if (txn.isEffective &&
             txn.flow == FlowKind.expense &&
             txn.direction == Direction.outflow &&

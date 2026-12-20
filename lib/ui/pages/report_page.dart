@@ -102,7 +102,7 @@ class ReportViewState extends State<ReportPage> {
   /// 全部时间口径从账本最早一笔开始，避免趋势图全是空月份。
   DateTime? get _earliestTxn {
     DateTime? earliest;
-    for (final txn in _view.txns) {
+    for (final txn in _view.txnsOf()) {
       if (earliest == null || txn.occurredAt.isBefore(earliest)) {
         earliest = txn.occurredAt;
       }
@@ -305,7 +305,7 @@ class ReportViewState extends State<ReportPage> {
       fallback: widget.session.config.accountTrackingEnabled,
     );
     final candidates = [
-      for (final txn in view.txns)
+      for (final txn in view.txnsOf())
         if (txn.categoryId == null &&
             txn.isEffective &&
             _matchesKind(txn, _classifyKind) &&

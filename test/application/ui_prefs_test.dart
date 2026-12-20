@@ -46,19 +46,6 @@ void main() {
     expect(reopened.billArchiveRecoveryVersion, 1);
   });
 
-  test('删除后不再识别默认开启，关闭后新实例读回', () async {
-    final store = MemoryUiPrefsStore();
-    final prefs = UiPrefsUseCase(store: store);
-    await prefs.load();
-    expect(prefs.ignoreDeletedCaptures, isTrue);
-
-    await prefs.setIgnoreDeletedCaptures(false);
-
-    final reopened = UiPrefsUseCase(store: store);
-    await reopened.load();
-    expect(reopened.ignoreDeletedCaptures, isFalse);
-  });
-
   test('页面骨架默认底部托盘，切换后新实例读回', () async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);

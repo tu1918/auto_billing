@@ -174,12 +174,12 @@ Future<LedgerSession> sessionWith(List<Op> ops) async {
 void main() {
   test('RP-01 旧解析版本的页面事件按当前解析器重放', () async {
     final session = await sessionWith(legacyOps());
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txnsOf(), hasLength(2));
 
     final count = await replayUseCase(session)();
 
     expect(count, 2);
-    final txns = session.view.txns;
+    final txns = session.view.txnsOf();
     expect(txns, hasLength(1));
     expect(txns.single.occurredAt, DateTime(2026, 11, 9, 12, 6, 14));
     expect(txns.single.accountId, 'acct:花呗');
@@ -208,7 +208,7 @@ void main() {
 
     await replayUseCase(session)();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.sources, {TxnSource.csv, TxnSource.page});
     expect(txn.accountId, 'acct:花呗');
     expect(
@@ -324,7 +324,7 @@ void main() {
         issues: const [],
       ),
     ]);
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txnsOf(), hasLength(2));
 
     final replayed = await ReplayParsedUseCase(
       session: session,
@@ -337,7 +337,7 @@ void main() {
     )();
     expect(replayed, 2);
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.accountId, 'acct:工商银行储蓄卡(5590)');
     expect(txn.externalId, '100426113009430394631851');
     expect(txn.amountCents, 10000);
@@ -478,7 +478,7 @@ void main() {
         issues: const [],
       ),
     ]);
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txnsOf(), hasLength(2));
 
     final replayed = await ReplayParsedUseCase(
       session: session,
@@ -491,7 +491,7 @@ void main() {
     )();
 
     expect(replayed, 2);
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.accountId, 'acct:支付宝小荷包(小猫基金🐈（400）)');
     expect(txn.sources, {TxnSource.notify, TxnSource.page});
     expect(txn.amountCents, 3700);
@@ -544,7 +544,7 @@ void main() {
     ]);
 
     expect(await replayUseCase(session)(), 0);
-    expect(session.view.txns.single.id, 'txn:raw:transfer:0');
+    expect(session.view.txnsOf().single.id, 'txn:raw:transfer:0');
     expect(session.evidence.parsedByRaw['raw:transfer']!.drafts, hasLength(1));
   });
 

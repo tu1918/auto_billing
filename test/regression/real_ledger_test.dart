@@ -78,7 +78,7 @@ Future<LedgerSession> realSession() async {
 }
 
 List<Txn> between(LedgerView view, DateTime start, DateTime end, int cents) =>
-    view.txns
+    view.txnsOf()
         .where(
           (txn) =>
               txn.amountCents == cents &&
@@ -216,7 +216,7 @@ void main() {
 
     // 11-10 的页面采集只剩真实支付：12:05 的 15.00（结果页与详情页合并后
     // 一笔）、08:21 的 2.00、15:27 的 49.92；首页消息卡不再生成流水。
-    final nov10 = session.view.txns
+    final nov10 = session.view.txnsOf()
         .where(
           (txn) =>
               !txn.occurredAt.isBefore(DateTime(2026, 11, 10)) &&

@@ -499,7 +499,7 @@ final class PlanningUseCase {
         flow.state == FutureFlowState.superseded) {
       throw ArgumentError('当前计划不能关联流水');
     }
-    final txn = session.view.txns.where((item) => item.id == txnId).firstOrNull;
+    final txn = session.view.txnsOf().where((item) => item.id == txnId).firstOrNull;
     if (txn == null || !txn.isEffective) throw ArgumentError('真实流水不存在');
     final spec = flow.spec;
     switch (spec.kind) {

@@ -223,7 +223,7 @@ void main() {
     expect(session.planBudgetDay(_dec(16)).amountOf(child.id), 1500);
     expect(session.planBudgetView.availableAt(oldParent.id), 10000);
     expect(session.planBudgetView.availableAt(newParent.id), 7000);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(session.fundingAllocations, isEmpty);
     expect(
       session.evidence.decisions.whereType<PlanBudgetNodeMoved>(),

@@ -97,7 +97,7 @@ void main() {
   test('B-06 挪用只是备忘，不改余额、资产与流水', () {
     final view = derive(fold([borrowed(amount: 50000)]));
 
-    expect(view.txns, isEmpty);
+    expect(view.txnsOf(), isEmpty);
     expect(view.balancesCents, isEmpty);
     expect(view.assetsCents, 0);
   });

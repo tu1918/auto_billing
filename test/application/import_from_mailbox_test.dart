@@ -133,11 +133,11 @@ void main() {
     expect(first.imported, 1);
     expect(first.failed, 0);
     expect(first.handledIds, {'share-1'});
-    expect(session.view.txns, isNotEmpty);
+    expect(session.view.txnsOf(), isNotEmpty);
     final bills = await inbox.list();
     expect(bills, hasLength(1));
     expect(bills.single.state, BillInboxState.parsed);
-    final txnCount = session.view.txns.length;
+    final txnCount = session.view.txnsOf().length;
 
     final repeated = await useCase.importLocalFiles([
       LocalBillFile(
@@ -150,7 +150,7 @@ void main() {
 
     expect(repeated.duplicates, 1);
     expect(repeated.handledIds, {'share-2'});
-    expect(session.view.txns, hasLength(txnCount));
+    expect(session.view.txnsOf(), hasLength(txnCount));
     expect(await inbox.list(), hasLength(1));
   });
 
@@ -182,14 +182,14 @@ void main() {
     expect(first.fetched, 1);
     expect(first.existing, 0);
     expect(first.bills.single.state, BillInboxState.parsed);
-    final imported = session.view.txns.length;
+    final imported = session.view.txnsOf().length;
     expect(imported, greaterThan(0));
 
     final second = await useCase.fetchBills(account: account(), rangeDays: 90);
     expect(second.fetched, 0);
     expect(second.existing, 1);
     expect(second.bills, hasLength(1));
-    expect(session.view.txns, hasLength(imported));
+    expect(session.view.txnsOf(), hasLength(imported));
   });
 
   test('普通 CSV 不用密码桶里的码，归档也不带密码', () async {
@@ -251,7 +251,7 @@ void main() {
 
     expect(report.fetched, 1);
     expect(report.bills.single.state, BillInboxState.parsed);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
   });
 
   test('密码桶里没有能解开的码时，压缩包留在待解析', () async {
@@ -277,7 +277,7 @@ void main() {
     final report = await useCase.fetchBills(account: account(), rangeDays: 1);
 
     expect(report.bills.single.state, BillInboxState.pending);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('填一份解压码只解析那一份，解析过的文件保留', () async {
@@ -305,22 +305,22 @@ void main() {
     final missing = await useCase.parseBill(bill.id);
     expect(missing.status, BillParseStatus.needsPassword);
     expect(missing.bill?.state, BillInboxState.pending);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
 
     final wrong = await useCase.parseBill(bill.id, password: '000000');
     expect(wrong.status, BillParseStatus.needsPassword);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
 
     final ok = await useCase.parseBill(bill.id, password: '123456');
     expect(ok.status, BillParseStatus.parsed);
     expect(ok.newTxns, 1);
     expect(ok.bill?.state, BillInboxState.parsed);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
 
     // 已解析的文件保留在收件箱里，重复解析不会重复写入。
     final again = await useCase.parseBill(bill.id, password: '123456');
     expect(again.status, BillParseStatus.parsed);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
 
     final refetched = await useCase.fetchBills(
       account: account(),
@@ -354,7 +354,7 @@ void main() {
     expect(report.skipped, 1);
     expect(report.bills, hasLength(1));
     expect(report.bills.single.sourceLabel, '微信');
-    expect(session.view.txns, isNotEmpty);
+    expect(session.view.txnsOf(), isNotEmpty);
   });
 
   test('登录失败按 MailFailure 返回给界面', () async {

@@ -180,10 +180,10 @@ void main() {
       expect(group.fromAccountId, 'acct:支付宝小荷包(生活费)');
       expect(group.toAccountId, 'acct:支付宝小荷包(小猫基金)');
 
-      final source = view.txns.singleWhere(
+      final source = view.txnsOf().singleWhere(
         (item) => item.accountId == 'acct:支付宝小荷包(生活费)',
       );
-      final target = view.txns.singleWhere(
+      final target = view.txnsOf().singleWhere(
         (item) => item.accountId == 'acct:支付宝小荷包(小猫基金)',
       );
       expect(source.counterparty, '支付宝小荷包(小猫基金)');
@@ -191,7 +191,7 @@ void main() {
       expect(source.statFlow, FlowKind.expense);
       expect(target.statFlow, FlowKind.income);
       // 经过支付宝余额的两条腿是路径证据，不作为收支两端。
-      for (final wallet in view.txns.where(
+      for (final wallet in view.txnsOf().where(
         (item) => item.accountId == 'acct:支付宝余额',
       )) {
         expect(wallet.statFlow, isNull);
@@ -235,10 +235,10 @@ void main() {
       final group = view.groups.single;
       expect(group.txnIds, hasLength(4));
       expect(
-        view.txns.where((item) => item.id.startsWith('pouch:')),
+        view.txnsOf().where((item) => item.id.startsWith('pouch:')),
         hasLength(2),
       );
-      expect(view.txns, hasLength(4));
+      expect(view.txnsOf(), hasLength(4));
     });
 
     test('T-03 只有两侧小荷包明细：配对成组并互相填对方', () {
@@ -269,7 +269,7 @@ void main() {
       expect(group.txnIds, hasLength(2));
       expect(group.fromAccountId, 'acct:支付宝小荷包(生活费)');
       expect(group.toAccountId, 'acct:支付宝小荷包(小猫基金)');
-      final source = view.txns.singleWhere(
+      final source = view.txnsOf().singleWhere(
         (item) => item.accountId == 'acct:支付宝小荷包(生活费)',
       );
       expect(source.counterparty, '支付宝小荷包(小猫基金)');
@@ -298,7 +298,7 @@ void main() {
       expect(group.txnIds, hasLength(2));
       expect(group.fromAccountId, 'acct:工商银行储蓄卡(5590)');
       expect(group.toAccountId, 'acct:支付宝小荷包(生活费)');
-      final mirror = view.txns.singleWhere(
+      final mirror = view.txnsOf().singleWhere(
         (item) => item.accountId == 'acct:支付宝小荷包(生活费)',
       );
       expect(mirror.direction, Direction.inflow);
@@ -332,16 +332,16 @@ void main() {
         ]),
       );
 
-      expect(view.txns, hasLength(2));
+      expect(view.txnsOf(), hasLength(2));
       expect(view.groups, hasLength(1));
       final group = view.groups.single;
       expect(group.fromAccountId, 'acct:工商银行储蓄卡(5590)');
       expect(group.toAccountId, 'acct:支付宝余额');
 
-      final out = view.txns.singleWhere(
+      final out = view.txnsOf().singleWhere(
         (item) => item.accountId == 'acct:工商银行储蓄卡(5590)',
       );
-      final income = view.txns.singleWhere(
+      final income = view.txnsOf().singleWhere(
         (item) => item.accountId == 'acct:支付宝余额',
       );
       expect(out.direction, Direction.outflow);

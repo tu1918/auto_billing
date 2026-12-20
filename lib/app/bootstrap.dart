@@ -514,7 +514,6 @@ Future<BootData> bootstrap() async {
       postProcessors: accountTrackingEnabled
           ? const [AccountRecognitionPostProcessor()]
           : const [],
-      uiPrefs: uiPrefs,
     );
     final captureRunner = CaptureRunner(
       registry: registry,
@@ -529,7 +528,6 @@ Future<BootData> bootstrap() async {
         postProcessors: accountTrackingEnabled
             ? const [AccountRecognitionPostProcessor()]
             : const [],
-        uiPrefs: uiPrefs,
         onNewPasswords: (platform, codes) async {
           BillAutoUnpackReport? unpack;
           BillArchiveRecoveryReport? matched;

@@ -54,12 +54,12 @@ void main() {
           id: 'reviewed',
           deviceId: 'dev',
           recordedAt: _at.add(const Duration(minutes: 1)),
-          txnId: pendingView.txns.single.id,
+          txnId: pendingView.txnsOf().single.id,
         ),
       ]),
     );
     expect(reviewedView.captureReviewTxns, isEmpty);
-    expect(reviewedView.txns.single.needsReview, isFalse);
+    expect(reviewedView.txnsOf().single.needsReview, isFalse);
   });
 
   test('同一笔付款被多次截图识别时，复核可见的那笔就能清掉待入账', () {
@@ -132,7 +132,7 @@ void main() {
 
     final merged = derive(fold(duplicated));
     // 两条原文并成一组，界面上只有一张待入账卡片。
-    expect(merged.txns, hasLength(1));
+    expect(merged.txnsOf(), hasLength(1));
     expect(merged.captureReviewTxns, hasLength(1));
 
     final reviewed = derive(

@@ -52,7 +52,7 @@ void main() {
       session.planBudgetView.byId(expense.id)?.direction,
       PlanBudgetDirection.outflow,
     );
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('PB-02 子节点创建同时占用父预算并继承平摊规则', () async {

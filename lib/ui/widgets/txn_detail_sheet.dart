@@ -520,7 +520,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     );
     String? linkedId;
     final inflowCandidates =
-        widget.view.txns
+        widget.view.txnsOf()
             .where(
               (txn) =>
                   txn.direction == Direction.inflow &&
@@ -870,7 +870,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final colors = theme.colorScheme;
     final payable = advance.isPayable;
     final external = advance.isExternalReceivable;
-    final origin = widget.view.txns
+    final origin = widget.view.txnsOf()
         .where(
           (txn) =>
               txn.advanceId == advance.id &&
@@ -990,7 +990,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final txnsById = {for (final item in widget.view.txns) item.id: item};
+    final txnsById = {for (final item in widget.view.txnsOf()) item.id: item};
     final account = widget.view.accounts
         .where((item) => item.id == _txn.accountId)
         .firstOrNull;

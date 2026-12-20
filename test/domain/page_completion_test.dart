@@ -150,9 +150,9 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(1));
-    expect(view.txns.single.externalId, '420000123');
-    expect(view.txns.single.accountId, 'acct:工商银行储蓄卡(5590)');
+    expect(view.txnsOf(), hasLength(1));
+    expect(view.txnsOf().single.externalId, '420000123');
+    expect(view.txnsOf().single.accountId, 'acct:工商银行储蓄卡(5590)');
   });
 
   test('D-31 补充证据匹配到多笔同额流水时不猜', () {
@@ -181,8 +181,8 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(2));
-    expect(view.txns.every((txn) => txn.externalId == null), isTrue);
+    expect(view.txnsOf(), hasLength(2));
+    expect(view.txnsOf().every((txn) => txn.externalId == null), isTrue);
   });
 
   test('D-32 补充证据不覆盖已有的单号与显式时间', () {
@@ -213,7 +213,7 @@ void main() {
       ]),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.externalId, 'BASE-ORDER');
     expect(txn.occurredAt, t0);
   });
@@ -244,7 +244,7 @@ void main() {
       ]),
     );
 
-    expect(view.txns.single.accountId, 'acct:支付宝余额');
+    expect(view.txnsOf().single.accountId, 'acct:支付宝余额');
   });
 
   test('D-34 补充证据的显式交易时间超过一秒不匹配', () {
@@ -270,7 +270,7 @@ void main() {
       ]),
     );
 
-    expect(view.txns.single.externalId, isNull);
+    expect(view.txnsOf().single.externalId, isNull);
   });
 
   test('D-35 补充证据的显式交易时间在一秒内匹配', () {
@@ -296,6 +296,6 @@ void main() {
       ]),
     );
 
-    expect(view.txns.single.externalId, 'ORDER-2');
+    expect(view.txnsOf().single.externalId, 'ORDER-2');
   });
 }

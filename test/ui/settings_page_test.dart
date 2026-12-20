@@ -19,7 +19,6 @@ import 'package:flowledger/ui/widgets/glass_effect.dart';
 import 'package:flowledger/ui/widgets/ledger_controls.dart';
 import 'package:flowledger/ui/pages/settings_page.dart';
 import 'package:flowledger/ui/widgets/settings_badge_icon.dart';
-import 'package:flowledger/ui/widgets/ledger_glass_card.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 
 import 'fake_device_bridge.dart';
@@ -229,42 +228,6 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -2000));
     await tester.pumpAndSettle();
     expect(find.text('账本、采集原文与日志只存在本机。'), findsOneWidget);
-  });
-
-  testWidgets('删除后不再识别放进账本组并可在设置页关闭', (tester) async {
-    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await prefs.load();
-    final session = await emptyLedgerSession();
-    await tester.pumpWidget(
-      settings(showMaintenance: false, prefs: prefs, session: session),
-    );
-    await tester.pumpAndSettle();
-
-    await scrollToSettingsRow(tester, find.text('删除后不再识别'));
-    final ledgerCard = find.ancestor(
-      of: find.text('删除后不再识别'),
-      matching: find.byType(LedgerGlassCard),
-    );
-    expect(
-      find.descendant(of: ledgerCard, matching: find.text('收支类型')),
-      findsOneWidget,
-    );
-
-    final control = find.byKey(
-      const ValueKey('settings-ignore-deleted-captures'),
-    );
-    final switchWidget = find.ancestor(
-      of: control,
-      matching: find.byType(LedgerSwitch),
-    );
-    expect(control, findsOneWidget);
-    expect(tester.widget<LedgerSwitch>(switchWidget).value, isTrue);
-    expect(tester.widget<LedgerSwitch>(switchWidget).liquid, isTrue);
-    expect(find.text('删除截图账单后'), findsNothing);
-
-    await tester.tap(control);
-    await tester.pumpAndSettle();
-    expect(tester.widget<LedgerSwitch>(switchWidget).value, isFalse);
   });
 
   testWidgets('同意状态并入隐私政策，撤回同意图标标红', (tester) async {

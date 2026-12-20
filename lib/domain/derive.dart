@@ -875,6 +875,13 @@ LedgerView derive(
   final survivorMap = <String, String>{...mergeOutcome.survivorOf};
   String survivorId(String txnId) => survivorMap[txnId] ?? txnId;
 
+  /// 删除过的组：用户在可见的那条上点过删除，这一组就此作废。
+  /// 判定依据是删除墓碑，而不是当前是否被隐藏；后续证据复活组后，
+  /// 旧复核状态和手动决定也不能跨这次删除继续生效。
+  final deletedGroups = <String>{
+    for (final txnId in deletedAt.keys) survivorId(txnId),
+  };
+
   /// 删除的是当时可见的合并结果。删除后若又有另一份原文并入同一组，
   /// 说明用户重新识别了这笔；同一 raw 的解析重放不算新证据。
   final deletedIds = <String>{};
@@ -896,6 +903,7 @@ LedgerView derive(
   /// 字段锁跟着 survivor 走，按用户决定的先后顺序覆盖：后写的那次生效。
   final corrections = <String, Map<String, Object?>>{};
   for (final lock in fieldLocks) {
+    if (deletedGroups.contains(survivorId(lock.txnId))) continue;
     corrections.putIfAbsent(survivorId(lock.txnId), () => {})[lock.field] =
         lock.value;
   }
@@ -906,7 +914,9 @@ LedgerView derive(
   /// 多少次「入账」都清不掉。
   final reviewedSurvivors = <String>{
     for (final entry in mergeOutcome.survivorOf.entries)
-      if (reviewedTxns.contains(entry.key)) entry.value,
+      if (reviewedTxns.contains(entry.key) &&
+          !deletedGroups.contains(entry.value))
+        entry.value,
   };
 
   final merged = mergeOutcome.txns;
@@ -1766,6 +1776,7 @@ LedgerView derive(
   }
   for (final lock in fieldLocks) {
     if (lock.field != 'categoryId') continue;
+    if (deletedGroups.contains(survivorId(lock.txnId))) continue;
     final value = lock.value;
     if (value is! String) continue;
     categoryLocks[survivorId(lock.txnId)] = value;
@@ -2060,6 +2071,10 @@ LedgerView derive(
   return LedgerView(
     accounts: accountTracking ? accountList : const [],
     txns: txns,
+    deletedTxns: merged
+        .where((txn) => deletedIds.contains(txn.id))
+        .map(withCorrections)
+        .toList(),
     groups: groups,
     pending: pending,
     borrows: borrows,

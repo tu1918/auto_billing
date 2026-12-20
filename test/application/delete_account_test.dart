@@ -93,8 +93,8 @@ void main() {
 
     await DeleteAccountUseCase(session: session)('acct:零钱');
 
-    expect(session.view.txns, hasLength(1));
-    expect(session.view.txns.single.accountId, 'acct:零钱');
+    expect(session.view.txnsOf(), hasLength(1));
+    expect(session.view.txnsOf().single.accountId, 'acct:零钱');
     expect(session.view.expenseCents(DateTime(2026, 11)), 500);
     expect(
       session.view.accounts.where((account) => account.id == 'acct:零钱').single.deleted,

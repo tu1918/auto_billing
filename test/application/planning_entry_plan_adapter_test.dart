@@ -47,7 +47,7 @@ void main() {
     expect(compatible.spec.id, nodeId);
     expect(compatible.spec.expectedWindow?.width.inDays, 2);
     expect(session.evidence.decisions.whereType<FutureFlowAdded>(), isEmpty);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('周期收支形成明确期次而不是无限节点', () async {

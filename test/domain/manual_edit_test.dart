@@ -67,7 +67,7 @@ void main() {
       ]),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.flow, FlowKind.excluded);
     expect(view.expenseCents(DateTime(2026, 11)), 0);
     expect(view.balancesCents['acct:零钱'], -1200);
@@ -88,7 +88,7 @@ void main() {
       ]),
     );
 
-    expect(view.txns.single.flow, FlowKind.income);
+    expect(view.txnsOf().single.flow, FlowKind.income);
     expect(view.incomeCents(DateTime(2026, 11)), 1200);
     expect(view.expenseCents(DateTime(2026, 11)), 0);
   });
@@ -116,9 +116,9 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(1));
-    expect(view.txns.single.id, 'txn:rn:1');
-    expect(view.txns.single.flow, FlowKind.excluded);
+    expect(view.txnsOf(), hasLength(1));
+    expect(view.txnsOf().single.id, 'txn:rn:1');
+    expect(view.txnsOf().single.flow, FlowKind.excluded);
     expect(view.expenseCents(DateTime(2026, 11)), 0);
   });
 
@@ -140,7 +140,7 @@ void main() {
       ]),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.id, 'manual:m1');
     expect(txn.accountId, 'acct:现金');
     expect(txn.sources, {TxnSource.manual});
@@ -171,7 +171,7 @@ void main() {
       ]),
     );
 
-    expect(view.txns.single.flow, FlowKind.excluded);
+    expect(view.txnsOf().single.flow, FlowKind.excluded);
     expect(view.incomeCents(DateTime(2026, 11)), 0);
     expect(view.expenseCents(DateTime(2026, 11)), 0);
     expect(view.balancesCents['acct:现金'], 0);
@@ -207,7 +207,7 @@ void main() {
     ];
 
     final before = derive(fold(ops));
-    expect(before.txns, hasLength(2));
+    expect(before.txnsOf(), hasLength(2));
     expect(
       before.pending.where((item) => item.kind == PendingKind.mergeCandidate),
       hasLength(1),
@@ -224,8 +224,8 @@ void main() {
         ),
       ]),
     );
-    expect(after.txns, hasLength(1));
-    expect(after.txns.single.id, 'txn:r1:1');
+    expect(after.txnsOf(), hasLength(1));
+    expect(after.txnsOf().single.id, 'txn:r1:1');
     expect(
       after.pending.where((item) => item.kind == PendingKind.mergeCandidate),
       isEmpty,
@@ -264,7 +264,7 @@ void main() {
       ]),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.id, 'txn:r2:1');
     expect(txn.accountId, 'acct:招商银行储蓄卡');
     expect(txn.amountCents, 1200);
@@ -299,7 +299,7 @@ void main() {
       ]),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.id, 'txn:r2:2');
     expect(txn.amountCents, 1500);
     expect(view.expenseCents(DateTime(2026, 11)), 1500);
@@ -326,7 +326,7 @@ void main() {
       ]),
     );
 
-    final txn = view.txns.single;
+    final txn = view.txnsOf().single;
     expect(txn.id, 'txn:b1:1');
     expect(txn.amountCents, 1200);
     expect(txn.sources, {TxnSource.notify, TxnSource.page});
@@ -352,7 +352,7 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(2));
+    expect(view.txnsOf(), hasLength(2));
     expect(
       view.pending.where((item) => item.kind == PendingKind.mergeCandidate),
       isEmpty,
@@ -388,7 +388,7 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(2));
+    expect(view.txnsOf(), hasLength(2));
     expect(
       view.pending.where((item) => item.kind == PendingKind.mergeCandidate),
       isEmpty,
@@ -410,11 +410,11 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(2));
-    final out = view.txns.firstWhere(
+    expect(view.txnsOf(), hasLength(2));
+    final out = view.txnsOf().firstWhere(
       (txn) => txn.direction == Direction.outflow,
     );
-    final incoming = view.txns.firstWhere(
+    final incoming = view.txnsOf().firstWhere(
       (txn) => txn.direction == Direction.inflow,
     );
     expect(out.id, 'transfer:t1:out');
@@ -495,12 +495,12 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(2));
-    final marked = view.txns.singleWhere(
+    expect(view.txnsOf(), hasLength(2));
+    final marked = view.txnsOf().singleWhere(
       (txn) => txn.id == 'txn:r1:1',
     );
     expect(marked.flow, FlowKind.transfer);
-    final mirror = view.txns.singleWhere((txn) => txn.id != marked.id);
+    final mirror = view.txnsOf().singleWhere((txn) => txn.id != marked.id);
     expect(mirror.accountId, 'acct:银行卡');
     expect(mirror.direction, Direction.inflow);
     expect(mirror.amountCents, 1200);
@@ -560,9 +560,9 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(2));
-    final marked = view.txns.singleWhere((txn) => txn.id == 'txn:r1:1');
-    final other = view.txns.singleWhere((txn) => txn.id == 'txn:r1:2');
+    expect(view.txnsOf(), hasLength(2));
+    final marked = view.txnsOf().singleWhere((txn) => txn.id == 'txn:r1:1');
+    final other = view.txnsOf().singleWhere((txn) => txn.id == 'txn:r1:2');
     expect(other.flow, FlowKind.transfer);
     expect(other.groupId, marked.groupId);
     expect(view.groups.single.txnIds, containsAll([marked.id, other.id]));
@@ -637,7 +637,7 @@ void main() {
       ]),
     );
 
-    expect(view.txns.single.flow, FlowKind.expense);
+    expect(view.txnsOf().single.flow, FlowKind.expense);
     expect(view.expenseCents(DateTime(2026, 11)), 1200);
     expect(view.borrows, isEmpty);
     expect(view.borrowPositionsCents, isEmpty);
@@ -665,7 +665,7 @@ void main() {
       ]),
     );
 
-    expect(view.txns, isEmpty);
+    expect(view.txnsOf(), isEmpty);
     expect(view.groups, isEmpty);
     expect(view.borrows, isEmpty);
   });
@@ -705,10 +705,10 @@ void main() {
     final group = view.groups.single;
     expect(group.fromAccountId, 'acct:工商银行储蓄卡(5590)');
     expect(group.toAccountId, 'acct:支付宝余额');
-    final bank = view.txns.singleWhere(
+    final bank = view.txnsOf().singleWhere(
       (txn) => txn.accountId == 'acct:工商银行储蓄卡(5590)',
     );
-    final alipay = view.txns.singleWhere(
+    final alipay = view.txnsOf().singleWhere(
       (txn) => txn.accountId == 'acct:支付宝余额',
     );
     expect(bank.direction, Direction.outflow);

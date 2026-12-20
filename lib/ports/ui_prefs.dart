@@ -166,11 +166,6 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveAccountTrackingEnabled(bool enabled);
 
-  /// 删除截图账单后，是否忽略同一张截图的后续识别；未配置过时开启。
-  Future<bool> loadIgnoreDeletedCaptures();
-
-  Future<void> saveIgnoreDeletedCaptures(bool enabled);
-
   /// 旧归档密码补匹配的一次性迁移版本；未配置过时为 0。
   Future<int> loadBillArchiveRecoveryVersion();
 

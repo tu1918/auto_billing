@@ -264,25 +264,25 @@ void main() {
   testWidgets('采集轮询到新流水后首页立即刷新', (tester) async {
     final (session, watcher, runner) = await pumpHome(tester);
     expect(find.text('便利店'), findsNothing);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
 
     watcher.events.add(payment('notify-1'));
     await runner.poll();
     await tester.pumpAndSettle();
 
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(find.text('便利店'), findsOneWidget);
   });
 
   testWidgets('从后台回到账本时立即采集并刷新流水', (tester) async {
     final (session, watcher, _) = await pumpHome(tester);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
 
     watcher.events.add(payment('notify-2'));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
 
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(find.text('便利店'), findsOneWidget);
   });
 }

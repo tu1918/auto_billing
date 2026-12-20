@@ -68,7 +68,7 @@ Op parsed(String id, String rawId, TxnDraft draft) => Parsed(
 void main() {
   test('D-01 一个 Parsed 产出一笔流水与一个待认领账户', () {
     final view = derive(evidenceWith([draft()]));
-    expect(view.txns, hasLength(1));
+    expect(view.txnsOf(), hasLength(1));
     expect(view.accounts.single.claimed, isFalse);
     expect(view.accounts.single.countsAsAsset, isFalse);
     expect(
@@ -103,15 +103,15 @@ void main() {
       draft(amount: 500, direction: Direction.inflow, row: 1),
       draft(amount: 1200, row: 0),
     ]);
-    final a = derive(evidence).txns.map((txn) => txn.id).toList();
-    final b = derive(reversed).txns.map((txn) => txn.id).toList();
+    final a = derive(evidence).txnsOf().map((txn) => txn.id).toList();
+    final b = derive(reversed).txnsOf().map((txn) => txn.id).toList();
     expect(b, a);
   });
 
   test('D-04 流水 id 可复现', () {
     final evidence = evidenceWith([draft()]);
-    final first = derive(evidence).txns.single.id;
-    final second = derive(evidence).txns.single.id;
+    final first = derive(evidence).txnsOf().single.id;
+    final second = derive(evidence).txnsOf().single.id;
     expect(first, second);
     expect(first, 'txn:r1:0');
   });
@@ -123,7 +123,7 @@ void main() {
         draft(amount: 1200, at: t.add(const Duration(minutes: 1)), row: 1),
       ]),
     );
-    expect(view.txns, hasLength(2));
+    expect(view.txnsOf(), hasLength(2));
     final pending = view.pending
         .where((item) => item.kind == PendingKind.mergeCandidate)
         .toList();
@@ -205,11 +205,11 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(1));
-    expect(view.txns.single.id, 'txn:raw-notify:0');
-    expect(view.txns.single.occurredAt, pageAt);
-    expect(view.txns.single.counterparty, '咖啡店');
-    expect(view.txns.single.sources, {TxnSource.notify, TxnSource.page});
+    expect(view.txnsOf(), hasLength(1));
+    expect(view.txnsOf().single.id, 'txn:raw-notify:0');
+    expect(view.txnsOf().single.occurredAt, pageAt);
+    expect(view.txnsOf().single.counterparty, '咖啡店');
+    expect(view.txnsOf().single.sources, {TxnSource.notify, TxnSource.page});
   });
 
   test('D-07 合并描述取账单原文', () {
@@ -258,8 +258,8 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(1));
-    expect(view.txns.single.description, '便利店');
+    expect(view.txnsOf(), hasLength(1));
+    expect(view.txnsOf().single.description, '便利店');
   });
 
   test('D-08 合并保留账单的显式转账标记', () {
@@ -307,9 +307,9 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(1));
-    expect(view.txns.single.id, 'txn:raw-notify:0');
-    expect(view.txns.single.flow, FlowKind.transfer);
+    expect(view.txnsOf(), hasLength(1));
+    expect(view.txnsOf().single.id, 'txn:raw-notify:0');
+    expect(view.txnsOf().single.flow, FlowKind.transfer);
   });
 
   test('D-10 引用已删除流水的疑似同一笔不再出现在待处理', () {
@@ -330,7 +330,7 @@ void main() {
         TxnDeleted(id: 'd1', deviceId: 'dev', recordedAt: t, txnId: 'txn:r1:1'),
       ]),
     );
-    expect(view.txns, hasLength(1));
+    expect(view.txnsOf(), hasLength(1));
     expect(
       view.pending.where((item) => item.kind == PendingKind.mergeCandidate),
       isEmpty,
@@ -436,7 +436,7 @@ void main() {
     );
 
     expect(view.refundLinks, hasLength(1));
-    final refund = view.txns.firstWhere((txn) => txn.id == 'txn:r1:1');
+    final refund = view.txnsOf().firstWhere((txn) => txn.id == 'txn:r1:1');
     expect(refund.direction, Direction.inflow);
   });
 
@@ -471,9 +471,9 @@ void main() {
     );
 
     expect(view.paths, hasLength(1));
-    expect(view.txns, hasLength(1));
-    expect(view.txns.single.sources, {TxnSource.marketplace, TxnSource.csv});
-    expect(view.txns.single.accountId, 'acct:零钱');
+    expect(view.txnsOf(), hasLength(1));
+    expect(view.txnsOf().single.sources, {TxnSource.marketplace, TxnSource.csv});
+    expect(view.txnsOf().single.accountId, 'acct:零钱');
   });
 
   test('D-15 通用页面按解析出的渠道给流水补平台标签', () {
@@ -519,6 +519,6 @@ void main() {
       ]),
     );
 
-    expect(view.txns.single.platforms, {TxnPlatform.alipay});
+    expect(view.txnsOf().single.platforms, {TxnPlatform.alipay});
   });
 }

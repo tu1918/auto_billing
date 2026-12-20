@@ -233,7 +233,7 @@ void main() {
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
 
-    final updated = session.view.txns.firstWhere((txn) => txn.id == 'txn:r1:4');
+    final updated = session.view.txnsOf().firstWhere((txn) => txn.id == 'txn:r1:4');
     expect(updated.categoryId, 'cat:expense.food');
     expect(find.text('已归类 1 笔'), findsOneWidget);
   });
@@ -258,7 +258,7 @@ void main() {
     await tester.tap(find.text('餐饮').last, warnIfMissed: false);
     await tester.pumpAndSettle();
 
-    final txn = session.view.txns.firstWhere((item) => item.id == 'txn:r1:4');
+    final txn = session.view.txnsOf().firstWhere((item) => item.id == 'txn:r1:4');
     expect(txn.categoryId, 'cat:expense.food');
     expect(txn.amountCents, 1000);
     expect(txn.accountId, 'acct:零钱');

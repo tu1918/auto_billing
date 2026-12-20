@@ -179,7 +179,7 @@ void main() {
     );
     expect(session.view.balancesCents['acct:零钱'], -4000);
     expect(
-      session.view.txns.where((txn) => txn.advanceRole == AdvanceRole.origin),
+      session.view.txnsOf().where((txn) => txn.advanceRole == AdvanceRole.origin),
       hasLength(1),
     );
   });
@@ -195,7 +195,7 @@ void main() {
     await advances.close(borrowId);
 
     expect(session.view.borrows.single.state, AdvanceState.cancelled);
-    expect(session.view.txns.single.advanceRole, AdvanceRole.none);
+    expect(session.view.txnsOf().single.advanceRole, AdvanceRole.none);
     expect(
       session.view.expenseCents(DateTime(2026, 11), basis: StatsBasis.economic),
       10000,
