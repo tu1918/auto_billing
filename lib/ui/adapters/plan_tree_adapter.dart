@@ -160,6 +160,9 @@ Future<void> revisePlanDetail({
       nodeId: nodeId,
       title: title,
       amountCents: amountCents,
+      // 明细不能挂子项，自己负责的额度就是整笔金额；改金额时要一起改，
+      // 否则逐日投影的合计会和「自己负责」对不上。
+      ownAmountCents: amountCents,
       period: PlanBudgetPeriod(start: day, end: day),
       projection: PlanBudgetByDayProjection(
         entries: [PlanBudgetAmountOnDay(day: day, amountCents: amountCents)],

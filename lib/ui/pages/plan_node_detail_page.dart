@@ -13,6 +13,7 @@ import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/planning.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_form_dialog.dart';
 import '../widgets/plan_settlement_link.dart';
 import '../adapters/plan_tree_adapter.dart';
 import '../widgets/plan_tree_dialogs.dart';
@@ -121,7 +122,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                 children: [
                   Text(
                     '${node.direction == PlanBudgetDirection.inflow ? '收入' : '支出'}计划 · '
-                    '${_date(node.period.start)} – ${_date(node.period.end)}',
+                    '${_periodLabel(node.period)}',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -256,9 +257,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                         key: ValueKey('plan-node-child-${child.id}'),
                         contentPadding: EdgeInsets.zero,
                         title: Text(child.title),
-                        subtitle: Text(
-                          '${_date(child.period.start)} – ${_date(child.period.end)}',
-                        ),
+                        subtitle: Text(_periodLabel(child.period)),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -367,7 +366,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
             OutlinedButton(
               key: const ValueKey('plan-node-revise'),
               onPressed: _busy ? null : _revise,
-              child: const Text('修改名称与金额'),
+              child: const Text('修改名称、金额与时间'),
             ),
             const SizedBox(height: 8),
             TextButton(
@@ -415,6 +414,10 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
     PlanUsage.due => '待收待还',
     null => '收支计划',
   };
+
+  String _periodLabel(PlanBudgetPeriod period) => period.end == null
+      ? '${_date(period.start)} 起'
+      : '${_date(period.start)} – ${_date(period.end!)}';
 
   String _date(DateTime value) =>
       '${value.year}.${value.month.toString().padLeft(2, '0')}.${value.day.toString().padLeft(2, '0')}';
@@ -516,58 +519,58 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
   Future<void> _revise() async {
     final node = _node;
     if (node == null) return;
-    final titleController = TextEditingController(text: node.title);
-    final amountController = TextEditingController(
-      text: (node.amountCents / 100).toStringAsFixed(2),
-    );
-    final confirmed = await showDialog<bool>(
+    final semantics = _semantics;
+    final detail = semantics?.usage == PlanUsage.detail;
+    final input = await showDialog<_PlanNodeRevision>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('修改名称与金额'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const ValueKey('plan-node-revise-title'),
-              controller: titleController,
-              decoration: const InputDecoration(labelText: '名称'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('plan-node-revise-amount'),
-              controller: amountController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: const InputDecoration(labelText: '金额（元）'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            key: const ValueKey('plan-node-revise-confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+      builder: (_) => _RevisePlanNodeDialog(node: node, detail: detail),
     );
-    if (confirmed != true) return;
-    final cents = (double.tryParse(amountController.text.trim()) ?? 0) * 100;
-    await _run(
-      () => PlanBudgetUseCase(session: widget.session).revise(
+    if (input == null) return;
+    await _run(() async {
+      if (detail) {
+        // 明细是一笔：日期改写走明细自己的修订，逐日投影跟着那一天重排。
+        await revisePlanDetail(
+          session: widget.session,
+          nodeId: node.id,
+          title: input.title,
+          amountCents: input.amountCents,
+          date: input.start,
+          categoryId: semantics?.categoryId,
+          preferredAccountId: semantics?.preferredAccountId,
+        );
+        return;
+      }
+      final period = PlanBudgetPeriod(start: input.start, end: input.end);
+      final own = widget.session.planBudgetView.ownAmountAt(node.id);
+      await PlanBudgetUseCase(session: widget.session).revise(
         RevisePlanBudget(
           nodeId: node.id,
-          title: titleController.text,
-          amountCents: cents.round(),
-          period: node.period,
-          projection: node.projection,
+          title: input.title,
+          amountCents: input.amountCents,
+          period: period,
+          projection: _projectionForPeriod(node.projection, period, own),
         ),
-      ),
+      );
+    });
+  }
+
+  /// 逐日投影是按旧期间排的：期间改了要跟着重排，否则投影日期会落在期间外。
+  /// 单日投影改到另一天就重建那一天的那一条；改成多天或长期就退回平摊。
+  PlanBudgetProjection? _projectionForPeriod(
+    PlanBudgetProjection? projection,
+    PlanBudgetPeriod period,
+    int ownCents,
+  ) {
+    if (projection is! PlanBudgetByDayProjection) return projection;
+    final end = period.end;
+    if (end == null || period.start != end) {
+      return const PlanBudgetStraightLineProjection();
+    }
+    return PlanBudgetByDayProjection(
+      entries: [
+        if (ownCents > 0)
+          PlanBudgetAmountOnDay(day: period.start, amountCents: ownCents),
+      ],
     );
   }
 
@@ -716,7 +719,194 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
   DateTime _todayIn(PlanBudgetNode node) {
     final today = planTreeDay(widget.session.now);
     if (today.isBefore(node.period.start)) return node.period.start;
-    if (today.isAfter(node.period.end)) return node.period.end;
+    final end = node.period.end;
+    if (end != null && today.isAfter(end)) return end;
     return today;
   }
 }
+
+final class _PlanNodeRevision {
+  const _PlanNodeRevision({
+    required this.title,
+    required this.amountCents,
+    required this.start,
+    required this.end,
+  });
+
+  final String title;
+  final int amountCents;
+  final DateTime start;
+  final DateTime? end;
+}
+
+/// 修改计划节点：名称、金额与时间。
+///
+/// 开始日必须有值，可以往前选；结束日可以留空（不设结束日 = 长期）。
+/// 明细本身只有一天，只给一个日期字段。
+class _RevisePlanNodeDialog extends StatefulWidget {
+  const _RevisePlanNodeDialog({required this.node, required this.detail});
+
+  final PlanBudgetNode node;
+  final bool detail;
+
+  @override
+  State<_RevisePlanNodeDialog> createState() => _RevisePlanNodeDialogState();
+}
+
+class _RevisePlanNodeDialogState extends State<_RevisePlanNodeDialog> {
+  late final TextEditingController _titleController = TextEditingController(
+    text: widget.node.title,
+  );
+  late final TextEditingController _amountController = TextEditingController(
+    text: (widget.node.amountCents / 100).toStringAsFixed(2),
+  );
+  late final TextEditingController _dateController = TextEditingController(
+    text: _planDayText(widget.node.period.start),
+  );
+  late DateTime _start = widget.node.period.start;
+  late DateTime? _end = widget.node.period.end;
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _amountController.dispose();
+    _dateController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickStart() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _start,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: widget.detail ? '选择日期' : '选择开始日',
+    );
+    if (picked == null) return;
+    setState(() {
+      _start = _planDayOf(picked);
+      _dateController.text = _planDayText(_start);
+      final end = _end;
+      if (end != null && end.isBefore(_start)) _end = _start;
+    });
+  }
+
+  Future<void> _pickEnd() async {
+    final end = _end;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: end == null || end.isBefore(_start) ? _start : end,
+      firstDate: _start,
+      lastDate: DateTime(2100),
+      helpText: '选择结束日',
+    );
+    if (picked == null) return;
+    setState(() => _end = _planDayOf(picked));
+  }
+
+  void _clearEnd() => setState(() => _end = null);
+
+  void _submit() {
+    final title = _titleController.text.trim();
+    final cents = (double.tryParse(_amountController.text.trim()) ?? 0) * 100;
+    if (title.isEmpty || cents <= 0) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请填写名称和大于 0 的金额')));
+      return;
+    }
+    Navigator.of(context).pop(
+      _PlanNodeRevision(
+        title: title,
+        amountCents: cents.round(),
+        start: _start,
+        end: widget.detail ? _start : _end,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LedgerFormDialog(
+      title: const Text('修改计划'),
+      confirmLabel: '保存',
+      confirmKey: const ValueKey('plan-node-revise-confirm'),
+      onConfirm: _submit,
+      contentWidth: 360,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('plan-node-revise-title'),
+            controller: _titleController,
+            decoration: const InputDecoration(labelText: '名称'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('plan-node-revise-amount'),
+            controller: _amountController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: '金额（元）'),
+          ),
+          const SizedBox(height: 12),
+          if (widget.detail)
+            TextField(
+              key: const ValueKey('plan-node-revise-date'),
+              controller: _dateController,
+              readOnly: true,
+              onTap: _pickStart,
+              decoration: const InputDecoration(
+                labelText: '日期',
+                suffixIcon: Icon(Icons.calendar_today_outlined),
+              ),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton(
+                    key: const ValueKey('plan-node-revise-start'),
+                    onPressed: _pickStart,
+                    child: Text('开始 ${_planDayText(_start)}'),
+                  ),
+                ),
+                Expanded(
+                  child: TextButton(
+                    key: const ValueKey('plan-node-revise-end'),
+                    onPressed: _pickEnd,
+                    child: Text(
+                      _end == null ? '不设结束日' : '结束 ${_planDayText(_end!)}',
+                    ),
+                  ),
+                ),
+                if (_end != null)
+                  IconButton(
+                    key: const ValueKey('plan-node-revise-end-clear'),
+                    tooltip: '清除结束日',
+                    onPressed: _clearEnd,
+                    icon: const Icon(Icons.close, size: 18),
+                  ),
+              ],
+            ),
+          if (!widget.detail && _end == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '不设结束日表示长期有效，不按剩余天数计算日均。',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+DateTime _planDayOf(DateTime value) =>
+    DateTime(value.year, value.month, value.day);
+
+String _planDayText(DateTime value) =>
+    '${value.year}.${value.month.toString().padLeft(2, '0')}.'
+    '${value.day.toString().padLeft(2, '0')}';

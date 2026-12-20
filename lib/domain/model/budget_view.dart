@@ -23,13 +23,19 @@ final class BudgetEnvelope {
     this.daysRemaining = 1,
     this.categoryId,
     this.todayActualCents = 0,
+    this.openEnded = false,
   });
 
   final String planId;
   final BudgetPeriodUnit period;
   final int periodInterval;
   final DateTime periodStart;
+
+  /// 兼容视图里的区间右端（开区间）；长期计划按查询区间截到右端。
   final DateTime periodEnd;
+
+  /// 不设结束日的长期计划：没有「剩余天数」，期间右端只是查询区间的截断。
+  final bool openEnded;
   final PlanDirection direction;
   final BudgetScope scope;
   final String? categoryId;

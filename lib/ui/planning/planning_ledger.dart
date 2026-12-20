@@ -316,7 +316,7 @@ PlanningLedger buildPlanningLedger({
         start: start,
         end: end,
         meta:
-            '${_dateRangeText(start, end)} · '
+            '${envelope.openEnded ? '${_monthDay(start)} 起' : _dateRangeText(start, end)} · '
             '已用 ¥ ${_money(actual)} / ¥ ${_money(limit)}',
         progress: limit <= 0 ? null : (actual / limit).clamp(0.0, 1.0),
         progressLabel: envelope.dailyAvailableCents == null
@@ -577,6 +577,12 @@ PlanningEntryStatus _flowStatus(
 
 PlanningEntryStatus _budgetStatus(BudgetEnvelope envelope, DateTime today) {
   final start = dateOnly(envelope.periodStart);
+  if (envelope.openEnded) {
+    // 长期计划不会因为时间过去而结束。
+    return start.isAfter(today)
+        ? PlanningEntryStatus.upcoming
+        : PlanningEntryStatus.active;
+  }
   final end = dateOnly(envelope.periodEnd.subtract(const Duration(days: 1)));
   if (end.isBefore(today)) {
     return envelope.actualCents > envelope.effectiveAllocatedCents

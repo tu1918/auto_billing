@@ -251,7 +251,10 @@ int _straightLineAmountOn({
   required PlanBudgetPeriod period,
   required DateTime day,
 }) {
-  final days = period.end.difference(period.start).inDays + 1;
+  final end = period.end;
+  // 没有结束日就没有可平摊的区间：长期计划不把额度摊到具体某一天。
+  if (end == null) return 0;
+  final days = end.difference(period.start).inDays + 1;
   final index = day.difference(period.start).inDays;
   final base = amountCents ~/ days;
   final remainder = amountCents % days;

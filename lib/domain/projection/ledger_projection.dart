@@ -112,7 +112,9 @@ final class ProjectedPlan {
   final PlanBudgetDirection direction;
   final int amountCents;
   final DateTime periodStart;
-  final DateTime periodEnd;
+
+  /// 计划最后一天；空 = 不设结束日。
+  final DateTime? periodEnd;
   final ProjectionEntityStatus lifecycle;
 
   bool get isActive => lifecycle == ProjectionEntityStatus.active;
@@ -136,6 +138,26 @@ final class ProjectedPlan {
     lifecycle: lifecycle ?? this.lifecycle,
   );
 
+  /// 用修订后的计划节点覆盖当前值；[periodEnd] 为空时要把原来的结束日清掉，
+  /// 不能沿用 [copyWith] 的「空 = 不变」。
+  ProjectedPlan withPeriod({
+    required String? parentId,
+    required String title,
+    required PlanBudgetDirection direction,
+    required int amountCents,
+    required DateTime periodStart,
+    required DateTime? periodEnd,
+  }) => ProjectedPlan(
+    id: id,
+    parentId: parentId,
+    title: title,
+    direction: direction,
+    amountCents: amountCents,
+    periodStart: periodStart,
+    periodEnd: periodEnd,
+    lifecycle: lifecycle,
+  );
+
   Map<String, Object?> toJson() => {
     'id': id,
     if (parentId != null) 'parentId': parentId,
@@ -143,7 +165,7 @@ final class ProjectedPlan {
     'direction': direction.name,
     'amountCents': amountCents,
     'periodStart': periodStart.toIso8601String(),
-    'periodEnd': periodEnd.toIso8601String(),
+    if (periodEnd != null) 'periodEnd': periodEnd!.toIso8601String(),
     'lifecycle': lifecycle.name,
   };
 
@@ -154,7 +176,9 @@ final class ProjectedPlan {
     direction: PlanBudgetDirection.values.byName(json['direction']! as String),
     amountCents: json['amountCents']! as int,
     periodStart: DateTime.parse(json['periodStart']! as String),
-    periodEnd: DateTime.parse(json['periodEnd']! as String),
+    periodEnd: json['periodEnd'] == null
+        ? null
+        : DateTime.parse(json['periodEnd']! as String),
     lifecycle: ProjectionEntityStatus.values.byName(json['lifecycle']! as String),
   );
 }
@@ -505,8 +529,8 @@ final class LedgerStateProjection {
 
   void _upsertPlan(PlanBudgetNode node) {
     final existing = _plans[node.id];
-    _plans[node.id] =
-        (existing?.copyWith() ??
+    final projected =
+        existing ??
         ProjectedPlan(
           id: node.id,
           parentId: node.parentId,
@@ -516,15 +540,15 @@ final class LedgerStateProjection {
           periodStart: node.period.start,
           periodEnd: node.period.end,
           lifecycle: ProjectionEntityStatus.active,
-        ))
-            .copyWith(
-              parentId: node.parentId,
-              title: node.title,
-              direction: node.direction,
-              amountCents: node.amountCents,
-              periodStart: node.period.start,
-              periodEnd: node.period.end,
-            );
+        );
+    _plans[node.id] = projected.withPeriod(
+      parentId: node.parentId,
+      title: node.title,
+      direction: node.direction,
+      amountCents: node.amountCents,
+      periodStart: node.period.start,
+      periodEnd: node.period.end,
+    );
   }
 
   Map<String, Object?> toJson() => {
