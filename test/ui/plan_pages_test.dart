@@ -77,7 +77,10 @@ void main() {
     final (session, _) = await planningSession();
     await pumpOverview(tester, session);
 
-    expect(find.byKey(const ValueKey('planning-range-selector')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('planning-range-selector')),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
@@ -129,51 +132,57 @@ void main() {
     expect(find.byKey(ValueKey('plan-card:$createdId')), findsOneWidget);
   });
 
-  testWidgets('PLP-02b 旅行计划逐笔添加支出并自动汇总', (tester) async {
+  testWidgets('PLP-02b 支出目标逐笔添加明细并自动汇总', (tester) async {
     final (session, _) = await planningSession();
     final key = await pumpOverview(tester, session);
 
     key.currentState!.openPlanEditor();
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('plan-create-savingPlan')));
+    await tester.tap(find.byKey(const ValueKey('plan-create-expensePlan')));
     await tester.pumpAndSettle();
     await tester.enterText(
-      find.byKey(const ValueKey('plan-editor-title')),
+      find.byKey(const ValueKey('expense-plan-title')),
       '日本旅行',
     );
-    await tester.tap(find.text('支出计划'));
+    await tester.tap(find.text('支出目标'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('plan-add-item')),
+      find.byKey(const ValueKey('expense-plan-add-item')),
       180,
       scrollable: find.byType(Scrollable).first,
     );
 
-    await tester.tap(find.byKey(const ValueKey('plan-add-item')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-add-item')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('plan-item-title')), '机票');
     await tester.enterText(
-      find.byKey(const ValueKey('plan-item-amount')),
+      find.byKey(const ValueKey('budget-item-title')),
+      '机票',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('budget-item-amount')),
       '3000',
     );
-    await tester.tap(find.byKey(const ValueKey('plan-item-save')));
+    await tester.tap(find.byKey(const ValueKey('budget-item-confirm')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('plan-add-item')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-add-item')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('plan-item-title')), '酒店');
     await tester.enterText(
-      find.byKey(const ValueKey('plan-item-amount')),
+      find.byKey(const ValueKey('budget-item-title')),
+      '酒店',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('budget-item-amount')),
       '4000',
     );
-    await tester.tap(find.byKey(const ValueKey('plan-item-save')));
+    await tester.tap(find.byKey(const ValueKey('budget-item-confirm')));
     await tester.pumpAndSettle();
 
     expect(find.text('机票'), findsWidgets);
     expect(find.text('酒店'), findsWidgets);
     expect(find.text('¥ 7000.00'), findsWidgets);
     expect(find.text('参考收支日历'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('plan-editor-save')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
     await tester.pumpAndSettle();
 
     final summary = session.planView.summaries.single;
@@ -499,9 +508,7 @@ void main() {
     expect(find.byKey(const ValueKey('plan-add-budget')), findsNothing);
   });
 
-  testWidgets('PLP-16 金额总览按计划与流水两个角度摆，不再出现净收支', (
-    tester,
-  ) async {
+  testWidgets('PLP-16 金额总览按计划与流水两个角度摆，不再出现净收支', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
     await AddTxnUseCase(session: session)(
       accountHint: '零钱',
@@ -534,10 +541,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final card = find.byKey(const ValueKey('planning-summary-calendar-card'));
-    expect(
-      find.descendant(of: card, matching: find.text('净收支')),
-      findsNothing,
-    );
+    expect(find.descendant(of: card, matching: find.text('净收支')), findsNothing);
 
     // 流水：已发生的钱。
     expect(
@@ -613,10 +617,7 @@ void main() {
       find.descendant(of: counts, matching: find.text('1')),
       findsNWidgets(2),
     );
-    expect(
-      find.descendant(of: counts, matching: find.text('2')),
-      findsNothing,
-    );
+    expect(find.descendant(of: counts, matching: find.text('2')), findsNothing);
     expect(
       find.descendant(of: counts, matching: find.text('预算 1 个')),
       findsOneWidget,

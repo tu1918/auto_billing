@@ -64,17 +64,17 @@ void main() {
   testWidgets('新建静态支出预算', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-expenseBudget');
+    await openCreate(tester, key, 'plan-create-expensePlan');
 
     await tester.enterText(
-      find.byKey(const ValueKey('expense-budget-title')),
+      find.byKey(const ValueKey('expense-plan-title')),
       '十二月预算',
     );
     await tester.enterText(
-      find.byKey(const ValueKey('expense-budget-amount')),
+      find.byKey(const ValueKey('expense-plan-amount')),
       '1000',
     );
-    await tester.tap(find.byKey(const ValueKey('expense-budget-save')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
     await tester.pumpAndSettle();
 
     final envelope = session.budgetNow.envelopes.single;
@@ -88,16 +88,16 @@ void main() {
   testWidgets('新建动态预算按明细反推总额', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-expenseBudget');
+    await openCreate(tester, key, 'plan-create-expensePlan');
 
     await tester.enterText(
-      find.byKey(const ValueKey('expense-budget-title')),
+      find.byKey(const ValueKey('expense-plan-title')),
       '按事项预算',
     );
     await tester.tap(find.text('动态预算'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('expense-budget-add-item')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-add-item')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('budget-item-title')),
@@ -110,7 +110,7 @@ void main() {
     await tester.tap(find.text('保存').last);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('expense-budget-add-item')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-add-item')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('budget-item-title')),
@@ -123,7 +123,7 @@ void main() {
     await tester.tap(find.text('保存').last);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('expense-budget-save')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
     await tester.pumpAndSettle();
 
     final envelope = session.budgetNow.envelopes.single;
@@ -197,16 +197,16 @@ void main() {
   testWidgets('支出预算可以修订和删除', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-expenseBudget');
+    await openCreate(tester, key, 'plan-create-expensePlan');
     await tester.enterText(
-      find.byKey(const ValueKey('expense-budget-title')),
+      find.byKey(const ValueKey('expense-plan-title')),
       '可编辑预算',
     );
     await tester.enterText(
-      find.byKey(const ValueKey('expense-budget-amount')),
+      find.byKey(const ValueKey('expense-plan-amount')),
       '1000',
     );
-    await tester.tap(find.byKey(const ValueKey('expense-budget-save')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
     await tester.pumpAndSettle();
 
     final envelope = session.budgetNow.envelopes.single;
@@ -220,10 +220,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.enterText(
-      find.byKey(const ValueKey('expense-budget-amount')),
+      find.byKey(const ValueKey('expense-plan-amount')),
       '1500',
     );
-    await tester.tap(find.byKey(const ValueKey('expense-budget-save')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
     await tester.pumpAndSettle();
     expect(session.budgetNow.envelopes.single.allocatedCents, 150000);
 
@@ -238,9 +238,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     // 页面底部还有子计划卡片，删除按钮要先滚到可见。
-    await tester.ensureVisible(find.byKey(const ValueKey('expense-budget-delete')));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('expense-plan-delete')),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('expense-budget-delete')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-delete')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
@@ -314,7 +316,9 @@ void main() {
     expect(find.text('有 1 条旧计划无法自动转换'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('plan-migration-discard')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('plan-migration-discard-confirm')));
+    await tester.tap(
+      find.byKey(const ValueKey('plan-migration-discard-confirm')),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('有 1 条旧计划无法自动转换'), findsNothing);
@@ -377,16 +381,16 @@ void main() {
   testWidgets('静态预算编辑时可以追加明细并从自己负责额度让出', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-expenseBudget');
+    await openCreate(tester, key, 'plan-create-expensePlan');
     await tester.enterText(
-      find.byKey(const ValueKey('expense-budget-title')),
+      find.byKey(const ValueKey('expense-plan-title')),
       '静态预算',
     );
     await tester.enterText(
-      find.byKey(const ValueKey('expense-budget-amount')),
+      find.byKey(const ValueKey('expense-plan-amount')),
       '1000',
     );
-    await tester.tap(find.byKey(const ValueKey('expense-budget-save')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
     await tester.pumpAndSettle();
 
     final envelope = session.budgetNow.envelopes.single;
@@ -399,7 +403,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('expense-budget-add-item')));
+    await tester.tap(find.byKey(const ValueKey('expense-plan-add-item')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('budget-item-title')),
@@ -417,5 +421,103 @@ void main() {
     expect(session.planBudgetView.ownAmountAt(root.id), 70000);
     expect(session.planBudgetView.allocatedByParent(root.id), 30000);
     expect(find.text('房租'), findsOneWidget);
+  });
+
+  testWidgets('支出目标在同一个编辑器里创建', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    final key = await pumpOverview(tester, session);
+    await openCreate(tester, key, 'plan-create-expensePlan');
+
+    expect(find.text('预算额度'), findsOneWidget);
+    expect(find.text('支出目标'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('expense-plan-title')),
+      '换手机',
+    );
+    await tester.tap(find.text('支出目标'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('expense-plan-target')),
+      '5000',
+    );
+    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
+    await tester.pumpAndSettle();
+
+    final summary = session.planView.summaries.single;
+    expect(summary.plan.spec.title, '换手机');
+    expect(summary.plan.spec.targetCents, 500000);
+    final node = session.planBudgetView.byId(summary.plan.id)!;
+    expect(node.direction, PlanBudgetDirection.outflow);
+    expect(session.planSemantics.of(node.id)!.usage, PlanUsage.goal);
+  });
+
+  testWidgets('支出目标修订走同一个支出计划编辑器', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    final rootId = await createUnifiedGoalFromEditor(
+      session: session,
+      spec: PlanSpec(
+        title: '换手机',
+        startAt: DateTime(2026, 12, 15),
+        endAt: DateTime(2027, 6, 15),
+        targetCents: 500000,
+        targetDirection: PlanTargetDirection.outflow,
+      ),
+    );
+    await pumpOverview(tester, session);
+    await revealPlanningKey(tester, ValueKey('plan-card:$rootId'));
+    final card = find.byKey(ValueKey('plan-card:$rootId'));
+
+    await tester.longPress(card);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-action-edit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('expense-plan-target')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('expense-plan-target')),
+      '6000',
+    );
+    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
+    await tester.pumpAndSettle();
+
+    expect(session.planSemantics.of(rootId)!.goalTargetCents, 600000);
+    expect(session.planBudgetView.byId(rootId)!.amountCents, 600000);
+  });
+
+  testWidgets('攒钱计划编辑器不再提供支出计划分段', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    final key = await pumpOverview(tester, session);
+    await openCreate(tester, key, 'plan-create-savingPlan');
+
+    expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
+    expect(find.text('支出计划'), findsNothing);
+  });
+
+  testWidgets('攒钱计划长按编辑仍走攒钱编辑器', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    final key = await pumpOverview(tester, session);
+    await openCreate(tester, key, 'plan-create-savingPlan');
+
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-editor-title')),
+      '旅行基金',
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('plan-editor-target')),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-editor-target')),
+      '3000',
+    );
+    await tester.tap(find.byKey(const ValueKey('plan-editor-save')));
+    await tester.pumpAndSettle();
+
+    final planId = session.planView.summaries.single.plan.id;
+    await revealPlanningKey(tester, ValueKey('plan-card:$planId'));
+    await tester.longPress(find.byKey(ValueKey('plan-card:$planId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-action-edit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
   });
 }
