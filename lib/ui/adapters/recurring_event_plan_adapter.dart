@@ -81,9 +81,17 @@ Future<String> replaceRecurringActivity({
 Future<void> deleteRecurringActivity({
   required LedgerSession session,
   required String ruleId,
-}) =>
-    PlanRecurrenceUseCase(session: session)
-        .stopAndCloseFuture(ruleId: ruleId, effectiveOn: _day(session.now));
+}) {
+  final now = _day(session.now);
+  final rule = session.planRecurrences.byId(ruleId);
+  final effectiveOn = rule == null
+      ? now
+      : now.isBefore(rule.effectiveFrom)
+      ? _day(rule.effectiveFrom)
+      : now;
+  return PlanRecurrenceUseCase(session: session)
+      .stopAndCloseFuture(ruleId: ruleId, effectiveOn: effectiveOn);
+}
 
 List<PlanRecurrenceRule> activeActivityRules(LedgerSession session) {
   final stopped = session.planRecurrences.stoppedOn;

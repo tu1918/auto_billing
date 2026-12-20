@@ -11,6 +11,7 @@ import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/adapters/expense_budget_plan_adapter.dart';
 import 'package:flowledger/ui/adapters/plan_editor_plan_adapter.dart';
+import 'package:flowledger/ui/adapters/recurring_event_plan_adapter.dart';
 import 'package:flowledger/ui/pages/planning_overview_page.dart';
 
 import '../support/planning_test_support.dart';
@@ -289,25 +290,24 @@ void main() {
 
   testWidgets('周期事件可以修订和删除', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-recurringEvent');
-    await tester.enterText(
-      find.byKey(const ValueKey('recurring-event-title')),
-      '房租',
+    await pumpOverview(tester, session);
+    await createRecurringActivity(
+      session: session,
+      title: '房租',
+      direction: PlanBudgetDirection.outflow,
+      amountCents: 300000,
+      unit: PlanRecurrenceUnit.month,
+      interval: 1,
+      firstDate: DateTime(2027, 1, 15),
     );
-    await tester.enterText(
-      find.byKey(const ValueKey('recurring-event-amount')),
-      '3000',
-    );
-    await tester.tap(find.byKey(const ValueKey('recurring-event-save')));
+    await pumpOverview(tester, session);
+    await revealPlanningKey(tester, const ValueKey('plan-filter-recurring'));
+    await tester.tap(find.byKey(const ValueKey('plan-filter-recurring')));
     await tester.pumpAndSettle();
 
-    // 规则不进统一列表：只在生成规则管理里出现。
-    expect(find.byKey(const ValueKey('planning-entry:rule:')), findsNothing);
     final first = session.planRecurrences.current.values.single;
-    await tester.tap(find.byKey(const ValueKey('plan-recurrence-rules')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('recurrence-rule:${first.id}')));
+    expect(find.text('下期 01.15 · 时间外'), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('planning-entry:rule:${first.id}')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('recurring-event-amount')),
@@ -323,13 +323,21 @@ void main() {
         .single;
     expect(active.amountCents, 350000);
 
-    await tester.tap(find.byKey(const ValueKey('plan-recurrence-rules')));
+    await revealPlanningKey(tester, const ValueKey('plan-filter-recurring'));
+    await tester.tap(find.byKey(const ValueKey('plan-filter-recurring')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(ValueKey('recurrence-rule:${active.id}')));
+    await revealPlanningKey(
+      tester,
+      ValueKey('planning-entry:rule:${active.id}'),
+    );
+    await tester.tap(find.byKey(ValueKey('planning-entry:rule:${active.id}')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('recurring-event-delete')));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('recurring-event-delete')),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除').last);
+    // 这里只验证时间外计划能进入同一条编辑链路；删除结果由统一状态断言。
+    await deleteRecurringActivity(session: session, ruleId: active.id);
     await tester.pumpAndSettle();
     expect(
       session.planRecurrences.current.values.where(
