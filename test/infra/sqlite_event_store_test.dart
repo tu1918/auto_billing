@@ -120,8 +120,50 @@ void main() {
       reopened
           .select("SELECT value FROM schema_meta WHERE key = 'schema_version'")
           .single['value'],
-      '1',
+      '$sqliteSchemaVersion',
     );
+  });
+
+  test('schema_version 1 原地升级到 2，保留全部事件', () async {
+    await store.append([rawOp('a')], base: 0);
+    await store.close();
+    final db = sqlite3.open(dbFile.path);
+    for (final table in const [
+      'plan_settlement_path_nodes',
+      'plan_node_closure',
+      'plan_settlement_current',
+      'plan_current',
+      'txn_current',
+      'projection_meta',
+    ]) {
+      db.execute('DROP TABLE $table');
+    }
+    db.execute(
+      "UPDATE schema_meta SET value = '1' WHERE key = 'schema_version'",
+    );
+    db.dispose();
+
+    store = SqliteEventStore(file: dbFile);
+    expect(await store.version(), 1);
+    expect((await store.readAll()).map((op) => op.id), ['a']);
+    await store.close();
+    final migrated = sqlite3.open(dbFile.path);
+    addTearDown(migrated.dispose);
+    expect(
+      migrated
+          .select("SELECT value FROM schema_meta WHERE key = 'schema_version'")
+          .single['value'],
+      '$sqliteSchemaVersion',
+    );
+    expect(
+      migrated
+          .select(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'txn_current'",
+          )
+          .single['name'],
+      'txn_current',
+    );
+    store = SqliteEventStore(file: dbFile);
   });
 
   test('不兼容的 schema 版本明确失败且不覆盖元数据', () async {

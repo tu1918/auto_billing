@@ -39,6 +39,7 @@ void main() {
     final first = await selectLedgerStorage(dir);
     expect(first.backend, LedgerStorageBackend.sqlite);
     expect(first.migratedFromJsonl, isTrue);
+    expect(identical(first.projectionStore, first.store), isTrue);
     expect(await first.store.version(), 2);
     expect((await first.store.readAll()).map((op) => op.id), ['a', 'b']);
     expect(File('${dir.path}/op_log.jsonl').existsSync(), isFalse);
@@ -88,6 +89,7 @@ void main() {
     final selected = await selectLedgerStorage(dir);
     expect(selected.backend, LedgerStorageBackend.legacyReadOnly);
     expect(selected.migrationFailure, contains('schema_version'));
+    expect(selected.projectionStore, isNull);
     expect((await selected.store.readAll()).map((op) => op.id), ['a']);
     await expectLater(
       selected.store.append([rawOp('b')], base: 1),

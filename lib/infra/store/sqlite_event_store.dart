@@ -4,17 +4,23 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import '../../domain/model/draft.dart';
+import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
+import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_funding.dart';
+import '../../domain/projection/ledger_projection.dart';
 import '../../ports/ledger_store.dart';
+import '../../ports/projection_store.dart';
 import 'file_store.dart';
 import 'op_log_importer.dart';
+import 'sqlite_projection_writer.dart';
 import 'sqlite_schema.dart';
 
-/// SQLite 事件兼容层。
-///
-/// Phase 1 只把事件日志迁入 SQLite；核心投影仍由独立 ProjectionStore 管理。
-/// 普通业务写入只追加事件，过渡期保留期脱敏才会经过受控 [rewrite]。
-final class SqliteEventStore implements LedgerStore {
+/// 单 SQLite 账本存储：权威事件与正规化核心投影位于同一个
+/// `ledger.sqlite3`。普通业务写入只追加事件；核心投影可丢弃重建，过渡期
+/// 保留期脱敏才会经过受控 [rewrite]。
+final class SqliteEventStore implements LedgerStore, ProjectionStore {
   SqliteEventStore({
     required File file,
     File? legacyLogFile,
@@ -28,6 +34,8 @@ final class SqliteEventStore implements LedgerStore {
   final File _file;
   final File _legacyLogFile;
   final DateTime Function() _clock;
+  final SqliteProjectionWriter _projectionWriter =
+      const SqliteProjectionWriter();
 
   Future<Database>? _opening;
   Future<void>? _loading;
@@ -383,6 +391,166 @@ final class SqliteEventStore implements LedgerStore {
       db.execute('ROLLBACK');
       if (error is StoreFailure) rethrow;
       throw StoreFailure('SQLite 事件受控重写失败：$error');
+    }
+  }
+
+  @override
+  Future<LedgerStateProjection?> load() async {
+    await _ensureLoaded();
+    final db = await _open();
+    final metaRows = db.select(
+      'SELECT applied_op_seq, projection_version, status '
+      'FROM projection_meta WHERE singleton = 1',
+    );
+    if (metaRows.isEmpty) return null;
+    final meta = metaRows.single;
+    final appliedOpSeq = meta['applied_op_seq']! as int;
+    final projectionVersion = meta['projection_version']! as int;
+    final status = meta['status']! as String;
+    final maxEventSeq =
+        db
+                .select('SELECT COALESCE(MAX(seq), 0) AS seq FROM events')
+                .single['seq']!
+            as int;
+    if (status != 'ready' ||
+        projectionVersion != LedgerStateProjection.projectionVersion ||
+        appliedOpSeq != maxEventSeq) {
+      db.execute(
+        "UPDATE projection_meta SET status = 'invalid' WHERE singleton = 1",
+      );
+      return null;
+    }
+
+    try {
+      final paths = <String, List<String>>{};
+      for (final row in db.select('''
+        SELECT settlement_id, node_id
+        FROM plan_settlement_path_nodes
+        ORDER BY settlement_id, position
+      ''')) {
+        paths
+            .putIfAbsent(row['settlement_id']! as String, () => <String>[])
+            .add(row['node_id']! as String);
+      }
+      final txns = <ProjectedTxn>[];
+      for (final row in db.select('SELECT * FROM txn_current')) {
+        txns.add(
+          ProjectedTxn(
+            id: row['id']! as String,
+            accountId: row['account_id'] as String?,
+            amountCents: row['amount_cents']! as int,
+            direction: Direction.values.byName(row['direction']! as String),
+            flow: FlowKind.values.byName(row['flow']! as String),
+            status: TxnStatus.values.byName(row['status']! as String),
+            occurredAt: DateTime.parse(row['occurred_at']! as String),
+            recordedAt: DateTime.parse(row['recorded_at']! as String),
+            lifecycle: ProjectionEntityStatus.values.byName(
+              row['lifecycle']! as String,
+            ),
+            deletedAt: switch (row['deleted_at']) {
+              final String value => DateTime.parse(value),
+              _ => null,
+            },
+            survivorTxnId: row['survivor_txn_id'] as String?,
+          ),
+        );
+      }
+      final plans = <ProjectedPlan>[];
+      for (final row in db.select('SELECT * FROM plan_current')) {
+        plans.add(
+          ProjectedPlan(
+            id: row['id']! as String,
+            parentId: row['parent_id'] as String?,
+            title: row['title']! as String,
+            direction: PlanBudgetDirection.values.byName(
+              row['direction']! as String,
+            ),
+            amountCents: row['amount_cents']! as int,
+            periodStart: DateTime.parse(row['period_start']! as String),
+            periodEnd: DateTime.parse(row['period_end']! as String),
+            lifecycle: ProjectionEntityStatus.values.byName(
+              row['lifecycle']! as String,
+            ),
+          ),
+        );
+      }
+      final settlements = <ProjectedPlanSettlement>[];
+      for (final row in db.select('SELECT * FROM plan_settlement_current')) {
+        final id = row['id']! as String;
+        settlements.add(
+          ProjectedPlanSettlement(
+            id: id,
+            nodeId: row['plan_id']! as String,
+            txnId: row['txn_id']! as String,
+            amountCents: row['amount_cents']! as int,
+            kind: PlanSettlementKind.values.byName(row['kind']! as String),
+            occurredAt: DateTime.parse(row['occurred_at']! as String),
+            recordedAt: DateTime.parse(row['recorded_at']! as String),
+            status: ProjectionEntityStatus.values.byName(
+              row['status']! as String,
+            ),
+            path: List.unmodifiable(paths[id] ?? const <String>[]),
+          ),
+        );
+      }
+      return LedgerStateProjection.fromParts(
+        txns: txns,
+        plans: plans,
+        settlements: settlements,
+        metadata: ProjectionMetadata(
+          appliedOpSeq: appliedOpSeq,
+          projectionVersion: projectionVersion,
+        ),
+      );
+    } on Object {
+      db.execute(
+        "UPDATE projection_meta SET status = 'invalid' WHERE singleton = 1",
+      );
+      return null;
+    }
+  }
+
+  @override
+  Future<void> save(LedgerStateProjection projection) async {
+    await _ensureLoaded();
+    if (projection.metadata.appliedOpSeq != _version) {
+      throw StoreFailure(
+        '投影 appliedOpSeq 与权威事件不一致：期望 $_version，'
+        '实际 ${projection.metadata.appliedOpSeq}',
+      );
+    }
+    final db = await _open();
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      _projectionWriter.replace(db, projection);
+      db.execute('COMMIT');
+    } on Object catch (error) {
+      db.execute('ROLLBACK');
+      if (error is StoreFailure) rethrow;
+      throw StoreFailure('SQLite 投影写入失败：$error');
+    }
+  }
+
+  @override
+  Future<void> clear() async {
+    await _ensureLoaded();
+    final db = await _open();
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      for (final table in const [
+        'plan_settlement_path_nodes',
+        'plan_node_closure',
+        'plan_settlement_current',
+        'plan_current',
+        'txn_current',
+        'projection_meta',
+      ]) {
+        db.execute('DELETE FROM $table');
+      }
+      db.execute('COMMIT');
+    } on Object catch (error) {
+      db.execute('ROLLBACK');
+      throw StoreFailure('SQLite 投影清除失败：$error');
     }
   }
 

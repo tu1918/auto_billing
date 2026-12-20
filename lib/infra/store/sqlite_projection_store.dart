@@ -6,7 +6,8 @@ import 'package:sqlite3/sqlite3.dart';
 import '../../domain/projection/ledger_projection.dart';
 import '../../ports/projection_store.dart';
 
-/// SQLite 形式的核心状态投影。
+/// 旧版 JSON 快照投影实现，保留给兼容迁移测试；运行时 bootstrap 已改用
+/// `ledger.sqlite3` 中的正规化投影表。
 ///
 /// 这里保存的是可丢弃读模型；权威事实仍只在 `op_log`。投影版本不匹配时
 /// 返回空，由 LedgerSession 用事件日志重建。

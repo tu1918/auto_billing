@@ -1,6 +1,7 @@
 import '../../domain/projection/ledger_projection.dart';
 
-/// 核心投影的统一查询入口。UI 和用例不要直接扫描投影集合。
+/// 核心投影的统一查询入口。投影由 LedgerSession 从正规化 SQLite 表加载，
+/// UI 和用例不要直接扫描投影集合或查询数据库。
 final class ProjectionQueries {
   const ProjectionQueries(this._projection);
 

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import '../../domain/model/op.dart';
 import '../../ports/ledger_store.dart';
+import '../../ports/projection_store.dart';
 import 'file_store.dart';
 import 'sqlite_event_store.dart';
 
@@ -12,12 +13,14 @@ final class LedgerStorageSelection {
     required this.store,
     required this.backend,
     required this.migratedFromJsonl,
+    this.projectionStore,
     this.migrationFailure,
   });
 
   final LedgerStore store;
   final LedgerStorageBackend backend;
   final bool migratedFromJsonl;
+  final ProjectionStore? projectionStore;
   final String? migrationFailure;
 
   bool get isReadOnly => backend == LedgerStorageBackend.legacyReadOnly;
@@ -58,6 +61,7 @@ Future<LedgerStorageSelection> selectLedgerStorage(
           hadLegacyLog &&
           !await legacyFile.exists() &&
           await File('${legacyFile.path}.migrated').exists(),
+      projectionStore: sqlite,
     );
   } on StoreFailure catch (error) {
     if (!hadLegacyLog) rethrow;

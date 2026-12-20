@@ -77,7 +77,6 @@ import '../infra/store/file_bill_archive_store.dart';
 import '../infra/store/file_bill_password_store.dart';
 import '../infra/store/file_ui_prefs_store.dart';
 import '../infra/store/ledger_storage_selector.dart';
-import '../infra/store/sqlite_projection_store.dart';
 import '../infra/text/text_decoder.dart';
 import '../infra/theme/theme_extension_store.dart';
 import '../ports/bill_password_notifier.dart';
@@ -183,9 +182,7 @@ Future<BootData> bootstrap() async {
           'migrationFailure': failure,
       },
     );
-    final projectionStore = SqliteProjectionStore(
-      file: File('${ledgerDirectory.path}${Platform.pathSeparator}projection.sqlite3'),
-    );
+    final projectionStore = storage.projectionStore;
     final accountPrefsStore = FileAccountPrefsStore(directory: support);
     final secure = FlutterSecureStore();
     final uiPrefs = UiPrefsUseCase(
