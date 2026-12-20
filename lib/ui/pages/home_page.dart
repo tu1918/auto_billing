@@ -1602,7 +1602,10 @@ class _HomePageState extends State<HomePage>
       case PendingKind.advanceIssue:
         final txnId = item.txnId;
         if (txnId == null) {
+          // 没有可点的流水（例如结算腿对不上）：说明原因后带去往来页处理，
+          // 别只弹一句话就结束。
           _showMessage(item.message);
+          _openItems();
           return;
         }
         await _openTxnById(txnId);

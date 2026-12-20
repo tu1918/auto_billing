@@ -1649,7 +1649,8 @@ LedgerView derive(
   /// 对外往来：原始流水挂 advanceId，收回 / 还款时补一条资金腿。
   /// 内部欠条（账户间待补回）不补资金腿：补回就是真实的资金转移，
   /// 只给关联的那条入账转移腿挂 advanceId，不改它的收支口径。
-  for (final borrow in borrows) {
+  for (var borrowIndex = 0; borrowIndex < borrows.length; borrowIndex++) {
+    final borrow = borrows[borrowIndex];
     if (borrow.isInternal) {
       for (final event
           in repayEventsById[borrow.id] ?? const <BorrowRepaid>[]) {
@@ -1684,13 +1685,11 @@ LedgerView derive(
       final targetId = survivorId(originId);
       final index = txns.indexWhere((txn) => txn.id == targetId);
       if (index < 0) {
-        advanceIssues.add(
-          PendingItem(
-            kind: PendingKind.advanceIssue,
-            txnId: null,
-            message: '垫付「${borrow.externalParty ?? borrow.reason}」的原始支出已不存在',
-          ),
-        );
+        // 原始支出被删掉不等于这笔往来消失：常见做法是把手输的那条删掉、
+        // 换成截图识别出来的真实流水。欠条降级成没有来源的独立待收 / 待还，
+        // 界面上标注来源已删除，由用户决定记收回、结束还是取消；恢复那条
+        // 流水后关联自动接回，所以这里不写任何 op，也不再报待确认。
+        borrows[borrowIndex] = borrow.copyWith(originMissing: true);
       } else {
         final origin = txns[index];
         final matches = isPayable
@@ -2110,6 +2109,7 @@ LedgerView derive(
     refundLinks: refundLinks,
     accountAttributions: accountAttributions,
     expenseAdjustments: expenseAdjustments,
+    mergeSurvivorOf: survivorMap,
   );
 }
 

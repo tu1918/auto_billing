@@ -3,8 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/advances.dart';
+import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/pages/open_items_page.dart';
@@ -62,6 +64,28 @@ Future<LedgerSession> sessionWithExpenses(List<int> amounts) async {
 }
 
 void main() {
+  testWidgets('原始支出被删除的待收标注来源已删除，首页不再报待确认', (tester) async {
+    final session = await sessionWithExpenses([10000]);
+    await AdvanceUseCase(
+      session: session,
+    ).markReimbursable(txnId: 'txn:raw-expense:1', externalParty: '甲公司');
+    await DeleteTxnUseCase(session: session)('txn:raw-expense:1');
+
+    expect(session.view.borrows.single.originMissing, isTrue);
+    expect(
+      session.view.pending.where(
+        (item) => item.kind == PendingKind.advanceIssue,
+      ),
+      isEmpty,
+    );
+
+    await tester.pumpWidget(MaterialApp(home: OpenItemsPage(session: session)));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('来源流水已删除'), findsOneWidget);
+    expect(find.textContaining('甲公司'), findsWidgets);
+  });
+
   testWidgets('待收待还长按显示对应操作', (tester) async {
     final session = await sessionWithExpenses([10000]);
     final borrowId = await AdvanceUseCase(session: session)

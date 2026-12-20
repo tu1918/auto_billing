@@ -688,6 +688,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (borrow.dueAt != null) '约定 ${_dateText(borrow.dueAt!)}',
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
+      if (borrow.originMissing) '来源流水已删除',
       if (_trackingAccounts) accountNote,
     ];
     return Card(
@@ -759,6 +760,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (borrow.dueAt != null) '约定 ${_dateText(borrow.dueAt!)}',
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
+      if (borrow.originMissing) '来源流水已删除',
       if (_trackingAccounts && !borrow.isInternal && fromId == null)
         '只记欠条，未指定账户',
       if (borrow.isExternalReceivable && borrow.appliedEstimatedLossCents > 0)

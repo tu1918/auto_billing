@@ -502,6 +502,7 @@ final class Borrow {
     this.estimatedLossCents = 0,
     this.settlementTxnIds = const [],
     this.cancelled = false,
+    this.originMissing = false,
   });
 
   final String id;
@@ -541,6 +542,31 @@ final class Borrow {
   final List<String> settlementTxnIds;
 
   final bool cancelled;
+
+  /// 原始支出被用户删掉了：欠条仍然有效（钱还该收 / 还该还），
+  /// 只是没有可点的来源流水，界面上要说明白，不再当成待确认异常。
+  final bool originMissing;
+
+  Borrow copyWith({bool? originMissing}) => Borrow(
+    id: id,
+    fromAccountId: fromAccountId,
+    toAccountId: toAccountId,
+    amountCents: amountCents,
+    borrowedAt: borrowedAt,
+    dueAt: dueAt,
+    reason: reason,
+    repaidCents: repaidCents,
+    advanceKind: advanceKind,
+    originTxnId: originTxnId,
+    externalParty: externalParty,
+    claimStatus: claimStatus,
+    settleToOrigin: settleToOrigin,
+    writtenOffCents: writtenOffCents,
+    estimatedLossCents: estimatedLossCents,
+    settlementTxnIds: settlementTxnIds,
+    cancelled: cancelled,
+    originMissing: originMissing ?? this.originMissing,
+  );
 
   int get outstandingCents {
     if (cancelled && repaidCents == 0 && writtenOffCents == 0) return 0;
@@ -652,6 +678,7 @@ final class LedgerView {
     this.reconciliationTodos = const [],
     this.accountAttributions = const [],
     this.expenseAdjustments = const [],
+    this.mergeSurvivorOf = const {},
   }) : _txns = txns;
 
   factory LedgerView.empty() => const LedgerView(
@@ -680,6 +707,10 @@ final class LedgerView {
 
   /// 不经过账户余额、但计入确认期间费用的事件。
   final List<ExpenseAdjustment> expenseAdjustments;
+
+  /// 被合并掉的流水 id → 合并后保留的流水 id。采集提交后靠它判断
+  /// 「这次识别到的内容并进了哪条已有流水」，未进入合并组的不在表里。
+  final Map<String, String> mergeSurvivorOf;
 
   /// 领域层取流水的统一入口。默认不含已删除的流水。
   List<Txn> txnsOf({bool includeDeleted = false}) =>
