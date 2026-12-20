@@ -27,7 +27,7 @@ Future<bool> linkExistingTxnToNode({
     builder: (context) => _LinkTxnDialog(candidates: candidates),
   );
   if (result == null) return false;
-  final txn = session.view.txns
+  final txn = session.view.txnsOf()
       .where((value) => value.id == result.txnId)
       .firstOrNull;
   if (txn == null) return false;
@@ -70,7 +70,7 @@ List<({Txn txn, int remainingCents})> _linkCandidates(LedgerSession session) {
     );
   }
   final candidates = <({Txn txn, int remainingCents})>[];
-  for (final txn in session.view.txns) {
+  for (final txn in session.view.txnsOf()) {
     final income =
         txn.flow == FlowKind.income && txn.direction == Direction.inflow;
     final expense =

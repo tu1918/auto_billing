@@ -228,7 +228,7 @@ final class PlanQueries {
       throw ArgumentError.value(accountId, 'accountId', '账户不存在');
     }
     var balance = account.openingBalanceCents;
-    for (final txn in session.view.txns) {
+    for (final txn in session.view.txnsOf()) {
       if (txn.accountId != accountId ||
           !txn.affectsBalance ||
           txn.isClosed ||

@@ -243,7 +243,7 @@ void main() {
     final second = await runner.poll();
     expect(second!.newTxns, 0);
     expect(notifier.counts, [1]);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
   });
 
   test('用户分享截图没识别出流水时发「未识别到流水」通知', () async {
@@ -408,7 +408,7 @@ void main() {
 
     expect(report, isNotNull);
     expect(report!.newTxns, 1);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
   });
 
   test('发起转账也发一条通知，确认后再发一条', () async {

@@ -52,7 +52,7 @@ Future<String> _advance(
     counterparty: party,
     description: party,
   );
-  final txn = session.view.txns.last;
+  final txn = session.view.txnsOf().last;
   await AdvanceUseCase(session: session).markReimbursable(
     txnId: txn.id,
     externalParty: party,
@@ -103,7 +103,7 @@ void main() {
       description: '借入',
     );
     await AdvanceUseCase(session: session).markPayable(
-      txnId: session.view.txns.last.id,
+      txnId: session.view.txnsOf().last.id,
       externalParty: '小李',
       dueAt: DateTime(2026, 12, 20),
     );
@@ -166,7 +166,7 @@ void main() {
     await AdvanceUseCase(session: session).settle(
       borrowId: borrowId,
       amountCents: 4800,
-      txnId: session.view.txns.last.id,
+      txnId: session.view.txnsOf().last.id,
     );
 
     expect(session.planFunding.actualReceivedByNode(nodeId), 4800);

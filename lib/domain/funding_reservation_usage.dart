@@ -51,7 +51,7 @@ Map<String, int> remainingFreeFundsReservations({
     for (final flow in planning.flows) flow.spec.id: flow.planId,
   };
   final txns = {
-    for (final txn in ledger.txns)
+    for (final txn in ledger.txnsOf())
       if (txn.isEffective) txn.id: txn,
   };
   final end = DateTime(at.year, at.month, at.day + 1);

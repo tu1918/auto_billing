@@ -93,7 +93,7 @@ void main() {
       ]),
     );
 
-    final origin = view.txns.single;
+    final origin = view.txnsOf().single;
     expect(origin.advanceId, 'adv');
     expect(origin.advanceRole, AdvanceRole.origin);
     expect(origin.advanceState, AdvanceState.claimable);
@@ -135,7 +135,7 @@ void main() {
     expect(view.receivablesCents, 0);
     // 原始支出还在，收回不再合成资金腿：欠条结清与账户余额解耦。
     expect(
-      view.txns.where((txn) => txn.advanceRole == AdvanceRole.settlement),
+      view.txnsOf().where((txn) => txn.advanceRole == AdvanceRole.settlement),
       isEmpty,
     );
     expect(view.balancesCents['acct:零钱'], -10000);
@@ -156,7 +156,7 @@ void main() {
       ]),
     );
 
-    final settlement = view.txns.singleWhere(
+    final settlement = view.txnsOf().singleWhere(
       (txn) => txn.advanceRole == AdvanceRole.settlement,
     );
     expect(settlement.accountId, 'acct:零钱');
@@ -207,8 +207,8 @@ void main() {
     expect(view.borrows.single.state, AdvanceState.partiallySettled);
     expect(view.borrows.single.outstandingCents, 4000);
     expect(view.receivablesCents, 4000);
-    expect(view.txns, hasLength(2));
-    final settlement = view.txns.singleWhere(
+    expect(view.txnsOf(), hasLength(2));
+    final settlement = view.txnsOf().singleWhere(
       (txn) => txn.advanceRole == AdvanceRole.settlement,
     );
     expect(settlement.flow, FlowKind.income);
@@ -284,14 +284,14 @@ void main() {
     expect(view.poolCashFlow(month).claimCollectionInCents, 6000);
     expect(view.balancesCents['acct:零钱'], -4000);
 
-    final origin = view.txns.singleWhere(
+    final origin = view.txnsOf().singleWhere(
       (txn) => txn.advanceRole == AdvanceRole.origin,
     );
     expect(origin.personalExpenseCents, 0);
     expect(origin.amountCents, 10000);
-    expect(view.txns, hasLength(2));
+    expect(view.txnsOf(), hasLength(2));
     expect(
-      view.txns.where((txn) => txn.advanceRole == AdvanceRole.settlement),
+      view.txnsOf().where((txn) => txn.advanceRole == AdvanceRole.settlement),
       hasLength(1),
     );
   });
@@ -352,7 +352,7 @@ void main() {
 
     expect(view.borrows.single.state, AdvanceState.cancelled);
     expect(view.borrows.single.outstandingCents, 0);
-    expect(view.txns.single.advanceRole, AdvanceRole.none);
+    expect(view.txnsOf().single.advanceRole, AdvanceRole.none);
     expect(view.expenseCents(month), 10000);
     expect(view.receivablesCents, 0);
   });
@@ -380,8 +380,8 @@ void main() {
       ]),
     );
 
-    expect(view.txns, hasLength(2));
-    final settlement = view.txns.singleWhere(
+    expect(view.txnsOf(), hasLength(2));
+    final settlement = view.txnsOf().singleWhere(
       (txn) => txn.advanceRole == AdvanceRole.settlement,
     );
     expect(settlement.id, 'txn:r1:2');

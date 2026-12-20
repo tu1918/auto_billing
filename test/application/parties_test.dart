@@ -87,7 +87,7 @@ void main() {
     final advances = AdvanceUseCase(session: session);
 
     final partyId = await parties.add('示例公司');
-    final txnId = session.view.txns.single.id;
+    final txnId = session.view.txnsOf().single.id;
     await advances.markReimbursable(txnId: txnId, externalParty: '示例公司');
     expect(session.view.borrows.single.externalParty, '示例公司');
 

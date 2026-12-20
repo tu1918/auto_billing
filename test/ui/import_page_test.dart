@@ -216,7 +216,7 @@ void main() {
     final bills = await built.inbox.list();
     expect(bills, hasLength(1));
     expect(bills.single.state, BillInboxState.parsed);
-    expect(built.session.view.txns, isNotEmpty);
+    expect(built.session.view.txnsOf(), isNotEmpty);
     expect(find.textContaining('导入 1 份'), findsOneWidget);
   });
 

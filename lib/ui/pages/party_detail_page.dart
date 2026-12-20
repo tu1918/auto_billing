@@ -85,7 +85,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
   List<Txn> _partyTxns(LedgerView view, List<Borrow> borrows) {
     final ids = {for (final borrow in borrows) borrow.id};
     return [
-      for (final txn in view.txns)
+      for (final txn in view.txnsOf())
         if (txn.advanceId != null && ids.contains(txn.advanceId)) txn,
     ];
   }
@@ -400,7 +400,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
 
   Future<void> _deleteTxnOrTransfer(Txn txn) async {
     final view = widget.session.view;
-    final txnsById = {for (final item in view.txns) item.id: item};
+    final txnsById = {for (final item in view.txnsOf()) item.id: item};
     final group = view.groups
         .where(
           (item) =>
@@ -419,7 +419,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
   Future<void> _openTxnDetail(Txn txn) async {
     final edit = EditTxnUseCase(session: widget.session);
     final view = widget.session.view;
-    final txnsById = {for (final item in view.txns) item.id: item};
+    final txnsById = {for (final item in view.txnsOf()) item.id: item};
     final group = view.groups
         .where(
           (item) =>

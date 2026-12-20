@@ -122,7 +122,7 @@ void main() {
       occurredAt: DateTime(2026, 10, 10, 10),
       description: '工资到账',
     );
-    final txnId = session.view.txns.single.id;
+    final txnId = session.view.txnsOf().single.id;
     final legacy = session.legacyPlanning.flows
         .where((flow) => flow.spec.sourceRuleId == ruleId)
         .toList();

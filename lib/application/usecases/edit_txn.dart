@@ -118,7 +118,7 @@ final class EditTxnUseCase {
         ? ''
         : rawCategory;
 
-    final existing = session.view.txns
+    final existing = session.view.txnsOf()
         .where((item) => item.id == id)
         .firstOrNull;
     if (completeReview && existing == null) {

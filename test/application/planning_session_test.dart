@@ -9,7 +9,7 @@ final now = DateTime(2026, 11, 22, 12);
 void main() {
   test('PS-01 追加未来流水后实际账本不变且计划刷新', () async {
     final (session, _) = await planningSession(now: now);
-    final beforeTxns = session.view.txns.length;
+    final beforeTxns = session.view.txnsOf().length;
     final beforeAssets = session.view.assetsCents;
 
     await session.run((tx) async {
@@ -31,7 +31,7 @@ void main() {
       );
     });
 
-    expect(session.view.txns.length, beforeTxns);
+    expect(session.view.txnsOf().length, beforeTxns);
     expect(session.view.assetsCents, beforeAssets);
     expect(session.planning.flows.single.spec.title, '奖金');
     expect(

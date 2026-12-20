@@ -221,7 +221,7 @@ final class CaptureCommitService implements CaptureCommitGateway {
     final newReviewIds = <String>[];
     final storedBySource = <TxnSource, int>{};
     if (fresh.isNotEmpty) {
-      final beforeIds = {for (final txn in session.view.txns) txn.id};
+      final beforeIds = {for (final txn in session.view.txnsOf()) txn.id};
       await session.run((tx) async {
         for (final item in fresh) {
           final event = item.event;
@@ -288,7 +288,7 @@ final class CaptureCommitService implements CaptureCommitGateway {
         }
       });
       final freshTxns =
-          session.view.txns.where((txn) => !beforeIds.contains(txn.id)).toList()
+          session.view.txnsOf().where((txn) => !beforeIds.contains(txn.id)).toList()
             ..sort((a, b) {
               final byTime = b.occurredAt.compareTo(a.occurredAt);
               return byTime != 0 ? byTime : b.id.compareTo(a.id);

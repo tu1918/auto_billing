@@ -400,7 +400,7 @@ void main() {
     );
 
     expect(view.balancesCents['acct:支付宝小荷包(生活费)'], 12000);
-    final pouchTxns = view.txns
+    final pouchTxns = view.txnsOf()
         .where((txn) => txn.accountId == 'acct:支付宝小荷包(生活费)')
         .toList();
     expect(pouchTxns, hasLength(3));
@@ -444,7 +444,7 @@ void main() {
     ]);
     expect(view.balancesCents['acct:支付宝小荷包(新名字)'], 8000);
     expect(
-      view.txns.where((txn) => txn.accountId == 'acct:支付宝小荷包(新名字)'),
+      view.txnsOf().where((txn) => txn.accountId == 'acct:支付宝小荷包(新名字)'),
       hasLength(1),
     );
   });
@@ -463,7 +463,7 @@ void main() {
     );
 
     expect(view.accounts, hasLength(1));
-    expect(view.txns, hasLength(1));
+    expect(view.txnsOf(), hasLength(1));
     expect(view.assetsCents, 0);
   });
 

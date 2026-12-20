@@ -830,7 +830,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   Future<void> _repayInternal(Borrow borrow) async {
     final recentLimit = widget.session.now.subtract(const Duration(days: 90));
     final candidates =
-        widget.session.view.txns
+        widget.session.view.txnsOf()
             .where(
               (txn) =>
                   txn.isEffective &&
@@ -933,7 +933,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     }
   }
 
-  Txn? _originOf(Borrow borrow) => widget.session.view.txns
+  Txn? _originOf(Borrow borrow) => widget.session.view.txnsOf()
       .where(
         (txn) =>
             txn.advanceId == borrow.id && txn.advanceRole == AdvanceRole.origin,

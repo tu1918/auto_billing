@@ -443,7 +443,7 @@ final class ImportFromMailboxUseCase {
       );
     }
 
-    final firstRun = session.view.txns.isEmpty;
+    final firstRun = session.view.txnsOf().isEmpty;
     var newTxns = 0;
     var merged = 0;
     var pending = 0;

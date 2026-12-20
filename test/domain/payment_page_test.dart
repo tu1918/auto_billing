@@ -364,10 +364,10 @@ void main() {
     ]);
 
     final view = derive(evidence);
-    expect(view.txns, hasLength(1));
-    expect(view.txns.single.occurredAt, DateTime(2026, 11, 9, 10, 30, 12));
-    expect(view.txns.single.counterparty, '便利店');
-    expect(view.txns.single.externalId, '2026110912345678');
+    expect(view.txnsOf(), hasLength(1));
+    expect(view.txnsOf().single.occurredAt, DateTime(2026, 11, 9, 10, 30, 12));
+    expect(view.txnsOf().single.counterparty, '便利店');
+    expect(view.txnsOf().single.externalId, '2026110912345678');
   });
 
   test('P-17 先有通知、后看账单，合并成同一笔并采用支付时间', () {
@@ -437,8 +437,8 @@ void main() {
     ]);
 
     final view = derive(evidence);
-    expect(view.txns, hasLength(1));
-    final txn = view.txns.single;
+    expect(view.txnsOf(), hasLength(1));
+    final txn = view.txnsOf().single;
     expect(txn.occurredAt, DateTime(2026, 11, 9, 10, 30, 12));
     expect(txn.sources, {TxnSource.notify, TxnSource.page});
     expect(txn.externalId, '2026110912345678');

@@ -99,7 +99,7 @@ void main() {
     final view = session.view;
     expect(view.accounts, hasLength(1));
     expect(view.accounts.single.id, 'acct:零钱');
-    expect(view.txns.every((txn) => txn.accountId == 'acct:零钱'), isTrue);
+    expect(view.txnsOf().every((txn) => txn.accountId == 'acct:零钱'), isTrue);
     expect(session.evidence.decisions.whereType<AccountMerged>(), hasLength(1));
   });
 

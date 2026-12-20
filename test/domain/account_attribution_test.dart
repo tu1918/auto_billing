@@ -72,7 +72,7 @@ void main() {
       ),
     );
 
-    expect(view.txns.single.accountId, 'acct:招商银行储蓄卡(5590)');
+    expect(view.txnsOf().single.accountId, 'acct:招商银行储蓄卡(5590)');
     final attribution = view.attributionOf('txn:r1:0')!;
     expect(attribution.accountId, 'acct:招商银行储蓄卡(5590)');
     expect(attribution.status, AccountAttributionStatus.confirmed);

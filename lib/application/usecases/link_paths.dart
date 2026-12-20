@@ -57,7 +57,7 @@ final class LinkPathsUseCase {
       ..removeWhere((id) => id.isEmpty);
     if (ids.isEmpty) throw ArgumentError('至少选择一条流水');
 
-    final byId = {for (final txn in session.view.txns) txn.id: txn};
+    final byId = {for (final txn in session.view.txnsOf()) txn.id: txn};
     final missing = ids.where((id) => !byId.containsKey(id)).toList();
     if (missing.isNotEmpty) {
       throw ArgumentError('流水不存在：${missing.first}');

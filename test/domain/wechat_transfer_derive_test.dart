@@ -95,9 +95,9 @@ void main() {
       ...claimedCash(),
       initiatedEvent(amount: 100, account: '零钱'),
     ]);
-    expect(view.txns.single.status, TxnStatus.pending);
-    expect(view.txns.single.flow, FlowKind.expense);
-    expect(view.txns.single.accountId, 'acct:零钱');
+    expect(view.txnsOf().single.status, TxnStatus.pending);
+    expect(view.txnsOf().single.flow, FlowKind.expense);
+    expect(view.txnsOf().single.accountId, 'acct:零钱');
     expect(view.balancesCents['acct:零钱'], 900);
     expect(view.expenseCents(DateTime(2026, 11)), 100);
     final waiting = view.wechatTransferInbox.transfers.single;
@@ -113,8 +113,8 @@ void main() {
       initiatedEvent(amount: 100),
       refundEvent(),
     ]);
-    expect(view.txns, hasLength(2));
-    expect(view.txns.every((t) => t.isRefunded), isTrue);
+    expect(view.txnsOf(), hasLength(2));
+    expect(view.txnsOf().every((t) => t.isRefunded), isTrue);
     expect(view.balancesCents['acct:零钱'], 1000);
     expect(view.expenseCents(DateTime(2026, 11)), 0);
     expect(view.incomeCents(DateTime(2026, 11)), 0);
@@ -141,7 +141,7 @@ void main() {
       ...claimedCash(),
       initiatedEvent(amount: 100, account: null),
     ]);
-    expect(view.txns, isEmpty);
+    expect(view.txnsOf(), isEmpty);
     expect(view.wechatTransferInbox.transfers.single.accountMissing, isTrue);
     expect(
       view.wechatTransferInbox.transfers.single.state,
@@ -173,7 +173,7 @@ void main() {
         issues: const [],
       ),
     ]);
-    expect(view.txns, isEmpty);
+    expect(view.txnsOf(), isEmpty);
     expect(view.wechatTransferInbox.transfers, isEmpty);
   });
 
@@ -200,7 +200,7 @@ void main() {
       ),
       initiatedEvent(amount: 100, account: '零钱', rawId: 'raw:init'),
     ]);
-    expect(view.txns.single.id, 'txn:wechat:raw:init:out');
+    expect(view.txnsOf().single.id, 'txn:wechat:raw:init:out');
     expect(view.balancesCents['acct:零钱'], 900);
   });
 
@@ -219,13 +219,13 @@ void main() {
       view.accounts.firstWhere((a) => a.displayName == '零钱通').claimed,
       isFalse,
     );
-    expect(view.txns.single.accountId, 'acct:零钱通');
+    expect(view.txnsOf().single.accountId, 'acct:零钱通');
     expect(view.assetsCents, 0);
   });
 
   test('D-07 未匹配的退款事件留在退款桶，不生成流水', () {
     final view = viewOf([refundEvent()]);
-    expect(view.txns, isEmpty);
+    expect(view.txnsOf(), isEmpty);
     expect(view.wechatTransferInbox.refunded.single.sourceRawId, 'raw:refund');
   });
 
@@ -237,7 +237,7 @@ void main() {
       refundEvent(rawId: 'raw:refund-notify', counterparty: ''),
     ]);
     expect(
-      view.txns.where((t) => t.direction == Direction.inflow),
+      view.txnsOf().where((t) => t.direction == Direction.inflow),
       hasLength(1),
     );
     expect(view.wechatTransferInbox.refunded, isEmpty);
@@ -249,10 +249,10 @@ void main() {
       initiatedEvent(amount: 100),
       refundEvent(amount: 100, account: '招商银行储蓄卡'),
     ]);
-    final original = view.txns.firstWhere(
+    final original = view.txnsOf().firstWhere(
       (txn) => txn.direction == Direction.outflow,
     );
-    final refund = view.txns.firstWhere(
+    final refund = view.txnsOf().firstWhere(
       (txn) => txn.direction == Direction.inflow,
     );
     expect(original.accountId, 'acct:零钱');

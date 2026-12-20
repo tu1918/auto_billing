@@ -101,7 +101,7 @@ void main() {
       parsedOp(id: 'parsed', rawId: 'raw', at: old),
     ], base: 0);
     final session = await sessionWith(store);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
 
     final inbox = MemoryBillInbox();
     final report = await RetentionUseCase(
@@ -116,7 +116,7 @@ void main() {
     expect(raw.payload, isEmpty);
     expect(raw.meta, isEmpty);
     expect(raw.payloadHash, sha256.convert(utf8.encode(payload)).toString());
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
 
     // 落盘也要脱敏：原始正文不能再留在 op_log 里。
     final persisted = await store.readAll();
@@ -198,7 +198,7 @@ void main() {
     )();
     expect(replayed, 0);
     expect(called, 0);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
   });
 
   test('R-04 账单附件解析 7 天后删除，元数据与哈希保留', () async {

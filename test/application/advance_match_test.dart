@@ -204,7 +204,7 @@ void main() {
     expect(report.matched, 1);
     final borrow = session.view.advances.single;
     expect(borrow.isSettled, isTrue);
-    final settlement = session.view.txns.firstWhere(
+    final settlement = session.view.txnsOf().firstWhere(
       (txn) => txn.advanceRole == AdvanceRole.settlement,
     );
     expect(settlement.advanceSettledCents, 10000);
@@ -272,7 +272,7 @@ void main() {
     final session = await sessionWith(advanceOps(incomingCents: 12000));
     final report = await AdvanceMatchUseCase(session: session)();
     expect(report.matched, 1);
-    final settlement = session.view.txns.firstWhere(
+    final settlement = session.view.txnsOf().firstWhere(
       (txn) => txn.advanceRole == AdvanceRole.settlement,
     );
     expect(settlement.countedIncomeCents, 2000);

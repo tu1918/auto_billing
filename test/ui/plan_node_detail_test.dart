@@ -105,7 +105,7 @@ void main() {
       counterparty: '便利店',
       description: '午饭',
     );
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     final day = DateTime(2026, 12, 20);
     final ref = await PlanBudgetUseCase(session: session).create(
       CreatePlanBudget(
@@ -129,7 +129,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final balanceBefore = session.view.balancesCents[accountId];
-    final txnCountBefore = session.view.txns.length;
+    final txnCountBefore = session.view.txnsOf().length;
 
     await tester.tap(find.byKey(const ValueKey('plan-node-link')));
     await tester.pumpAndSettle();
@@ -147,7 +147,7 @@ void main() {
     expect(session.planFunding.actualPaidByNode(ref.id), 12000);
     expect(session.planFunding.settlements.single.ledgerTxnId, txn.id);
     // 关联不重复记账：不写新流水，也不改变余额。
-    expect(session.view.txns, hasLength(txnCountBefore));
+    expect(session.view.txnsOf(), hasLength(txnCountBefore));
     expect(session.view.balancesCents[accountId], balanceBefore);
   });
 

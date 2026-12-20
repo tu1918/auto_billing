@@ -632,7 +632,7 @@ Map<DateTime, PlanningDaySnapshot> _buildDays({
   required DateTime today,
 }) {
   final txnsByDay = <DateTime, List<Txn>>{};
-  for (final txn in session.view.txns) {
+  for (final txn in session.view.txnsOf()) {
     final day = dateOnly(txn.occurredAt);
     (txnsByDay[day] ??= []).add(txn);
   }
@@ -713,7 +713,7 @@ Map<DateTime, PlanningDaySnapshot> _buildDays({
 }) {
   var income = 0;
   var expense = 0;
-  for (final txn in session.view.txns) {
+  for (final txn in session.view.txnsOf()) {
     if (!period.contains(dateOnly(txn.occurredAt))) continue;
     income += txn.countedIncomeCentsUnder(StatsBasis.economic);
     expense += txn.countedExpenseCentsUnder(StatsBasis.economic);

@@ -2252,7 +2252,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('疑似同一笔'), findsNothing);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(find.text('午饭'), findsOneWidget);
   });
 
@@ -2270,8 +2270,8 @@ void main() {
     await tester.tap(find.text('保留这一条'));
     await tester.pumpAndSettle();
 
-    expect(session.view.txns, hasLength(1));
-    expect(session.view.txns.single.id, 'txn:r1:2');
+    expect(session.view.txnsOf(), hasLength(1));
+    expect(session.view.txnsOf().single.id, 'txn:r1:2');
   });
 
   testWidgets('疑似同一笔可以拒绝合并', (tester) async {
@@ -2285,7 +2285,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('疑似同一笔'), findsNothing);
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txnsOf(), hasLength(2));
     expect(find.text('午饭'), findsNWidgets(2));
   });
 
@@ -2309,7 +2309,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(find.text('地铁'), findsOneWidget);
     expect(find.text('-¥ 12.50'), findsOneWidget);
   });
@@ -2336,7 +2336,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     final occurrence = session.smartRepaymentPlans.occurrences.single;
     expect(txn.accountId, huabeiPlanAccountId);
     expect(occurrence.profileId, huabeiRepaymentPlanId);
@@ -2364,7 +2364,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.accountKind, AccountKind.debt);
     expect(session.view.balancesCents[huabeiPlanAccountId], -6600);
     expect(session.smartRepaymentPlans.occurrences.single.remainingCents, 6600);
@@ -2401,7 +2401,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final txn = session.view.txns.single;
+      final txn = session.view.txnsOf().single;
       expect(txn.accountId, huabeiPlanAccountId);
       expect(txn.accountKind, AccountKind.debt);
       expect(
@@ -2482,7 +2482,7 @@ void main() {
     await tester.tap(submit);
     await tester.pumpAndSettle();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.categoryId, 'cat:expense.food.lunch');
     expect(txn.categoryPath, '餐饮 / 午餐');
   });
@@ -2539,7 +2539,7 @@ void main() {
     expect(borrow.externalParty, '示例公司');
     expect(borrow.isPayable, isFalse);
     expect(borrow.outstandingCents, 10000);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(
       session.view.parties.selectable.any((party) => party.name == '示例公司'),
       isTrue,
@@ -2752,7 +2752,7 @@ void main() {
   testWidgets('记一笔选择分期后保存流水并继续设置分期计划', (tester) async {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
-    final beforeIds = session.view.txns.map((txn) => txn.id).toSet();
+    final beforeIds = session.view.txnsOf().map((txn) => txn.id).toSet();
 
     await tester.tap(find.byTooltip('记一笔'));
     await tester.pumpAndSettle();
@@ -2767,7 +2767,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
-    final created = session.view.txns.singleWhere(
+    final created = session.view.txnsOf().singleWhere(
       (txn) => !beforeIds.contains(txn.id),
     );
     expect(find.byKey(const ValueKey('recurring-save')), findsOneWidget);
@@ -2845,7 +2845,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.flow, FlowKind.income);
     expect(txn.amountCents, 8800);
     expect(txn.description, '普通收入');
@@ -2866,7 +2866,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.flow, FlowKind.excluded);
     expect(txn.amountCents, 1000);
     expect(txn.affectsBalance, isFalse);
@@ -2935,7 +2935,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      session.view.txns.firstWhere((txn) => txn.id == 'txn:r1:1').flow,
+      session.view.txnsOf().firstWhere((txn) => txn.id == 'txn:r1:1').flow,
       FlowKind.transfer,
     );
     expect(session.view.groups, hasLength(1));
@@ -2982,7 +2982,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '删除'));
     await tester.pumpAndSettle();
 
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(find.text('已删除'), findsOneWidget);
   });
 
@@ -3001,7 +3001,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
 
-    final out = session.view.txns.firstWhere(
+    final out = session.view.txnsOf().firstWhere(
       (txn) => txn.id == 'transfer:t1:out',
     );
     expect(out.flow, FlowKind.expense);
@@ -3041,7 +3041,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '添加'));
     await tester.pumpAndSettle();
 
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(session.view.accounts, hasLength(1));
     expect(session.view.accounts.single.id, 'acct:零钱通');
     expect(session.view.accounts.single.type, AccountType.wechatWallet);
@@ -3120,7 +3120,7 @@ void main() {
 
     // 绕过会话直接落库：页面仍是旧视图，刷新后才重算。
     expect(find.text('晚饭'), findsNothing);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-settings')).first);
     await tester.pumpAndSettle();
@@ -3138,7 +3138,7 @@ void main() {
     await tester.tap(find.text('重新处理流水'));
     await tester.pumpAndSettle();
 
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(find.text('已重新处理 1 笔流水'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
@@ -3160,7 +3160,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '确定'));
     await tester.pumpAndSettle();
 
-    expect(session.view.txns.single.flow, FlowKind.expense);
+    expect(session.view.txnsOf().single.flow, FlowKind.expense);
     expect(find.text('已改为支出'), findsOneWidget);
   });
 
@@ -3185,7 +3185,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '删除'));
     await tester.pumpAndSettle();
 
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(find.text('张三'), findsNothing);
     expect(find.text('已删除'), findsOneWidget);
   });
@@ -3258,7 +3258,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('txn-batch-flow-expense')));
     await tester.pumpAndSettle();
     expect(
-      session.view.txns.singleWhere((txn) => txn.id == txnId).flow,
+      session.view.txnsOf().singleWhere((txn) => txn.id == txnId).flow,
       FlowKind.expense,
     );
 
@@ -3269,7 +3269,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('txn-batch-delete-confirm')));
     await tester.pumpAndSettle();
 
-    expect(session.view.txns.where((txn) => txn.id == txnId), isEmpty);
+    expect(session.view.txnsOf().where((txn) => txn.id == txnId), isEmpty);
     expect(find.byKey(ValueKey('txn-batch-select-$txnId')), findsNothing);
     expect(find.text('已选 1 笔'), findsNothing);
   });
@@ -3331,7 +3331,7 @@ void main() {
         projection: const PlanBudgetStraightLineProjection(),
       ),
     );
-    final txnIds = session.view.txns.map((txn) => txn.id).toList();
+    final txnIds = session.view.txnsOf().map((txn) => txn.id).toList();
     await pumpHome(tester, session);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-txns')).first);
@@ -3819,8 +3819,8 @@ void main() {
         .whereType<WechatTransferHandled>()
         .single;
     expect(handled.sourceRawIds, ['raw:confirm']);
-    expect(session.view.txns.single.description, '微信转账');
-    expect(session.view.txns.single.amountCents, 100);
+    expect(session.view.txnsOf().single.description, '微信转账');
+    expect(session.view.txnsOf().single.amountCents, 100);
   });
 }
 

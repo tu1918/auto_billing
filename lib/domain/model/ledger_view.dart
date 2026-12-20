@@ -636,7 +636,8 @@ final class Gap {
 final class LedgerView {
   const LedgerView({
     required this.accounts,
-    required this.txns,
+    required List<Txn> txns,
+    this.deletedTxns = const [],
     required this.groups,
     required this.pending,
     required this.gaps,
@@ -651,7 +652,7 @@ final class LedgerView {
     this.reconciliationTodos = const [],
     this.accountAttributions = const [],
     this.expenseAdjustments = const [],
-  });
+  }) : _txns = txns;
 
   factory LedgerView.empty() => const LedgerView(
     accounts: [],
@@ -665,7 +666,10 @@ final class LedgerView {
   );
 
   final List<Account> accounts;
-  final List<Txn> txns;
+  final List<Txn> _txns;
+
+  /// 用户明确删除后仍保留在账本里的流水，供审计 / 回收站使用。
+  final List<Txn> deletedTxns;
   final List<TransferGroup> groups;
   final List<PendingItem> pending;
   final List<Gap> gaps;
@@ -677,11 +681,15 @@ final class LedgerView {
   /// 不经过账户余额、但计入确认期间费用的事件。
   final List<ExpenseAdjustment> expenseAdjustments;
 
+  /// 领域层取流水的统一入口。默认不含已删除的流水。
+  List<Txn> txnsOf({bool includeDeleted = false}) =>
+      includeDeleted ? [..._txns, ...deletedTxns] : _txns;
+
   /// 自动识别后还没人工确认的截图流水，按时间从新到旧。
   List<Txn> get captureReviewTxns {
     final pending =
         [
-          for (final txn in txns)
+          for (final txn in txnsOf())
             if (txn.needsReview && txn.isEffective) txn,
         ]..sort((a, b) {
           final byTime = b.occurredAt.compareTo(a.occurredAt);
@@ -861,7 +869,7 @@ final class LedgerView {
           .fold(0, (sum, effects) => sum + effects.incomeUnder(basis));
 
   /// 收入里由理财产生的那部分。
-  int yieldCents(DateTime month) => txns
+  int yieldCents(DateTime month) => txnsOf()
       .where(
         (txn) =>
             txn.flow == FlowKind.yieldIncome &&
@@ -888,7 +896,7 @@ final class LedgerView {
     // 同一组的几条账户腿共同表达一次业务。先汇总物理变化，再按视角投影，
     // 否则还款会在资金腿和负债腿各被解释一次。
     final logicalTransactions = <String, List<Txn>>{};
-    for (final txn in txns) {
+    for (final txn in txnsOf()) {
       if (!_inMonth(txn.occurredAt, month)) continue;
       final key = txn.groupId == null
           ? 'txn:${txn.id}'

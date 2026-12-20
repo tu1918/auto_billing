@@ -197,7 +197,7 @@ void main() {
       session: session,
     ).assignExpense(txnId: 'manual:$txnId', profileId: huabeiRepaymentPlanId);
 
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.accountId, huabeiPlanAccountId);
     expect(txn.accountKind, AccountKind.debt);
     expect(session.smartRepaymentPlans.occurrences.single.remainingCents, 6600);

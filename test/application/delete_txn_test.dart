@@ -90,12 +90,12 @@ List<Op> pouchTransferOps() => [
 void main() {
   test('D-01 删除账单流水写一条删除证据并从视图消失', () async {
     final session = await sessionWith(singleOutflowOps());
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
 
     await DeleteTxnUseCase(session: session)(txn.id);
 
     expect(session.evidence.decisions.whereType<TxnDeleted>(), hasLength(1));
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(session.view.balancesCents[txn.accountId], 0);
   });
 
@@ -109,24 +109,24 @@ void main() {
       occurredAt: DateTime(2026, 11, 9, 18),
       description: '晚饭',
     );
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
 
     await DeleteTxnUseCase(session: session)(txn.id);
 
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('D-03 派生补出的小荷包对侧也能删除', () async {
     final session = await sessionWith(pouchTransferOps());
-    final pouch = session.view.txns.singleWhere(
+    final pouch = session.view.txnsOf().singleWhere(
       (txn) => txn.id.startsWith('pouch:'),
     );
 
     await DeleteTxnUseCase(session: session)(pouch.id);
 
-    expect(session.view.txns.map((txn) => txn.id), isNot(contains(pouch.id)));
+    expect(session.view.txnsOf().map((txn) => txn.id), isNot(contains(pouch.id)));
     expect(
-      session.view.txns.where((txn) => txn.id.startsWith('txn:')),
+      session.view.txnsOf().where((txn) => txn.id.startsWith('txn:')),
       hasLength(1),
     );
   });

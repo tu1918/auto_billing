@@ -376,7 +376,7 @@ class TxnsViewState extends State<TxnsView> {
       widget.onModeChanged?.call(TxnViewMode.detail);
       return;
     }
-    final byId = {for (final txn in widget.view.txns) txn.id: txn};
+    final byId = {for (final txn in widget.view.txnsOf()) txn.id: txn};
     final found = [for (final id in request.txnIds) ?byId[id]];
     if (found.isEmpty) {
       widget.onRevealDismiss?.call();
@@ -406,7 +406,7 @@ class TxnsViewState extends State<TxnsView> {
 
   void _applyReconciliation(ReconciliationTodo todo) {
     if (!mounted) return;
-    final byId = {for (final txn in widget.view.txns) txn.id: txn};
+    final byId = {for (final txn in widget.view.txnsOf()) txn.id: txn};
     final ordered =
         [
           for (final row in todo.rows)
@@ -456,7 +456,7 @@ class TxnsViewState extends State<TxnsView> {
     if (!_reconciling) return;
     final next = _reconcileIndex + delta;
     if (next < 0 || next >= _reconcileRows.length) return;
-    final byId = {for (final txn in widget.view.txns) txn.id: txn};
+    final byId = {for (final txn in widget.view.txnsOf()) txn.id: txn};
     final current = byId[_reconcileRows[next].txnId];
     if (current == null) return;
     final day = DateTime(
@@ -534,7 +534,7 @@ class TxnsViewState extends State<TxnsView> {
       if (rowIndex >= 0) {
         final row = _reconcileRows[rowIndex];
         if (row.candidateTxnIds.isNotEmpty) {
-          final byId = {for (final item in widget.view.txns) item.id: item};
+          final byId = {for (final item in widget.view.txnsOf()) item.id: item};
           final candidates = [
             txn,
             for (final id in row.candidateTxnIds)
@@ -670,7 +670,7 @@ class TxnsViewState extends State<TxnsView> {
     final theme = Theme.of(context);
     final filter = _filter;
     final fixed = widget.fixedRange;
-    final filtered = widget.view.txns
+    final filtered = widget.view.txnsOf()
         .where(
           (txn) =>
               !txn.needsAmountChoice &&
@@ -701,7 +701,7 @@ class TxnsViewState extends State<TxnsView> {
     };
 
     /// 疑似同一笔的候选组：组内每条流水都挂同一个 chip。
-    final txnsById = {for (final txn in widget.view.txns) txn.id: txn};
+    final txnsById = {for (final txn in widget.view.txnsOf()) txn.id: txn};
     final mergeGroups = <String, List<Txn>>{};
     for (final item in widget.view.pending) {
       if (item.kind != PendingKind.mergeCandidate) continue;
@@ -839,7 +839,7 @@ class TxnsViewState extends State<TxnsView> {
           if (months.isEmpty)
             SliverToBoxAdapter(
               child: _EmptyTxns(
-                hasAny: widget.view.txns.any((txn) => !txn.needsAmountChoice),
+                hasAny: widget.view.txnsOf().any((txn) => !txn.needsAmountChoice),
                 onAddTxn: widget.onAddTxn,
                 onImport: widget.onImport,
                 onShowAll: widget.showFilters

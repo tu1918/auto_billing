@@ -424,7 +424,7 @@ final class PlanMigrationUseCase {
   }
 
   Txn? _txn(String id) {
-    for (final txn in session.view.txns) {
+    for (final txn in session.view.txnsOf()) {
       if (txn.id == id) return txn;
     }
     return null;

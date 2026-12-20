@@ -246,9 +246,9 @@ void main() {
     final parsed = session.evidence.parsedByRaw['raw:e1'];
     expect(parsed!.parserVersion, 7);
     expect(parsed.drafts, hasLength(1));
-    expect(session.view.txns.single.amountCents, 1200);
-    expect(session.view.txns.single.accountId, 'acct:零钱');
-    expect(session.view.txns.single.description, '微信支付通知');
+    expect(session.view.txnsOf().single.amountCents, 1200);
+    expect(session.view.txnsOf().single.accountId, 'acct:零钱');
+    expect(session.view.txnsOf().single.description, '微信支付通知');
 
     expect(
       diagnostics.logs.where((entry) => entry.event == 'capture.event'),
@@ -261,7 +261,7 @@ void main() {
     final created = diagnostics.logs
         .where((entry) => entry.event == 'capture.txn_created')
         .single;
-    expect(created.fields?['txnId'], session.view.txns.single.id);
+    expect(created.fields?['txnId'], session.view.txnsOf().single.id);
     expect(created.fields?['rawId'], 'raw:e1');
   });
 
@@ -276,9 +276,9 @@ void main() {
     final raw = session.evidence.raws['raw:sms-1'];
     expect(raw!.source, CaptureKind.bankSms);
     expect(raw.meta['balance'], '1000.00');
-    expect(session.view.txns.single.accountId, 'acct:招商银行储蓄卡(1234)');
-    expect(session.view.txns.single.amountCents, 1200);
-    expect(session.view.txns.single.direction, Direction.outflow);
+    expect(session.view.txnsOf().single.accountId, 'acct:招商银行储蓄卡(1234)');
+    expect(session.view.txnsOf().single.amountCents, 1200);
+    expect(session.view.txnsOf().single.direction, Direction.outflow);
     expect(session.view.balancesCents['acct:招商银行储蓄卡(1234)'], -1200);
   });
 
@@ -301,7 +301,7 @@ void main() {
     expect(second.skipped, 1);
     expect(second.newTxns, 0);
     expect(session.evidence.raws, hasLength(1));
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(watcher.ackCount, 2);
     expect(
       diagnostics.logs.where((entry) => entry.event == 'capture.event_skipped'),
@@ -331,7 +331,7 @@ void main() {
     expect(report.skipped, 1);
     expect(report.newTxns, 0);
     expect(session.evidence.raws.keys, ['raw:old-page']);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     final skipped = diagnostics.logs.singleWhere(
       (entry) => entry.event == 'capture.event_skipped',
     );
@@ -358,7 +358,7 @@ void main() {
     expect(report.received, 1);
     expect(report.stored, 1);
     expect(report.skipped, 0);
-    expect(session.view.txns.single.amountCents, 1200);
+    expect(session.view.txnsOf().single.amountCents, 1200);
     expect(session.evidence.decisions.whereType<TxnRestored>(), hasLength(1));
   });
 
@@ -382,7 +382,7 @@ void main() {
     expect(report.received, 1);
     expect(report.stored, 1);
     expect(report.skipped, 0);
-    expect(session.view.txns.single.amountCents, 1200);
+    expect(session.view.txnsOf().single.amountCents, 1200);
   });
 
   test('结果页与等待收货详情截图作为同一笔主证据合并', () async {
@@ -450,9 +450,9 @@ void main() {
     expect(report.drafts, 2);
     expect(report.issues, 0);
     expect(session.evidence.raws, hasLength(2));
-    expect(session.view.txns, hasLength(1));
-    expect(session.view.txns.single.amountCents, 17055);
-    expect(session.view.txns.single.accountId, 'acct:工商银行储蓄卡(5590)');
+    expect(session.view.txnsOf(), hasLength(1));
+    expect(session.view.txnsOf().single.amountCents, 17055);
+    expect(session.view.txnsOf().single.accountId, 'acct:工商银行储蓄卡(5590)');
   });
 
   test('解析失败也保留原文，并把问题挂到同一条 raw 上', () async {
@@ -633,7 +633,7 @@ void main() {
     expect(events.single.eventKind, WechatTransferEventKind.initiated);
     expect(events.single.sourceRawId, 'raw:e1');
     expect(session.evidence.parsedByRaw['raw:e1']!.drafts, isEmpty);
-    expect(session.view.txns.single.status, TxnStatus.pending);
+    expect(session.view.txnsOf().single.status, TxnStatus.pending);
   });
 
   test('C-04b 支付成功页的推断时间写进事件 op，重放后仍能校正', () async {

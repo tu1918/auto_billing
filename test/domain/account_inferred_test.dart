@@ -57,8 +57,8 @@ void main() {
   test('未识别账户先按应用默认账户显示，但未读且不计入余额', () {
     final view = derive(evidenceWith(inferred: true), config);
 
-    expect(view.txns.single.accountId, 'acct:招商银行');
-    expect(view.txns.single.isAccountUnread, isTrue);
+    expect(view.txnsOf().single.accountId, 'acct:招商银行');
+    expect(view.txnsOf().single.isAccountUnread, isTrue);
     expect(view.balancesCents['acct:招商银行'], 0);
     // 统计口径仍按这笔钱已经发生来算。
     expect(view.expenseCents(DateTime(2026, 11)), 1200);
@@ -82,15 +82,15 @@ void main() {
       config,
     );
 
-    expect(view.txns.single.isAccountUnread, isFalse);
+    expect(view.txnsOf().single.isAccountUnread, isFalse);
     expect(view.balancesCents['acct:招商银行'], -1200);
   });
 
   test('原文识别到账户时不被应用默认账户覆盖', () {
     final view = derive(evidenceWith(inferred: false), config);
 
-    expect(view.txns.single.accountId, 'acct:零钱');
-    expect(view.txns.single.isAccountUnread, isFalse);
+    expect(view.txnsOf().single.accountId, 'acct:零钱');
+    expect(view.txnsOf().single.isAccountUnread, isFalse);
   });
 
   test('没有配置应用默认账户时仍用解析器兜底，并保持未读', () {
@@ -99,7 +99,7 @@ void main() {
       const DerivationConfig(),
     );
 
-    expect(view.txns.single.accountId, 'acct:零钱');
-    expect(view.txns.single.isAccountUnread, isTrue);
+    expect(view.txnsOf().single.accountId, 'acct:零钱');
+    expect(view.txnsOf().single.isAccountUnread, isTrue);
   });
 }

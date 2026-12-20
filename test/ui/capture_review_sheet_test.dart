@@ -158,7 +158,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('请选择实际支付金额'), findsWidgets);
     expect(session.view.captureReviewTxns, hasLength(1));
-    expect(session.view.txns.single.amountCents, 0);
+    expect(session.view.txnsOf().single.amountCents, 0);
 
     await tester.tap(
       find.byKey(ValueKey('capture-review-amount-option-${txn.id}-180')),
@@ -169,7 +169,7 @@ void main() {
     await tester.tap(find.byTooltip('入账'));
     await tester.pumpAndSettle();
     expect(session.view.captureReviewTxns, isEmpty);
-    expect(session.view.txns.single.amountCents, 180);
+    expect(session.view.txnsOf().single.amountCents, 180);
   });
 
   testWidgets('待入账卡片在说明输入完成后回车自动入账', (tester) async {
@@ -223,8 +223,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(session.view.captureReviewTxns, isEmpty);
-    expect(session.view.txns.single.counterparty, '街角咖啡');
-    expect(session.view.txns.single.description, '早餐');
+    expect(session.view.txnsOf().single.counterparty, '街角咖啡');
+    expect(session.view.txnsOf().single.description, '早餐');
     expect(
       find.byKey(ValueKey('capture-review-confirm-${txn.id}')),
       findsNothing,
@@ -296,7 +296,7 @@ void main() {
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
 
-    expect(session.view.txns.single.flow, FlowKind.income);
+    expect(session.view.txnsOf().single.flow, FlowKind.income);
     expect(
       tester
           .widget<Text>(find.byKey(ValueKey('capture-review-flow-${txn.id}')))
@@ -378,7 +378,7 @@ void main() {
     await tester.tap(find.byTooltip('入账'));
     await tester.pumpAndSettle();
     expect(
-      session.view.txns.single.categoryId,
+      session.view.txnsOf().single.categoryId,
       'cat:expense.food',
       reason: '总预算覆盖全部类目，选择它不应该清空流水类目',
     );
@@ -424,7 +424,7 @@ void main() {
     expect(find.text('餐饮'), findsNWidgets(2));
     await tester.tap(find.byTooltip('入账'));
     await tester.pumpAndSettle();
-    expect(session.view.txns.single.categoryId, 'cat:expense.food');
+    expect(session.view.txnsOf().single.categoryId, 'cat:expense.food');
   });
 
   testWidgets('左滑删除最后一条后自动返回，仍可撤销恢复', (tester) async {
@@ -444,7 +444,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(session.view.captureReviewTxns, isEmpty);
-    expect(session.view.txns.where((txn) => txn.isEffective), isEmpty);
+    expect(session.view.txnsOf().where((txn) => txn.isEffective), isEmpty);
     expect(find.byKey(const ValueKey('capture-review-stack')), findsNothing);
     expect(find.text('打开待入账'), findsOneWidget);
 
@@ -465,10 +465,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(session.view.captureReviewTxns, isEmpty);
-    expect(session.view.txns.single.counterparty, '便利店');
-    expect(session.view.txns.single.description, '');
-    expect(session.view.txns.single.flow, FlowKind.expense);
-    expect(session.view.txns.single.direction, Direction.outflow);
+    expect(session.view.txnsOf().single.counterparty, '便利店');
+    expect(session.view.txnsOf().single.description, '');
+    expect(session.view.txnsOf().single.flow, FlowKind.expense);
+    expect(session.view.txnsOf().single.direction, Direction.outflow);
     expect(find.text('打开待入账'), findsOneWidget);
   });
 
@@ -492,7 +492,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(session.view.captureReviewTxns, hasLength(1));
-    expect(session.view.txns.single.needsReview, isTrue);
+    expect(session.view.txnsOf().single.needsReview, isTrue);
   });
 
   testWidgets('底部按钮代替滑动：右键入账', (tester) async {
@@ -504,7 +504,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(session.view.captureReviewTxns, isEmpty);
-    expect(session.view.txns.single.flow, FlowKind.expense);
+    expect(session.view.txnsOf().single.flow, FlowKind.expense);
   });
 
   testWidgets('最后一张卡片入账后飞出，收起时不回弹闪动', (tester) async {
@@ -547,7 +547,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(session.view.captureReviewTxns, isEmpty);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   testWidgets('金额最大，日期时间居中显示并可分别编辑', (tester) async {
@@ -620,7 +620,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
-    final updated = session.view.txns.single;
+    final updated = session.view.txnsOf().single;
     expect(
       updated.occurredAt.year != _at.year || updated.occurredAt.day != _at.day,
       isTrue,

@@ -85,7 +85,7 @@ void main() {
           .amountOf(occurrences.first.nodeId),
       10000,
     );
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
 
     final materialized = session.evidence.decisions
         .whereType<PlanRecurrenceMaterialized>()

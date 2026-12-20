@@ -301,7 +301,7 @@ void main() {
       session.evidence.decisions.whereType<PlanBudgetAllocationsRebalanced>(),
       hasLength(3),
     );
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(session.fundingAllocations, isEmpty);
 
     final encoded = session.evidence.decisions

@@ -295,7 +295,7 @@ Future<int?> linkSelectedTxnsToPlan({
   required Iterable<String> txnIds,
 }) async {
   final ids = txnIds.toSet();
-  final txnsById = {for (final txn in session.view.txns) txn.id: txn};
+  final txnsById = {for (final txn in session.view.txnsOf()) txn.id: txn};
   final selected = <Txn>[];
   for (final id in ids) {
     final txn = txnsById[id];

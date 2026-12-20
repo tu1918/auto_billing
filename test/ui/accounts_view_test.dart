@@ -444,7 +444,7 @@ void main() {
 
   testWidgets('外部垫付按对象汇总到「待收」，点开是对象详情', (tester) async {
     final session = await importedSession();
-    final expense = session.view.txns.firstWhere(
+    final expense = session.view.txnsOf().firstWhere(
       (txn) => txn.flow == FlowKind.expense && txn.amountCents > 0,
     );
     await PartyUseCase(session: session).add('示例公司');

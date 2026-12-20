@@ -72,7 +72,7 @@ void main() {
       session.evidence.decisions.whereType<InternalLoanOpened>(),
       hasLength(1),
     );
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(session.fundingAllocations, isEmpty);
   });
 

@@ -982,8 +982,8 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _reconcileDrop(String draggedId, String targetId) async {
     final view = widget.session.view;
-    final dragged = view.txns.where((txn) => txn.id == draggedId).firstOrNull;
-    final target = view.txns.where((txn) => txn.id == targetId).firstOrNull;
+    final dragged = view.txnsOf().where((txn) => txn.id == draggedId).firstOrNull;
+    final target = view.txnsOf().where((txn) => txn.id == targetId).firstOrNull;
     if (dragged == null || target == null) return;
     if (dragged.amountCents != target.amountCents ||
         dragged.direction != target.direction ||
@@ -1091,7 +1091,7 @@ class _HomePageState extends State<HomePage>
   Future<void> _openTxnById(String txnId) async {
     if (!mounted) return;
     _gotoTabPage(ThemePageKind.transactions);
-    var txn = widget.session.view.txns
+    var txn = widget.session.view.txnsOf()
         .where((item) => item.id == txnId)
         .firstOrNull;
     if (txn == null) {
@@ -1101,7 +1101,7 @@ class _HomePageState extends State<HomePage>
         // 找不到时下面统一提示，不把 reload 失败单独抛给界面。
       }
       if (!mounted) return;
-      txn = widget.session.view.txns
+      txn = widget.session.view.txnsOf()
           .where((item) => item.id == txnId)
           .firstOrNull;
     }
@@ -1157,14 +1157,14 @@ class _HomePageState extends State<HomePage>
   Future<void> _openBorrow(Borrow borrow) async {
     final view = widget.session.view;
     final origin =
-        view.txns
+        view.txnsOf()
             .where(
               (txn) =>
                   txn.advanceId == borrow.id &&
                   txn.advanceRole == AdvanceRole.origin,
             )
             .firstOrNull ??
-        view.txns.where((txn) => txn.id == borrow.originTxnId).firstOrNull;
+        view.txnsOf().where((txn) => txn.id == borrow.originTxnId).firstOrNull;
     if (origin == null) {
       _showMessage('这笔往来没有可打开的原始流水');
       return;
@@ -1180,7 +1180,7 @@ class _HomePageState extends State<HomePage>
       try {
         await widget.editTxn(txnId: txn.id, accountId: txn.accountId);
         current =
-            widget.session.view.txns
+            widget.session.view.txnsOf()
                 .where((item) => item.id == txn.id)
                 .firstOrNull ??
             txn;
@@ -1200,7 +1200,7 @@ class _HomePageState extends State<HomePage>
     if (!mounted) return;
 
     final view = widget.session.view;
-    final txnsById = {for (final item in view.txns) item.id: item};
+    final txnsById = {for (final item in view.txnsOf()) item.id: item};
     // 只有两侧都还是「资金转移」时才把整组带进详情。某一侧被改成
     // 支出 / 收入后，这组已经拆开，按普通流水显示。
     final group = view.groups
@@ -1267,7 +1267,7 @@ class _HomePageState extends State<HomePage>
   /// 删除资金转移时两侧一起移除；已经拆开的流水只删自己。
   Future<void> _deleteTxnOrTransfer(Txn txn) async {
     final view = widget.session.view;
-    final txnsById = {for (final item in view.txns) item.id: item};
+    final txnsById = {for (final item in view.txnsOf()) item.id: item};
     final group = view.groups
         .where(
           (item) =>
@@ -1368,7 +1368,7 @@ class _HomePageState extends State<HomePage>
   Future<void> _openWechatTransfers() async {
     final view = widget.session.view;
     final inbox = view.wechatTransferInbox;
-    final txnsById = {for (final txn in view.txns) txn.id: txn};
+    final txnsById = {for (final txn in view.txnsOf()) txn.id: txn};
     final transfersById = {
       for (final transfer in inbox.transfers) transfer.transferId: transfer,
     };
@@ -1454,7 +1454,7 @@ class _HomePageState extends State<HomePage>
     );
     if (result is! AddTxnEntry || !mounted) return;
     final input = result.input;
-    final beforeTxnIds = widget.session.view.txns.map((txn) => txn.id).toSet();
+    final beforeTxnIds = widget.session.view.txnsOf().map((txn) => txn.id).toSet();
     String? txnId;
     try {
       txnId = await widget.addTxn(
@@ -1505,7 +1505,7 @@ class _HomePageState extends State<HomePage>
     switch (item.kind) {
       case PendingKind.mergeCandidate:
         final txnsById = {
-          for (final txn in widget.session.view.txns) txn.id: txn,
+          for (final txn in widget.session.view.txnsOf()) txn.id: txn,
         };
         final candidates = [
           for (final id in item.candidateTxnIds)
@@ -1537,7 +1537,7 @@ class _HomePageState extends State<HomePage>
   /// 确认或否认一组「订单 / 支付 / 资金腿」属于同一次支付。
   Future<void> _resolvePath(List<List<String>> candidatePaths) async {
     final view = widget.session.view;
-    final txnsById = {for (final txn in view.txns) txn.id: txn};
+    final txnsById = {for (final txn in view.txnsOf()) txn.id: txn};
     final accountNames = {
       for (final account in view.accounts) account.id: account.displayName,
     };
@@ -1585,7 +1585,7 @@ class _HomePageState extends State<HomePage>
     final planId = input.smartRepaymentPlanId;
     if (planId == null) return true;
     if (txnId == null) return false;
-    final txn = widget.session.view.txns
+    final txn = widget.session.view.txnsOf()
         .where((item) => item.id == 'manual:$txnId')
         .firstOrNull;
     if (txn == null) {
@@ -1611,7 +1611,7 @@ class _HomePageState extends State<HomePage>
   ) async {
     final link = input.planLink;
     if (link == null) return;
-    final created = widget.session.view.txns
+    final created = widget.session.view.txnsOf()
         .where((txn) => !beforeTxnIds.contains(txn.id))
         .toList();
     if (created.length != 1) return;
@@ -1652,7 +1652,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _createTxn(ManualTxnInput input) async {
-    final beforeTxnIds = widget.session.view.txns.map((txn) => txn.id).toSet();
+    final beforeTxnIds = widget.session.view.txnsOf().map((txn) => txn.id).toSet();
     String? txnId;
     try {
       txnId = await widget.addTxn(
@@ -1689,7 +1689,7 @@ class _HomePageState extends State<HomePage>
     if (txnId != null && planMode != null) {
       // 写入用例返回的是证据 op id；派生后的流水 id 可能带来源前缀，
       // 所以用写入前后的差集找到刚保存的这条普通流水。
-      final created = widget.session.view.txns.where(
+      final created = widget.session.view.txnsOf().where(
         (item) => !beforeTxnIds.contains(item.id),
       );
       final txn = created.length == 1 ? created.single : null;
@@ -1897,7 +1897,7 @@ class _HomePageState extends State<HomePage>
     try {
       await widget.session.reload();
       if (!mounted) return;
-      _showMessage('已重新处理 ${widget.session.view.txns.length} 笔流水');
+      _showMessage('已重新处理 ${widget.session.view.txnsOf().length} 笔流水');
       _refresh();
     } catch (error) {
       if (mounted) _showMessage('重新处理失败：$error');

@@ -86,7 +86,7 @@ void main() {
       ),
       80000,
     );
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
 
     await funding.release(
       ReleaseAccountFunds(
@@ -128,7 +128,7 @@ void main() {
       incomeTxn,
       paymentTxn,
     ]);
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txnsOf(), hasLength(2));
     expect(coverageId, isNotEmpty);
     final reservationEvent = session.evidence.decisions
         .whereType<AccountFundsReserved>()
@@ -210,7 +210,7 @@ void main() {
         reservationId: reservationId,
       ),
     );
-    final txnCount = session.view.txns.length;
+    final txnCount = session.view.txnsOf().length;
     await expectLater(
       funding.confirmExpensePaid(
         ConfirmPlanExpensePaid(
@@ -223,7 +223,7 @@ void main() {
       ),
       throwsArgumentError,
     );
-    expect(session.view.txns, hasLength(txnCount));
+    expect(session.view.txnsOf(), hasLength(txnCount));
     expect(
       session.evidence.decisions.whereType<IncomeCoverageAdded>(),
       isEmpty,
@@ -293,7 +293,7 @@ void main() {
       occurredAt: clock.value,
       description: '已有支出',
     );
-    final txnId = session.view.txns.single.id;
+    final txnId = session.view.txnsOf().single.id;
     expect(txnId, 'manual:$addedOpId');
     final plan = await PlanBudgetUseCase(session: session).create(
       CreatePlanBudget(
@@ -305,13 +305,13 @@ void main() {
       ),
     );
     final balanceBefore = session.view.balancesCents[account.id];
-    final txnCount = session.view.txns.length;
+    final txnCount = session.view.txnsOf().length;
 
     await PlanFundingUseCase(session: session)
         .linkExistingExpense(nodeId: plan.id, txnId: txnId, amountCents: 2000);
 
     expect(session.view.balancesCents[account.id], balanceBefore);
-    expect(session.view.txns, hasLength(txnCount));
+    expect(session.view.txnsOf(), hasLength(txnCount));
     expect(session.planFunding.actualPaidByNode(plan.id), 2000);
     expect(session.planFunding.settlements.single.ledgerTxnId, txnId);
 
@@ -339,7 +339,7 @@ void main() {
       session.evidence.decisions.whereType<PlanFundingSettlementRevoked>(),
       hasLength(1),
     );
-    expect(session.view.txns, hasLength(txnCount));
+    expect(session.view.txnsOf(), hasLength(txnCount));
     expect(session.view.balancesCents[account.id], balanceBefore);
 
     await funding.setExistingTxnPlan(
@@ -380,7 +380,7 @@ void main() {
       occurredAt: DateTime(2026, 11, 23, 12),
       description: '晚饭',
     );
-    final txns = session.view.txns.toList();
+    final txns = session.view.txnsOf().toList();
     final plans = PlanBudgetUseCase(session: session);
     final previousPlan = await plans.create(
       CreatePlanBudget(
@@ -424,7 +424,7 @@ void main() {
           .map((item) => item.amountCents),
       unorderedEquals([1500, 3000]),
     );
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txnsOf(), hasLength(2));
     expect(session.view.balancesCents[accountId], balanceBefore);
   });
 
@@ -443,7 +443,7 @@ void main() {
       occurredAt: DateTime(2026, 11, 22, 12),
       description: '工资',
     );
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     final plan = await PlanBudgetUseCase(session: session).create(
       CreatePlanBudget(
         title: '本月收入',
@@ -502,7 +502,7 @@ void main() {
     final linked = await PlanFundingUseCase(session: session)
         .linkExistingTransactions(
           nodeId: plan.id,
-          txnIds: session.view.txns.map((txn) => txn.id),
+          txnIds: session.view.txnsOf().map((txn) => txn.id),
         );
 
     expect(linked, 2);
@@ -550,7 +550,7 @@ void main() {
     await expectLater(
       PlanFundingUseCase(session: session).linkExistingTransactions(
         nodeId: plan.id,
-        txnIds: session.view.txns.map((txn) => txn.id),
+        txnIds: session.view.txnsOf().map((txn) => txn.id),
       ),
       throwsArgumentError,
     );
@@ -684,7 +684,7 @@ void main() {
       occurredAt: clock.value,
       description: '没有账户的支出',
     );
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
     expect(txn.accountId, isNull);
     final plan = await PlanBudgetUseCase(session: session).create(
       CreatePlanBudget(

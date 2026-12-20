@@ -92,7 +92,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     final edit = EditTxnUseCase(session: widget.session);
     final advances = AdvanceUseCase(session: widget.session);
     final view = widget.session.view;
-    final txnsById = {for (final item in view.txns) item.id: item};
+    final txnsById = {for (final item in view.txnsOf()) item.id: item};
     final group = view.groups
         .where(
           (item) =>
@@ -263,14 +263,14 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
   Future<void> _openAdvance(Borrow borrow) async {
     final view = widget.session.view;
     final origin =
-        view.txns
+        view.txnsOf()
             .where(
               (txn) =>
                   txn.advanceId == borrow.id &&
                   txn.advanceRole == AdvanceRole.origin,
             )
             .firstOrNull ??
-        view.txns.where((txn) => txn.id == borrow.originTxnId).firstOrNull;
+        view.txnsOf().where((txn) => txn.id == borrow.originTxnId).firstOrNull;
     if (origin != null) {
       await _openTxnDetail(origin);
       return;
@@ -300,7 +300,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
   /// 删除资金转移时两侧一起移除；已经拆开的流水只删自己。
   Future<void> _deleteTxnOrTransfer(Txn txn) async {
     final view = widget.session.view;
-    final txnsById = {for (final item in view.txns) item.id: item};
+    final txnsById = {for (final item in view.txnsOf()) item.id: item};
     final group = view.groups
         .where(
           (item) =>
@@ -488,7 +488,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     final accountNames = {
       for (final item in view.accounts) item.id: item.displayName,
     };
-    final txns = view.txns
+    final txns = view.txnsOf()
         .where((txn) => txn.accountId == account.id && !txn.isAccountUnread)
         .toList();
     final months = groupTxnsByMonth(txns);

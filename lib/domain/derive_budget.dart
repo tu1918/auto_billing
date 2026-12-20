@@ -86,7 +86,7 @@ BudgetView deriveBudgetView({
 
     var actual = 0;
     var todayActual = 0;
-    for (final txn in ledger.txns) {
+    for (final txn in ledger.txnsOf()) {
       if (!period.contains(txn.occurredAt)) continue;
       if (!_matchesCategory(
         tree: tree,
@@ -257,7 +257,7 @@ BudgetView deriveBudgetViewForRange({
 
         var actual = 0;
         var todayActual = 0;
-        for (final txn in ledger.txns) {
+        for (final txn in ledger.txnsOf()) {
           if (!cursor.contains(txn.occurredAt)) continue;
           if (txn.occurredAt.isBefore(rangeStart)) continue;
           if (!txn.occurredAt.isBefore(rangeEnd)) continue;
@@ -425,7 +425,7 @@ int _actualIn({
   required BudgetPlanVersion version,
 }) {
   var actual = 0;
-  for (final txn in ledger.txns) {
+  for (final txn in ledger.txnsOf()) {
     if (!period.contains(txn.occurredAt)) continue;
     if (!_matchesCategory(
       tree: ledger.categories,

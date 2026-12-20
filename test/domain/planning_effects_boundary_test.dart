@@ -37,7 +37,7 @@ void main() {
     expect(after.effectiveAllocatedCents, before.effectiveAllocatedCents);
     expect(after.reservedForPlansCents, before.reservedForPlansCents);
     expect(after.spendableCents, before.spendableCents);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('填写每月留存建议仍是需求建议而不是资金安排', () async {
@@ -53,7 +53,7 @@ void main() {
 
     expect(session.budgetNow.envelopes, isEmpty);
     expect(session.view.balancesCents, isEmpty);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('普通未来支出只进入规划，不改变预算', () async {
@@ -76,7 +76,7 @@ void main() {
     );
 
     expect(session.budgetNow.envelopes.single.spendableAvailableCents, before);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('建议的每月留存不进入基础资金预测', () async {

@@ -157,7 +157,7 @@ int _collectedExpense({
   if (start == null || end == null) return 0;
   final endExclusive = DateTime(end.year, end.month, end.day + 1);
   var total = 0;
-  for (final txn in ledger.txns) {
+  for (final txn in ledger.txnsOf()) {
     if (!txn.isEffective || settledTxnIds.contains(txn.id)) continue;
     if (txn.occurredAt.isBefore(start) ||
         !txn.occurredAt.isBefore(endExclusive)) {

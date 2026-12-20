@@ -69,7 +69,7 @@ void main() {
     expect(report.merged, 0);
 
     const accountId = 'acct:支付宝小荷包(还款)';
-    final pouchTxns = session.view.txns
+    final pouchTxns = session.view.txnsOf()
         .where((txn) => txn.accountId == accountId)
         .toList();
     expect(pouchTxns, hasLength(4));

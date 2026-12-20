@@ -20,7 +20,7 @@ void main() {
       categoryId: 'cat:expense.other',
     );
     expect(session.planning.flows.single.spec.title, '保险');
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
     expect(session.view.balancesCents, isEmpty);
 
     await expectLater(
@@ -71,7 +71,7 @@ void main() {
           .state,
       FutureFlowState.overdue,
     );
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('PU-02 周期创建、修订和停止', () async {
@@ -112,7 +112,7 @@ void main() {
     final (session, _) = await planningSessionWithExpense(520000);
     final usecase = PlanningUseCase(session: session);
     final flowId = session.planning.flows.single.spec.id;
-    final txnId = session.view.txns.single.id;
+    final txnId = session.view.txnsOf().single.id;
     await expectLater(
       usecase.linkSettlement(
         futureFlowId: flowId,
@@ -227,7 +227,7 @@ void main() {
       counterparty: '银行',
       description: '房贷扣款',
     );
-    final txnId = session.view.txns
+    final txnId = session.view.txnsOf()
         .lastWhere((item) => item.direction == Direction.outflow)
         .id;
     final usecase = PlanningUseCase(session: session);
@@ -269,7 +269,7 @@ void main() {
     final borrow = session.view.borrows.single;
     expect(borrow.outstandingCents, 62000000 - 380000);
     // 本金 3800 是债务结算，利息 3000 才是当期支出。
-    final debit = session.view.txns.firstWhere((item) => item.id == txnId);
+    final debit = session.view.txnsOf().firstWhere((item) => item.id == txnId);
     expect(debit.advanceRole, AdvanceRole.settlement);
     expect(debit.effects.economicExpenseCents, 300000);
     expect(debit.effects.cashExpenseCents, 300000);
@@ -331,7 +331,7 @@ void main() {
       transferToAccountHint: '应急金',
       transferAmountCents: 200000,
     );
-    final leg = session.view.txns.firstWhere(
+    final leg = session.view.txnsOf().firstWhere(
       (item) =>
           item.direction == Direction.inflow && item.flow == FlowKind.transfer,
     );
@@ -365,7 +365,7 @@ void main() {
     expect(repayment.amountCents, 200000);
     expect(session.view.borrows.single.outstandingCents, 800000);
     // 补回腿挂上欠条，收支口径不变：转移不进收支。
-    final legAfter = session.view.txns.firstWhere((item) => item.id == leg.id);
+    final legAfter = session.view.txnsOf().firstWhere((item) => item.id == leg.id);
     expect(legAfter.advanceId, 'borrow:pouch');
     expect(legAfter.effects.economicExpenseCents, 0);
     expect(legAfter.effects.economicIncomeCents, 0);
@@ -425,7 +425,7 @@ void main() {
       transferAmountCents: 300000,
     );
     expect(session.view.balancesCents['acct:家人垫付'], 0);
-    final repayLeg = session.view.txns.firstWhere(
+    final repayLeg = session.view.txnsOf().firstWhere(
       (item) =>
           item.direction == Direction.inflow && item.accountId == 'acct:家人垫付',
     );

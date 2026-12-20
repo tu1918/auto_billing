@@ -185,7 +185,7 @@ void main() {
       occurredAt: DateTime(2026, 11, 10),
     );
     final beforeTxns = [
-      for (final txn in session.view.txns)
+      for (final txn in session.view.txnsOf())
         (
           id: txn.id,
           amountCents: txn.amountCents,
@@ -212,7 +212,7 @@ void main() {
     );
 
     expect([
-      for (final txn in session.view.txns)
+      for (final txn in session.view.txnsOf())
         (
           id: txn.id,
           amountCents: txn.amountCents,
@@ -277,7 +277,7 @@ void main() {
     final flow = session.planning.flows.single;
     await planning.linkSettlement(
       futureFlowId: flow.spec.id,
-      txnId: session.view.txns.single.id,
+      txnId: session.view.txnsOf().single.id,
       amountCents: 20000,
     );
 

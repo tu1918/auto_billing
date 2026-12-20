@@ -102,7 +102,7 @@ Future<void> importForMark(LedgerSession session) async {
 }
 
 Future<Txn> markTransfer(LedgerSession session) async {
-  final txn = session.view.txns.singleWhere(
+  final txn = session.view.txnsOf().singleWhere(
     (item) => item.amountCents == 1200,
   );
   await EditTxnUseCase(session: session)(
@@ -112,7 +112,7 @@ Future<Txn> markTransfer(LedgerSession session) async {
     transferToAccountId: 'acct:招商银行储蓄卡(1234)',
     transferNeedsRepay: false,
   );
-  return session.view.txns.singleWhere((item) => item.id == txn.id);
+  return session.view.txnsOf().singleWhere((item) => item.id == txn.id);
 }
 
 Future<ImportReport> importCounterpart(
@@ -257,7 +257,7 @@ void main() {
     expect(first.newTxns, 4);
     expect(first.freshRows, hasLength(4));
     // 新增行带的 id 必须能在账本里找到，导入历史才能跳回流水页对账。
-    final ids = {for (final txn in session.view.txns) txn.id};
+    final ids = {for (final txn in session.view.txnsOf()) txn.id};
     expect({for (final row in first.freshRows) row.txnId}, ids);
     expect(second.newTxns, 0);
     expect(second.merged, 4);
@@ -268,7 +268,7 @@ void main() {
       second.mergedRows.every((row) => row.keptSources.isNotEmpty),
       isTrue,
     );
-    expect(session.view.txns, hasLength(4));
+    expect(session.view.txnsOf(), hasLength(4));
   });
 
   test('I-02 200 行 21 行坏：日常接受，首次回填拒绝', () async {
@@ -327,7 +327,7 @@ void main() {
     expect(report.rejected, isTrue);
     expect(session.evidence.batches, hasLength(1));
     expect(session.evidence.batches.single.rejectedReason, isNotNull);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('I-05 表头缺列时报出缺失列名', () async {
@@ -343,14 +343,14 @@ void main() {
     );
     expect(report.rejected, isTrue);
     expect(report.rejectionReason, contains('交易单号'));
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('I-07 改成资金转移后，对侧同单号账单不再重复入库', () async {
     final session = newSession();
     await importForMark(session);
     final marked = await markTransfer(session);
-    final mirror = session.view.txns.singleWhere(
+    final mirror = session.view.txnsOf().singleWhere(
       (item) =>
           item.id != marked.id &&
           item.amountCents == 1200 &&
@@ -370,7 +370,7 @@ void main() {
 
     expect(report.newTxns, 0);
     expect(report.merged, 1);
-    expect(session.view.txns, hasLength(3));
+    expect(session.view.txnsOf(), hasLength(3));
     expect(session.view.expenseCents(DateTime(2026, 11)), 100);
     expect(session.view.incomeCents(DateTime(2026, 11)), 0);
     expect(
@@ -388,7 +388,7 @@ void main() {
 
     expect(report.newTxns, 0);
     expect(report.merged, 1);
-    expect(session.view.txns, hasLength(3));
+    expect(session.view.txnsOf(), hasLength(3));
     expect(session.view.expenseCents(DateTime(2026, 11)), 100);
     expect(session.view.incomeCents(DateTime(2026, 11)), 0);
   });
@@ -430,9 +430,9 @@ void main() {
     expect(report.merged, 1);
     expect(report.newTxns, 0);
     expect(report.pendingCount, 0);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(
-      session.view.txns.single.sources,
+      session.view.txnsOf().single.sources,
       {TxnSource.page, TxnSource.csv},
     );
     expect(session.evidence.batches.single.pendingRows, isEmpty);
@@ -460,8 +460,8 @@ void main() {
       rangeEnd: DateTime(2026, 11, 30),
     );
 
-    expect(session.view.txns, hasLength(1));
-    expect(session.view.txns.single.occurredAt, DateTime(2026, 11, 5, 12, 0));
+    expect(session.view.txnsOf(), hasLength(1));
+    expect(session.view.txnsOf().single.occurredAt, DateTime(2026, 11, 5, 12, 0));
   });
 
   test('I-11 页面有多条同额候选时进待对账', () async {
@@ -495,7 +495,7 @@ void main() {
     expect(report.merged, 0);
     expect(report.newTxns, 1);
     expect(report.pendingCount, 1);
-    expect(session.view.txns, hasLength(3));
+    expect(session.view.txnsOf(), hasLength(3));
     expect(session.evidence.batches.single.pendingRows, hasLength(1));
   });
 
@@ -524,7 +524,7 @@ void main() {
 
     expect(report.merged, 0);
     expect(report.pendingCount, 1);
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txnsOf(), hasLength(2));
   });
 
   test('I-13 同额候选只来自账单时进待对账，不自动吞掉', () async {
@@ -560,7 +560,7 @@ void main() {
     expect(report.merged, 0);
     expect(report.newTxns, 1);
     expect(report.pendingCount, 1);
-    expect(session.view.txns, hasLength(2));
+    expect(session.view.txnsOf(), hasLength(2));
   });
 
   test('I-14 手记时间偏晚一天内且唯一，自动绑定', () async {
@@ -588,7 +588,7 @@ void main() {
     expect(report.merged, 1);
     expect(report.newTxns, 0);
     expect(report.pendingCount, 0);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
   });
 
   test('I-15 页面时间偏晚且账户是推断：导入不绑定，派生层按区间合并', () async {
@@ -616,9 +616,9 @@ void main() {
 
     expect(report.merged, 0);
     expect(report.pendingCount, 1);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(
-      session.view.txns.single.sources,
+      session.view.txnsOf().single.sources,
       {TxnSource.page, TxnSource.csv},
     );
   });

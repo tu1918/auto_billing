@@ -215,7 +215,7 @@ final class CaptureRunner {
 
   List<Txn> _unreadNewTxns(CaptureCommit report) {
     if (report.newTxnIds.isEmpty) return const [];
-    final byId = {for (final txn in capture.session.view.txns) txn.id: txn};
+    final byId = {for (final txn in capture.session.view.txnsOf()) txn.id: txn};
     return [
       for (final id in report.newTxnIds)
         if (byId[id]?.isAccountUnread ?? false) byId[id]!,

@@ -485,7 +485,7 @@ TxnRowActions rowActionsFor({
 void main() {
   testWidgets('待选金额只进入待入账卡片，不在普通流水里显示成 0 元', (tester) async {
     final view = unresolvedAmountView();
-    expect(view.txns.single.needsAmountChoice, isTrue);
+    expect(view.txnsOf().single.needsAmountChoice, isTrue);
 
     await pumpTxns(tester, view);
 
@@ -994,7 +994,7 @@ void main() {
 
   testWidgets('账户详情里资金转移计入这个账户自己的当日收支', (tester) async {
     final view = transferGroupView();
-    final txns = view.txns.where((txn) => txn.accountId == 'acct:零钱').toList();
+    final txns = view.txnsOf().where((txn) => txn.accountId == 'acct:零钱').toList();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1085,7 +1085,7 @@ void main() {
 
   testWidgets('去对账清掉筛选、滚到目标日并临时高亮', (tester) async {
     final view = revealView();
-    final target = view.txns.reduce(
+    final target = view.txnsOf().reduce(
       (a, b) => a.occurredAt.isBefore(b.occurredAt) ? a : b,
     );
     expect(target.occurredAt, DateTime(2025, 6, 15, 10));

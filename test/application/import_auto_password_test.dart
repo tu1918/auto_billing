@@ -130,7 +130,7 @@ void main() {
     ).parseBill(bill.id);
 
     expect(result.status, BillParseStatus.parsed);
-    expect(session.view.txns, hasLength(1));
+    expect(session.view.txnsOf(), hasLength(1));
     expect(
       passwords.book.boundCode(
         'wechatCsv:微信支付账单(20261001-20261031).zip:${bill.sizeBytes}',
@@ -214,7 +214,7 @@ void main() {
 
     expect(result.status, BillParseStatus.needsPassword);
     expect(unpacker.attempts, [null, '111111']);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 
   test('手填的码解析成功后也进桶并绑定', () async {
@@ -244,6 +244,6 @@ void main() {
     final result = await useCaseFor(session, inbox, null).parseBill(bill.id);
 
     expect(result.status, BillParseStatus.needsPassword);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 }

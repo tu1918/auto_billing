@@ -170,7 +170,7 @@ LedgerReport buildLedgerReport(
 }) {
   bool included(Txn txn) => include?.call(txn) ?? true;
   final inPeriod = [
-    for (final txn in view.txns)
+    for (final txn in view.txnsOf())
       if (period.contains(txn.occurredAt) && included(txn)) txn,
   ];
 
@@ -250,7 +250,7 @@ LedgerReport buildLedgerReport(
     final target = trendAnchor.shifted(-i);
     var periodIncome = 0;
     var periodExpense = 0;
-    for (final txn in view.txns) {
+    for (final txn in view.txnsOf()) {
       if (!target.contains(txn.occurredAt) || !included(txn)) continue;
       periodIncome += txn.effects.incomeUnder(StatsBasis.economic);
       periodExpense += txn.effects.expenseUnder(StatsBasis.economic);

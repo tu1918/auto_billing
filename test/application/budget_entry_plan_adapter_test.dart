@@ -43,7 +43,7 @@ void main() {
     expect(session.planSemantics.of(nodeId)?.categoryId, categoryId);
     expect(session.planRecurrences.current, hasLength(1));
     expect(session.evidence.decisions.whereType<BudgetPlanCreated>(), isEmpty);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
 
     final view = session.budgetForRange(
       DateTime(2026, 11, 1),

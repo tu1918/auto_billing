@@ -120,7 +120,7 @@ void main() {
     final second = await importWechat(session, five);
 
     expect(second.newTxns, 1);
-    expect(session.view.txns, hasLength(5));
+    expect(session.view.txnsOf(), hasLength(5));
   });
 
   test('C2a 同一账户内反向同额不配成转账', () {
@@ -211,7 +211,7 @@ void main() {
         ),
       ],
     );
-    expect(derive(evidence).txns, isEmpty);
+    expect(derive(evidence).txnsOf(), isEmpty);
   });
 
   test('I8b 用户确认的配对成为转账', () {
@@ -321,6 +321,6 @@ void main() {
       rangeEnd: DateTime(2026, 11, 30),
     );
     expect(report.rejected, isTrue);
-    expect(session.view.txns, isEmpty);
+    expect(session.view.txnsOf(), isEmpty);
   });
 }

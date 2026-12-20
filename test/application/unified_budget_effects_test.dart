@@ -146,7 +146,7 @@ void main() {
       occurredAt: clock.value,
       description: '占用收入预算',
     );
-    final txn = session.view.txns.single;
+    final txn = session.view.txnsOf().single;
 
     await PlanFundingUseCase(
       session: session,

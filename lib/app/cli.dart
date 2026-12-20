@@ -114,11 +114,11 @@ Future<String> _import(List<String> args) async {
 
 String _summary() {
   final view = _ledger.view;
-  if (view.txns.isEmpty) {
+  if (view.txnsOf().isEmpty) {
     return '还没有流水（M2 接入持久化之前，CLI 的账本只在单次进程内存在）';
   }
 
-  final latest = view.txns.last.occurredAt;
+  final latest = view.txnsOf().last.occurredAt;
   final month = DateTime(latest.year, latest.month);
   final label = '${month.year}年${month.month}月';
 
@@ -142,7 +142,7 @@ String _summary() {
         '总资产 ${Money(view.totalAssetsCents)}｜'
         '总负债 ${Money(view.totalLiabilitiesCents)}'
         '$assetNote$borrowNote｜'
-        '账户 ${view.accounts.length} 个｜流水 ${view.txns.length} 笔｜待处理 ${view.pending.length} 项｜缺口 ${view.gaps.length} 处',
+        '账户 ${view.accounts.length} 个｜流水 ${view.txnsOf().length} 笔｜待处理 ${view.pending.length} 项｜缺口 ${view.gaps.length} 处',
   ];
 
   for (final reminder in reminders) {
