@@ -11,6 +11,12 @@
     "anyLineContains": ["转账给"],
     "noLineContains": []
   },
+  "identity": [
+    {
+      "regex": "^(?!.*红包)(?=.*转账给)(?=.*(?:转账时间|转账金额|零钱)).*$",
+      "meaning": "微信转账付款详情：出现转账给收款人，并带转账时间、金额或零钱账户字段，排除红包"
+    }
+  ],
   "successWords": ["转账给"],
   "rejectWords": [],
   "amount": {

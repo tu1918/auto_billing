@@ -7,6 +7,7 @@ import '../../domain/recognition/recognition_result.dart';
 import '../../domain/parser/notify.dart';
 import '../../domain/parser/page_extension.dart';
 import '../../domain/parser/page_extension_parser.dart';
+import '../../domain/parser/page_identity.dart';
 import '../../domain/parser/page_recognition.dart';
 import '../../domain/parser/page_rules.dart';
 import '../../domain/parser/payment_method.dart';
@@ -116,7 +117,8 @@ CsvParseResult parsePaymentPageEvent(
   final sourceHint =
       pageSourceHintOf(event) ?? (manual ? channelHintOfLines(lines) : null);
   final packageName = resolvedPagePackage(event, hint: sourceHint);
-  final pageSource = pageSourceOf(packageName) ?? pageSourceFromHint(sourceHint);
+  final pageSource =
+      pageSourceOf(packageName) ?? pageSourceFromHint(sourceHint);
   final hintPlatform = event.meta['paymentMethodPlatform'];
   final hintMethod = event.meta['paymentMethodHint'];
   final page = PaymentPageText(
@@ -125,7 +127,8 @@ CsvParseResult parsePaymentPageEvent(
     // OCR 误字在进入解析前统一归一（己/已、商戶、储蓋卡），
     // 否则标签匹配不上会退到位置兜底，把页头文字当成对方。
     // 分享进来的截图和页面采集用同一个中文 OCR，误字一样，所以按渠道而不是按包名判断。
-    lines: event.meta['ocr'] == 'true' &&
+    lines:
+        event.meta['ocr'] == 'true' &&
             (packageName == 'com.tencent.mm' || pageSource?.channel == 'wechat')
         ? [for (final line in lines) normalizeWechatOcr(line)]
         : lines,
@@ -151,9 +154,18 @@ CsvParseResult parsePaymentPageEvent(
     sourceHint: sourceHint,
     manualRecognition: manual,
   );
-  // 手动输入没有应用上下文：不猜扩展来源，也不走微信专用状态机；
-  // 通用解析器先读出金额、时间、单号和对方，来源只作为渠道配置。
-  if (manual) return parsePaymentPage(page, recordedAt: event.occurredAt);
+  // 分享截图和快捷指令没有 Activity，但 OCR 本身仍可识别具体页面。
+  // 命中唯一页面后由该页规则独占解析；只有完全没有页面身份时才使用通用兜底。
+  if (manual) {
+    final identified = _parseManualPageByIdentity(
+      page,
+      [...extensions, ...disabledExtensions],
+      disabledIds: {for (final extension in disabledExtensions) extension.id},
+      recordedAt: event.occurredAt,
+    );
+    if (identified != null) return identified;
+    return parsePaymentPage(page, recordedAt: event.occurredAt);
+  }
   // 取消页优先于转账状态机与扩展解析：它不生成流水，只清空
   // 收银台上当前识别的账户。
   final cancel = paymentCancelResult(page);
@@ -184,13 +196,54 @@ CsvParseResult parsePaymentPageEvent(
       );
       if (matched != null) return matched;
       // 启用的规则都没命中，但这一页属于被停用的规则：不记账。
-      if (disabledExtensions.any(
-        (extension) => extensionMatchesPage(extension, page, page.lines),
-      )) {
+      if (_matchesDisabledPage(page, disabledExtensions)) {
         return const CsvParseResult();
       }
       if (packageTreeDisabled) return const CsvParseResult();
       return parsePaymentPage(page, recordedAt: event.occurredAt);
+  }
+}
+
+bool _matchesDisabledPage(
+  PaymentPageText page,
+  List<PageExtension> disabledExtensions,
+) {
+  if (disabledExtensions.isEmpty) return false;
+  if (resolvePageIdentity(page, disabledExtensions) is! PageIdentityUnknown) {
+    return true;
+  }
+  // 旧扩展没有 identity，继续按原有字面量条件判断停用范围。
+  return disabledExtensions
+      .where((extension) => extension.identity.isEmpty)
+      .any((extension) => extensionMatchesPage(extension, page, page.lines));
+}
+
+CsvParseResult? _parseManualPageByIdentity(
+  PaymentPageText page,
+  List<PageExtension> allExtensions, {
+  required Set<String> disabledIds,
+  required DateTime recordedAt,
+}) {
+  switch (resolvePageIdentity(page, allExtensions)) {
+    case PageIdentityUnknown():
+      return null;
+    case PageIdentityAmbiguous(:final pageIds):
+      return CsvParseResult(
+        issues: [
+          ParseIssue(
+            rowIndex: 0,
+            field: '页面',
+            message: '页面类型冲突：${pageIds.join('、')}',
+          ),
+        ],
+      );
+    case PageIdentityIncomplete(:final message):
+      return CsvParseResult(
+        issues: [ParseIssue(rowIndex: 0, field: '页面', message: message)],
+      );
+    case PageIdentityIdentified(:final extension):
+      if (disabledIds.contains(extension.id)) return const CsvParseResult();
+      return parseWithPageExtension(page, [extension], recordedAt: recordedAt);
   }
 }
 

@@ -141,6 +141,18 @@ final class PageAmountPattern {
   final RegExp pattern;
 }
 
+/// 一条页面身份表征。正则命中只回答“当前 OCR 属于哪个页面类型”，
+/// 不参与金额提取；它归属于所在的 [PageExtension]，因此天然只映射一个页面。
+final class PageIdentityPattern {
+  PageIdentityPattern(this.source, this.pattern, this.meaning);
+
+  final String source;
+  final RegExp pattern;
+
+  /// 给规则管理页和审查矩阵阅读的语义说明，不参与解析。
+  final String meaning;
+}
+
 /// 金额取数规则。声明 `regex` 时只按页面正则取数；否则按
 /// 成功词同行 > 标签金额 > 成功词邻行 > 全页回退。
 final class PageAmountRules {
@@ -303,6 +315,7 @@ final class PageExtension {
     required this.orderIdLabels,
     required this.transferWhenAny,
     required this.layer,
+    this.identity = const [],
     this.channel,
     this.appName,
   });
@@ -324,6 +337,7 @@ final class PageExtension {
   final PageAccountRules account;
   final PageCounterpartyRules counterparty;
   final PageDescriptionRules description;
+
   /// 交易时间标签：页面写的就是这笔钱动账的时刻。
   final List<String> timeLabels;
 
@@ -332,6 +346,7 @@ final class PageExtension {
   final List<String> orderIdLabels;
   final List<String> transferWhenAny;
   final PaymentLayer layer;
+  final List<PageIdentityPattern> identity;
   final String? channel;
 
   /// 导入文件声明的应用名，只用于管理页分组；内置文件用 page_rules 的 label。
@@ -379,6 +394,7 @@ final class PageExtension {
       noLineContains: _strings(matchJson, 'noLineContains'),
       ocrActivityContains: _strings(matchJson, 'ocrActivityContains'),
     );
+    final identity = _identityPatterns(json);
 
     final successWords = _strings(json, 'successWords');
     if (successWords.isEmpty) {
@@ -452,11 +468,7 @@ final class PageExtension {
     );
 
     final timeJson = _map(json, 'time');
-    _rejectUnknown(
-      timeJson,
-      const {'labels', 'createdLabels'},
-      'time',
-    );
+    _rejectUnknown(timeJson, const {'labels', 'createdLabels'}, 'time');
 
     final orderIdJson = _map(json, 'orderId');
     _rejectUnknown(orderIdJson, const {'labels'}, 'orderId');
@@ -480,9 +492,7 @@ final class PageExtension {
     return PageExtension(
       id: id,
       name: _string(json, 'name'),
-      appName: json.containsKey('appName')
-          ? _string(json, 'appName')
-          : null,
+      appName: json.containsKey('appName') ? _string(json, 'appName') : null,
       revision: revision,
       priority: priority,
       match: match,
@@ -499,6 +509,7 @@ final class PageExtension {
       transferWhenAny: _strings(flowJson, 'transferWhenAny'),
       layer: layer,
       channel: channel,
+      identity: identity,
     );
   }
 
@@ -510,6 +521,11 @@ final class PageExtension {
     'revision': revision,
     'priority': priority,
     'match': match.toJson(),
+    if (identity.isNotEmpty)
+      'identity': [
+        for (final item in identity)
+          {'regex': item.source, 'meaning': item.meaning},
+      ],
     'successWords': successWords,
     'rejectWords': rejectWords,
     'amount': amount.toJson(),
@@ -649,6 +665,7 @@ const _topKeys = {
   'revision',
   'priority',
   'match',
+  'identity',
   'successWords',
   'rejectWords',
   'amount',
@@ -661,6 +678,8 @@ const _topKeys = {
   'flow',
   'output',
 };
+
+const _identityKeys = {'regex', 'meaning'};
 
 const _matchKeys = {
   'package',
@@ -723,12 +742,12 @@ Map<String, Object?> _map(
   throw PageExtensionError('$key 必须是对象');
 }
 
-String _string(Map<String, Object?> json, String key) {
+String _string(Map<String, Object?> json, String key, {int maxLength = 128}) {
   final value = json[key];
   if (value is! String || value.trim().isEmpty) {
     throw PageExtensionError('缺少字符串字段 $key');
   }
-  if (value.length > 128) {
+  if (value.length > maxLength) {
     throw PageExtensionError('$key 过长');
   }
   return value;
@@ -860,6 +879,40 @@ List<PageAmountPattern> _amountRegexes(Map<String, Object?> json, String key) {
       throw PageExtensionError('$key 每条正则必须且只能有一个捕获金额的分组：$pattern');
     }
     result.add(PageAmountPattern(pattern, compiled));
+  }
+  return List.unmodifiable(result);
+}
+
+List<PageIdentityPattern> _identityPatterns(Map<String, Object?> json) {
+  if (!json.containsKey('identity')) return const [];
+  final identity = json['identity'];
+  if (identity is! List) {
+    throw const PageExtensionError('identity 必须是数组');
+  }
+  if (identity.length > 8) {
+    throw const PageExtensionError('identity 最多包含 8 条页面表征');
+  }
+  final result = <PageIdentityPattern>[];
+  for (final raw in identity) {
+    if (raw is! Map) {
+      throw const PageExtensionError('identity 的每一项必须是对象');
+    }
+    final item = raw.cast<String, Object?>();
+    _rejectUnknown(item, _identityKeys, 'identity');
+    final pattern = _string(item, 'regex', maxLength: 512);
+    final meaning = _string(item, 'meaning', maxLength: 160);
+    if (_hasNestedQuantifier(pattern)) {
+      throw PageExtensionError('identity 正则里有嵌套量词，回溯会失控：$pattern');
+    }
+    final RegExp compiled;
+    try {
+      // 页面身份通常要同时约束多个不一定相邻的字段。dotAll 让一条表达式
+      // 可以用前瞻跨行表达整页结构，同时仍在固定长度预算内执行。
+      compiled = RegExp(pattern, dotAll: true);
+    } on FormatException catch (error) {
+      throw PageExtensionError('identity 正则无效：$pattern（${error.message}）');
+    }
+    result.add(PageIdentityPattern(pattern, compiled, meaning));
   }
   return List.unmodifiable(result);
 }

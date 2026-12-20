@@ -108,6 +108,67 @@ void main() {
     expect(result.drafts.single.channel, 'wechat');
   });
 
+  test('手动 iOS 页面先识别页面类型，命中后由该页规则独占解析', () {
+    final extensions = [
+      for (final file in Directory('assets/pages').listSync().whereType<File>())
+        PageExtension.fromJsonString(file.readAsStringSync()),
+    ];
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'ios-manual-identity-hit',
+        kind: CaptureKind.page,
+        payload: [
+          '支付成功',
+          '回首页',
+          '¥9.80',
+          '某商户',
+          '付款方式',
+          '工商银行储蓄卡（5590）',
+        ].join('\n'),
+        occurredAt: t0,
+        meta: const {
+          'package': 'ios.manual',
+          'manual': 'true',
+          'sourceHint': '支付宝',
+        },
+      ),
+      extensions: extensions,
+    );
+
+    // 收银台表征已命中，但它的三个金额正则都不匹配这份布局。
+    // 此时必须由页面规则明确报错，不能再退回通用规则猜出 9.80。
+    expect(result.drafts, isEmpty);
+    expect(result.issues.single.message, contains('未识别到金额'));
+  });
+
+  test('手动 iOS 页面同时命中多个页面类型时直接报冲突', () {
+    final base = PageExtension.fromJsonString(
+      File('assets/pages/alipay_cashier.json').readAsStringSync(),
+    ).toJson();
+    PageExtension conflicting(String id) => PageExtension.fromJson({
+      ...base,
+      'id': id,
+      'identity': [
+        {'regex': '冲突页面', 'meaning': '测试冲突'},
+      ],
+    });
+    final result = parsePaymentPageEvent(
+      CapturedEvent(
+        id: 'ios-manual-identity-conflict',
+        kind: CaptureKind.page,
+        payload: '冲突页面',
+        occurredAt: t0,
+        meta: const {'package': 'ios.manual', 'manual': 'true'},
+      ),
+      extensions: [conflicting('demo.a'), conflicting('demo.b')],
+    );
+
+    expect(result.drafts, isEmpty);
+    expect(result.issues.single.message, contains('页面类型冲突'));
+    expect(result.issues.single.message, contains('demo.a'));
+    expect(result.issues.single.message, contains('demo.b'));
+  });
+
   test('C-01 出账页 → 空 drafts + 转账观察', () {
     final result = parsePaymentPageEvent(
       CapturedEvent(
