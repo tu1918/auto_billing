@@ -75,6 +75,87 @@ struct PaidAmountEvidenceTests {
   }
 
   @Test
+  func flattenRemovesWhitespaceAndLineBreaksForContextMatching() {
+    let flat = PageTextNormalizer.flatten(lines: [
+      "支付成功 ",
+      "¥ 9.80",
+      "付款方式 工商银行储蓄卡",
+    ])
+
+    #expect(flat == "支付成功¥9.80付款方式工商银行储蓄卡")
+  }
+
+  @Test
+  func alipaySuccessPageWithPromotionsAnchorsAmountBeforePaymentMethod() {
+    let evidence = PaidAmountEvidence.inspect(lines: [
+      "22:30",
+      "回首页",
+      "¥9.80",
+      "懒猫社长中海国际店",
+      "¥9.80",
+      "付款方式",
+      "工商银行储蓄卡（5590）",
+      "支金豆+100",
+      "里程币+20",
+      "键领",
+      "支付有礼",
+      "即将过期",
+      "下笔碰一下支付可减",
+      "0.08元",
+      "去查看",
+      "还有1个红包待使用",
+      "大猫",
+      "鲜朗宠物家用禽肉猫粮低.",
+      "支付最高减8元",
+      "包邮 先用后…",
+      "去看看",
+      "广告",
+      "附近神券",
+      "抢更多优惠 00：53.9",
+      "JC钱大妈",
+      "钱大妈",
+      "｜100元代金券全场任选-",
+      "¥100",
+      "钱大妈年终狂欢",
+      "代金券・全品可用",
+      "◎ 152m 步行3分钟",
+      "过期退随时退",
+      "¥90（",
+      "←团购神券减5元",
+      "完成",
+    ])
+
+    #expect(evidence.recognized)
+    #expect(evidence.amountCents == 980)
+    #expect(evidence.message.contains("¥9.80"))
+  }
+
+  @Test
+  func successPromptStillAnchorsAmountWhenPromotionsChange() {
+    let evidence = PaidAmountEvidence.inspect(lines: [
+      "22:31",
+      "回首页",
+      "♥ 支付成功",
+      "¥9.80",
+      "懒猫社长中海国际店",
+      "¥9.80",
+      "付款方式",
+      "工商银行储蓄卡（5590）",
+      "支付有礼",
+      "下笔碰一下支付可减",
+      "0.08元",
+      "支付最高减8元",
+      "¥100",
+      "¥90（",
+      "←团购神券减5元",
+      "完成",
+    ])
+
+    #expect(evidence.recognized)
+    #expect(evidence.amountCents == 980)
+  }
+
+  @Test
   func discountAndPaidOnSameLineStillRecognizesPaid() {
     let evidence = PaidAmountEvidence.inspect(lines: [
       "19:14イ",
