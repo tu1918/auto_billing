@@ -381,13 +381,12 @@ enum SharedPageCaptureProcessor {
                 rules: rules,
                 enforcePrivacyWords: false
             )
-            // 分享扩展需要在这里决定是否把宿主 App 拉到前台。先确认截图里
-            // 有唯一、正向的实付金额；没有就不启动 App，也不把无证据的图片
-            // 当作成功采集。最终金额、订单号与去重仍由 Dart 解析器决定。
-            let evidence = PaidAmountEvidence.inspect(lines: lines)
-            let accepted = decision.allowed && evidence.recognized
+            // Native 只做 OCR、大小和空内容等传输守卫。页面类型、放行词与
+            // 金额都在 Dart 的同一份规则中判断，避免扩展先拒绝页面后，
+            // Dart 的页面专属正则根本没有机会执行。
+            let accepted = decision.allowed
             let message = decision.allowed
-                ? evidence.message
+                ? "已收到截图，正在识别"
                 : rejectionMessage(decision.reason)
             CaptureLog.log(
                 accepted ? .info : .warning,
@@ -397,7 +396,6 @@ enum SharedPageCaptureProcessor {
                     "traceId": traceId,
                     "accepted": accepted,
                     "technicalAccepted": decision.allowed,
-                    "paidAmountRecognized": evidence.recognized,
                     "reason": decision.reason.map(String.init(describing:)) ?? "",
                     "message": message,
                     "payload": decision.payload,

@@ -7,6 +7,7 @@ import '../model/time_window.dart';
 import 'alipay_payment_method.dart';
 import 'csv_result.dart';
 import 'page_extension.dart';
+import 'page_identity.dart';
 import 'page_rules.dart';
 import 'payment_method_recognizers.dart';
 
@@ -24,7 +25,7 @@ CsvParseResult? parseWithPageExtension(
       if (extension.match.packageName == page.packageName)
         ...extension.match.activityContains,
   ];
-  if (!page.enrichment) {
+  if (!page.enrichment && !page.manualRecognition) {
     // 适配文件点名的 Activity 优先于历史页正则，与传输层同一套规则；
     // 包名没在 page_rules.dart 登记时，只文件声明了就能解析。
     if (!declaredActivities.any(page.activity.contains)) {
@@ -41,15 +42,34 @@ CsvParseResult? parseWithPageExtension(
     for (final line in page.hiddenLines)
       if (line.trim().isNotEmpty) line.trim(),
   ];
-  final matched = [
-    for (final extension in extensions)
-      if (extension.match.matches(page, lines)) extension,
-  ]..sort(_byPriority);
-  if (matched.isEmpty) return null;
-  if (matched.length > 1 && matched[0].priority == matched[1].priority) {
-    return _issue('页面', '页面匹配到多个扩展：${matched[0].id}、${matched[1].id}');
+
+  final identity = resolvePageIdentity(page, extensions);
+  final PageExtension extension;
+  switch (identity) {
+    case PageIdentityIdentified(extension: final identified):
+      extension = identified;
+    case PageIdentityAmbiguous(:final pageIds):
+      return _issue('页面', '页面类型冲突：${pageIds.join('、')}');
+    case PageIdentityIncomplete(:final message):
+      return _issue('页面', message);
+    case PageIdentityUnknown():
+      // 兼容尚未迁移到 identity 的旧页面适配文件。新规则一旦声明表征，
+      // 就只走上面的身份层，不再由任何字面量条件兜底决定页面类型。
+      final legacy = [
+        for (final candidate in extensions)
+          if (candidate.identity.isEmpty &&
+              candidate.match.matches(page, lines))
+            candidate,
+      ];
+      if (legacy.isEmpty) return null;
+      if (legacy.length > 1) {
+        return _issue(
+          '页面',
+          '页面类型冲突：${legacy.map((item) => item.id).join('、')}',
+        );
+      }
+      extension = legacy.single;
   }
-  final extension = matched.first;
 
   final reject = _rejectWordOf([
     ...extension.rejectWords,
@@ -143,11 +163,6 @@ CsvParseResult? parseWithPageExtension(
             outcome: PaymentOutcome.success,
           ),
   );
-}
-
-int _byPriority(PageExtension a, PageExtension b) {
-  final byPriority = b.priority.compareTo(a.priority);
-  return byPriority != 0 ? byPriority : a.id.compareTo(b.id);
 }
 
 CsvParseResult _issue(String field, String message) => CsvParseResult(
