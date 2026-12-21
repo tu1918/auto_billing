@@ -49,10 +49,10 @@ git worktree list
 **不允许只靠代码或 `flutter analyze` 判断效果。** 任何涉及界面、交互、数据展示的改动，都要在 iPhone 17 模拟器上实际跑一遍，确认和需求一致（布局不错位、交互可用、数据正确、没有红屏/报错）。
 
 ```bash
-tool/install_ios_simulator.sh
+tool/dev_sim.sh             # 构建 → 安装 → 启动 → 截图，并保持常驻热重载
 ```
 
-脚本会构建、安装、启动 App，并截图到 `/tmp/ios-sim-iPhone-17.png`。随后：
+模拟器只有 `tool/dev_sim.sh` 这一个入口：它用 `flutter run` 覆盖安装（`simctl install`，**不卸载 App、不清数据容器**），启动后截图到 `/tmp/ios-sim-iPhone-17.png`。改完代码不用重新构建安装，`reload` 即可。随后：
 
 - 打开截图逐屏确认：`open /tmp/ios-sim-iPhone-17.png`
 - 需要真实交互时：`open -a DeviceHub`（Xcode 27 起已没有 `Simulator.app`，模拟器画面在 Device Hub 窗口里），在模拟器里手动点按；重新截图用
@@ -71,20 +71,19 @@ tool/install_ios_simulator.sh
 - 数据展示符合预期（金额、日期、分类、状态等）；
 - 深浅色 / 大字体等边界情况若受影响，也要看一眼。
 
-验收不通过时：改代码 → 重新跑 `tool/install_ios_simulator.sh` → 再看截图，不要凭想象宣布完成。
-
-**开发期快速看效果（热重载）**：反复改 UI 时不必每次都重新构建安装，用常驻热重载脚本：
+验收不通过时：改代码 → `tool/dev_sim.sh reload`（Dart 改动）/ `tool/dev_sim.sh restart`（需要重跑 main）/ 原生或资源改动 `tool/dev_sim.sh stop && tool/dev_sim.sh` → 再看截图，不要凭想象宣布完成。
 
 ```bash
-tool/dev_sim.sh             # 启动常驻 flutter run（debug），App 在模拟器里跑着
+tool/dev_sim.sh             # 启动常驻 flutter run（debug），没有常驻进程时构建安装并截图
 tool/dev_sim.sh reload      # 改完代码执行：秒级热重载，成功后自动截图到 /tmp/ios-sim-iPhone-17.png
 tool/dev_sim.sh restart     # 热重启
 tool/dev_sim.sh shot [png]  # 手动截图
 tool/dev_sim.sh status      # 查看常驻进程与最近日志
 tool/dev_sim.sh stop        # 停止常驻进程
+tool/dev_sim.sh fresh       # 卸载 App 后干净重装（会清空模拟器内数据，仅在需要时用）
 ```
 
-编译/热重载错误会在 1 秒内报出行号并返回非 0 退出码。`dev_sim.sh` 只用于迭代，最终验收仍以 `tool/install_ios_simulator.sh` 的完整流程为准。
+编译/热重载错误会在 1 秒内报出行号并返回非 0 退出码。`dev_sim.sh` 既是开发期热重载工具，也是模拟器验收的唯一流程，不再有单独的「安装脚本」；常驻进程还在时重复执行 start 只会提示 PID，不会重新装。
 
 ### 4. 提交
 
@@ -110,7 +109,7 @@ git merge --no-ff <feature-branch>
 # 3) 在 master 上复验：静态检查 + 模拟器验收
 flutter analyze
 flutter test
-tool/install_ios_simulator.sh
+tool/dev_sim.sh
 open /tmp/ios-sim-iPhone-17.png
 
 # 4) 验收通过再推送
@@ -330,20 +329,29 @@ xcrun simctl list devices available
 - `iPhone 18 Pro`：`A758E4CD-47BD-4D64-A3AA-2D8DACBD854E`
 - 其他机型按需切换，脚本支持 `SIMULATOR_NAME` / `SIMULATOR_UDID`。
 
-一行命令完成「构建 → 安装 → 启动 → 截图」：
+一条命令完成「构建 → 安装 → 启动 → 截图」（`flutter run` 覆盖安装，不卸载 App、不清数据容器）：
 
 ```bash
-tool/install_ios_simulator.sh
+tool/dev_sim.sh
 ```
 
 常用变体：
 
 ```bash
-MODE=release tool/install_ios_simulator.sh                 # 用 release 包验收
-SIMULATOR_NAME="iPhone 18 Pro" tool/install_ios_simulator.sh
-SIMULATOR_UDID=A5067DAC-5131-4EC0-8F09-B5F386E7C883 tool/install_ios_simulator.sh
-SCREENSHOT=/tmp/flow.png tool/install_ios_simulator.sh
+SIMULATOR_NAME="iPhone 18 Pro" tool/dev_sim.sh
+SIMULATOR_UDID=A5067DAC-5131-4EC0-8F09-B5F386E7C883 tool/dev_sim.sh
+SCREENSHOT=/tmp/flow.png tool/dev_sim.sh
+tool/dev_sim.sh reload                                     # 改完代码秒级热重载 + 截图
+tool/dev_sim.sh fresh                                      # 卸载清数据后重装（仅在确实需要时）
 ```
+
+把实体 iPhone 上的账本数据搬到模拟器（`Library/Application Support` + UserDefaults）：
+
+```bash
+tool/migrate_ios_to_sim.sh          # 自动选唯一已连接真机；多台时加 --device <UDID>
+```
+
+模拟器里装的就是当前代码，先跑一次 `tool/dev_sim.sh` 再迁移；迁移后 `reload` 之外的重装都不会清掉这些数据。钥匙串里的 IMAP 授权码不随容器搬家，需要时在模拟器里重新填。
 
 手动操作：
 

@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
-# 开发期常驻热重载：在 iPhone 模拟器上跑 debug 包，保持 `flutter run` 常驻，
-# 改完代码用 reload 触发热重载（秒级），不用每次重新构建安装。
+# iPhone 模拟器唯一入口：用常驻 `flutter run`（debug）构建、安装、启动 App，
+# 改完代码热重载秒级生效。覆盖安装走 `simctl install`，**不卸载 App、不清数据容器**；
+# 只有显式 `fresh` 才会先卸载（会清空模拟器内数据）。
 #
 # 用法：
-#   tool/dev_sim.sh [start] [附加的 flutter run 参数...]   # 启动常驻进程（默认动作）
+#   tool/dev_sim.sh [start] [附加的 flutter run 参数...]   # 构建 → 安装 → 启动 → 截图，并保持常驻
 #   tool/dev_sim.sh reload                                # 热重载（SIGUSR1），成功后自动截图
 #   tool/dev_sim.sh restart                               # 热重启（SIGUSR2），成功后自动截图
 #   tool/dev_sim.sh shot [png 路径]                        # 手动截图
 #   tool/dev_sim.sh status                                # 查看常驻进程状态
 #   tool/dev_sim.sh stop                                  # 停止常驻进程
+#   tool/dev_sim.sh fresh                                 # 卸载 App 后干净重装（会清空模拟器内数据）
 #
-# 环境变量（与 tool/install_ios_simulator.sh 保持一致）：
+# 环境变量：
 #   SIMULATOR_NAME   模拟器名字，默认 "iPhone 17"
 #   SIMULATOR_UDID   模拟器 UDID（优先于名字）
+#   BUNDLE_ID        App Bundle ID，默认 online.jjji.flowledger
 #   FLUTTER          flutter 可执行文件，默认自动查找
 #   SCREENSHOT       截图输出路径；默认 /tmp/ios-sim-<name>.png
-#   NO_SHOT          设为 1 时 reload 成功后不自动截图
+#   NO_SHOT          设为 1 时 start/reload/restart 后不自动截图
 #   DEV_SIM_BOOT_WAIT  等待首次构建并启动的秒数，默认 600
 #   DEV_SIM_WAIT       等待热重载/热重启完成的秒数，默认 60
+#   DEV_SIM_SETTLE     启动后等首帧再截图的秒数，默认 5
 #   DEV_SIM_EXTRA_ARGS 追加给 flutter run 的参数（例如 --dart-define=FOO=1）
 set -euo pipefail
 
@@ -30,6 +34,8 @@ NO_SHOT="${NO_SHOT:-0}"
 BOOT_WAIT="${DEV_SIM_BOOT_WAIT:-600}"
 RELOAD_WAIT="${DEV_SIM_WAIT:-60}"
 DEV_SIM_EXTRA_ARGS="${DEV_SIM_EXTRA_ARGS:-}"
+BUNDLE_ID="${BUNDLE_ID:-online.jjji.flowledger}"
+SETTLE="${DEV_SIM_SETTLE:-5}"
 
 STATE_DIR="$ROOT/.dart_tool/dev_sim"
 PID_FILE="$STATE_DIR/flutter.pid"
@@ -184,6 +190,12 @@ for items in json.load(sys.stdin)["devices"].values():
   fi
   echo "==> 已启动并在运行，PID $(cat "$PID_FILE" 2>/dev/null || echo '?')"
   echo "    日志: $LOG"
+  if [ "$NO_SHOT" != "1" ]; then
+    sleep "$SETTLE"
+    local shot
+    shot="$(take_shot)"
+    echo "==> 截图: $shot"
+  fi
   echo "    后续：改代码 → tool/dev_sim.sh reload → 看截图；详见 tool/dev_sim.sh status"
 }
 
@@ -272,9 +284,27 @@ cmd_stop() {
   echo "==> 已停止"
 }
 
+cmd_fresh() {
+  local udid
+  if running_pid >/dev/null; then
+    echo "==> 先停掉常驻进程"
+    cmd_stop
+  fi
+  udid="$(resolve_udid || true)"
+  if [ -z "$udid" ]; then
+    echo "找不到名为「$SIMULATOR_NAME」的可用模拟器；用 xcrun simctl list devices available 查看，或设置 SIMULATOR_UDID。" >&2
+    return 1
+  fi
+  echo "==> fresh：卸载 $BUNDLE_ID（会清空模拟器内数据）"
+  xcrun simctl terminate "$udid" "$BUNDLE_ID" >/dev/null 2>&1 || true
+  xcrun simctl uninstall "$udid" "$BUNDLE_ID" >/dev/null 2>&1 || true
+  cmd_start "$@"
+}
+
 action="${1:-start}"
 case "$action" in
   start) shift || true; cmd_start "$@" ;;
+  fresh) shift || true; cmd_fresh "$@" ;;
   reload) cmd_reload ;;
   restart) cmd_restart ;;
   shot) shift || true; cmd_shot "$@" ;;
@@ -285,7 +315,7 @@ case "$action" in
     ;;
   *)
     echo "未知动作：$action" >&2
-    echo "用法：tool/dev_sim.sh [start|reload|restart|shot|status|stop]" >&2
+    echo "用法：tool/dev_sim.sh [start|reload|restart|shot|status|stop|fresh]" >&2
     exit 1
     ;;
 esac
