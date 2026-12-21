@@ -57,8 +57,9 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '记还款'));
     await tester.pumpAndSettle();
 
-    expect(session.smartRepaymentPlans.occurrences, isEmpty);
-    expect(find.text('目前没有待还金额'), findsWidgets);
+    // 结清后期次保留为已结清，仍可在计划页点进去看来源与还款。
+    expect(session.smartRepaymentPlans.occurrences.single.isSettled, isTrue);
+    expect(find.text('已结清 ¥ 88.00'), findsOneWidget);
   });
 
   testWidgets('未创建计划时显示空状态，停用后从列表移除', (tester) async {

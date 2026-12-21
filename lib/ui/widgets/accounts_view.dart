@@ -7,8 +7,8 @@ import '../../application/usecases/delete_account.dart';
 import '../../application/usecases/merge_accounts.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
+import '../../domain/derive_party_positions.dart';
 import '../../domain/model/ledger_view.dart';
-import '../../domain/model/party.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../pages/account_detail_page.dart';
 import '../pages/party_detail_page.dart';
@@ -435,13 +435,12 @@ class AccountsViewState extends State<AccountsView> {
     if (mounted) _refresh();
   }
 
-  Future<void> _openParty(String name, {required bool payable}) async {
+  Future<void> _openParty(String name) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PartyDetailPage(
           session: widget.session,
           partyName: name,
-          payable: payable,
           onChanged: _refresh,
         ),
       ),
@@ -850,46 +849,35 @@ class AccountsViewState extends State<AccountsView> {
     );
   }
 
-  /// 待收对象：先列出账本里登记过的对象（余额可能为 0），再把欠条里的
-  /// 历史名称并进来，旧数据不迁移也能继续显示。
+  /// 往来对象按净头寸分组：净额为正进「待收」，为负进「待还」，
+  /// 两清的对象不再出现在账户页（在往来页的「无债」里）。
+  /// 金额显示净额；两侧都有欠条时在备注里写清各自多少。
   List<_PartyBalance> _partyBalances(LedgerView view, {required bool payable}) {
-    final byName = <String, _PartyBalance>{};
-    // 已登记的对象即使没有欠条也保留；待收对象与待还对象各查各的。
-    final kind = payable ? PartyKind.payable : PartyKind.receivable;
-    for (final party in view.parties.parties) {
-      if (party.archived) continue;
-      if (party.kind != kind) continue;
-      byName[party.name] = _PartyBalance(name: party.name, cents: 0);
-    }
-    for (final borrow in view.borrows) {
-      if (borrow.isSettled ||
-          borrow.cancelled ||
-          borrow.outstandingCents <= 0) {
-        continue;
+    final positions = derivePartyPositions(view);
+    final list = <_PartyBalance>[];
+    for (final position in positions) {
+      if (payable && position.direction != PartyDirection.payable) continue;
+      if (!payable && position.direction != PartyDirection.receivable) continue;
+      final notes = <String>[];
+      if (position.receivableCents > 0 && position.payableCents > 0) {
+        notes.add(
+          '待收 ¥ ${Money(position.receivableCents)} · '
+          '待还 ¥ ${Money(position.payableCents)}',
+        );
       }
-      final raw = borrow.externalParty?.trim() ?? '';
-      final name = raw.isEmpty ? '外部' : raw;
-      if (payable) {
-        if (!borrow.isPayable) continue;
-      } else {
-        // 待收对象只承载对外应收；账户间往来与历史借记不走这里。
-        if (!borrow.isExternalReceivable) continue;
+      final loss = position.receivableCents - position.recoverableCents;
+      if (!payable && loss > 0) {
+        notes.add('预计损失 ¥ ${Money(loss)}');
       }
-      final current = byName[name];
-      // 已登记对象即使没有欠条也保留；欠条里的名称按金额汇总。
-      byName[name] = _PartyBalance(
-        name: name,
-        cents:
-            (current?.cents ?? 0) +
-            (payable ? borrow.outstandingCents : borrow.recoverableCents),
-        note: current?.note ?? '',
+      if (position.note.trim().isNotEmpty) notes.add(position.note.trim());
+      list.add(
+        _PartyBalance(
+          name: position.name,
+          cents: position.netCents.abs(),
+          note: notes.join(' · '),
+        ),
       );
     }
-    final list = byName.values.toList()
-      ..sort((a, b) {
-        final byAmount = b.cents.compareTo(a.cents);
-        return byAmount != 0 ? byAmount : a.name.compareTo(b.name);
-      });
     return list;
   }
 
@@ -898,7 +886,7 @@ class AccountsViewState extends State<AccountsView> {
     return _rowTile(
       key: ValueKey('party-row-${party.name}'),
       // 待收 / 待还对象都有自己的详情页与流水。
-      onTap: () => _openParty(party.name, payable: payable),
+      onTap: () => _openParty(party.name),
       leading: _iconTile(
         payable ? Icons.receipt_long_outlined : Icons.badge_outlined,
       ),

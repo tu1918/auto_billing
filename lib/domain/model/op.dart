@@ -62,6 +62,7 @@ enum OpKind {
   partyArchived,
   smartRepaymentPlanConfigured,
   smartRepaymentRecorded,
+  smartRepaymentChargeMoved,
   recurringRuleCreated,
   recurringRuleRevised,
   recurringRuleStopped,
@@ -189,6 +190,8 @@ sealed class Op {
       OpKind.smartRepaymentPlanConfigured =>
         SmartRepaymentPlanConfigured.fromJson(json),
       OpKind.smartRepaymentRecorded => SmartRepaymentRecorded.fromJson(json),
+      OpKind.smartRepaymentChargeMoved =>
+        SmartRepaymentChargeMoved.fromJson(json),
       OpKind.recurringRuleCreated => RecurringRuleCreated.fromJson(json),
       OpKind.recurringRuleRevised => RecurringRuleRevised.fromJson(json),
       OpKind.recurringRuleStopped => RecurringRuleStopped.fromJson(json),
@@ -1859,6 +1862,48 @@ final class SmartRepaymentPlanConfigured extends Op {
 
 /// 一次已经发生的计划还款。它不必依赖某一条导入流水，也可以由账户之间的
 /// 内部转移触发；金额只冲减指定账期的计划，不重新解释为消费支出。
+/// 手动把一笔消费改到别的账期：覆盖按交易时间自动归期的结果。
+///
+/// [statementDate] 为空表示撤销手动改期，回到按交易时间自动归期。
+final class SmartRepaymentChargeMoved extends Op {
+  const SmartRepaymentChargeMoved({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.txnId,
+    required this.profileId,
+    required this.statementDate,
+  });
+
+  final String txnId;
+  final String profileId;
+
+  /// 目标账期的出账日；为空表示恢复自动归期。
+  final DateTime? statementDate;
+
+  @override
+  OpKind get kind => OpKind.smartRepaymentChargeMoved;
+
+  @override
+  Map<String, Object?> fields() => {
+    'txnId': txnId,
+    'profileId': profileId,
+    'statementDate': statementDate?.toIso8601String(),
+  };
+
+  factory SmartRepaymentChargeMoved.fromJson(Map<String, Object?> json) =>
+      SmartRepaymentChargeMoved(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        txnId: json['txnId']! as String,
+        profileId: json['profileId']! as String,
+        statementDate: json['statementDate'] == null
+            ? null
+            : DateTime.parse(json['statementDate']! as String),
+      );
+}
+
 final class SmartRepaymentRecorded extends Op {
   const SmartRepaymentRecorded({
     required super.id,

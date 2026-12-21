@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
-import '../../domain/model/party.dart';
 import '../theme/page_themes.dart';
 import 'account_visuals.dart';
 import 'party_picker.dart';
@@ -35,6 +34,7 @@ Future<OpenItemInput?> showAddOpenItemDialog(
   required LedgerView view,
   required DateTime now,
   String? initialParty,
+  bool allowKindSwitch = false,
 }) {
   return showLedgerModalBottomSheet<OpenItemInput>(
     context: context,
@@ -46,6 +46,7 @@ Future<OpenItemInput?> showAddOpenItemDialog(
       view: view,
       now: now,
       initialParty: initialParty,
+      allowKindSwitch: allowKindSwitch,
     ),
   );
 }
@@ -56,12 +57,17 @@ class _AddOpenItemDialog extends StatefulWidget {
     required this.view,
     required this.now,
     this.initialParty,
+    this.allowKindSwitch = false,
   });
 
   final OpenItemKind kind;
   final LedgerView view;
   final DateTime now;
   final String? initialParty;
+
+  /// 对象详情页进来时可以在待收 / 待还之间切换：对象本身不分方向，
+  /// 每一笔往来才分。
+  final bool allowKindSwitch;
 
   @override
   State<_AddOpenItemDialog> createState() => _AddOpenItemDialogState();
@@ -91,7 +97,9 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
   /// 确定会原路补回（如内部资金位置）时再打开。
   bool _settleToOrigin = false;
 
-  bool get _payable => widget.kind == OpenItemKind.payable;
+  late OpenItemKind _kind = widget.kind;
+
+  bool get _payable => _kind == OpenItemKind.payable;
 
   /// 从对象详情进来时对象已经确定，不再允许改选。
   bool get _partyLocked => (widget.initialParty?.trim() ?? '').isNotEmpty;
@@ -120,7 +128,6 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
       context,
       view: widget.view,
       initial: _party,
-      kind: _payable ? PartyKind.payable : PartyKind.receivable,
     );
     if (selection == null || !mounted) return;
     setState(() {
@@ -167,7 +174,7 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
     }
     FocusManager.instance.primaryFocus?.unfocus();
     Navigator.of(context).pop((
-      kind: widget.kind,
+      kind: _kind,
       party: party,
       partyIsNew: _partyIsNew,
       amountCents: money.cents,
@@ -203,6 +210,26 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (widget.allowKindSwitch) ...[
+              SegmentedButton<OpenItemKind>(
+                key: const ValueKey('open-item-kind-switch'),
+                segments: const [
+                  ButtonSegment(
+                    value: OpenItemKind.receivable,
+                    label: Text('对方欠我（待收）'),
+                  ),
+                  ButtonSegment(
+                    value: OpenItemKind.payable,
+                    label: Text('我欠对方（待还）'),
+                  ),
+                ],
+                selected: {_kind},
+                showSelectedIcon: false,
+                onSelectionChanged: (selection) =>
+                    setState(() => _kind = selection.first),
+              ),
+              const SizedBox(height: 8),
+            ],
             LedgerListTile(
               key: const ValueKey('open-item-party'),
               contentPadding: EdgeInsets.zero,

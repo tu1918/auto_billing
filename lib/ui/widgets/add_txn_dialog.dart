@@ -7,7 +7,6 @@ import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
-import '../../domain/model/party.dart';
 import '../../domain/model/smart_repayment_plan.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
@@ -459,7 +458,6 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
       context,
       view: widget.view,
       initial: _party,
-      kind: _payable ? PartyKind.payable : PartyKind.receivable,
     );
     if (selection == null || !mounted) return;
     setState(() {

@@ -4,7 +4,6 @@ import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
-import '../../domain/model/party.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/smart_repayment_plan.dart';
 import '../theme/page_themes.dart';
@@ -83,8 +82,7 @@ final class AdvanceActions {
   final Future<void> Function(String borrowId) cancel;
 
   /// 选择器里临时新建的对象，先存成可复用名称再标记垫付。
-  final Future<void> Function(String name, {required PartyKind kind})?
-  createParty;
+  final Future<void> Function(String name)? createParty;
 
   /// 把消费支出归入一个内置或自定义的智能还款计划。
   final Future<void> Function({
@@ -659,11 +657,7 @@ Future<bool> markTxnAdvance(
     }
   }
 
-  final selection = await showPartyPicker(
-    context,
-    view: view,
-    kind: payable ? PartyKind.payable : PartyKind.receivable,
-  );
+  final selection = await showPartyPicker(context, view: view);
   if (selection == null || !context.mounted) return false;
   final reason = TextEditingController();
   DateTime? dueAt;
@@ -735,10 +729,7 @@ Future<bool> markTxnAdvance(
   if (confirmed != true || !context.mounted) return false;
   try {
     if (selection.isNew) {
-      await advanceActions.createParty?.call(
-        selection.name,
-        kind: payable ? PartyKind.payable : PartyKind.receivable,
-      );
+      await advanceActions.createParty?.call(selection.name);
     }
     if (payable) {
       await advanceActions.markPayable(

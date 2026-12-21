@@ -2640,7 +2640,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('txn-party')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, '搜索或新建待收对象'), '示例公司');
+    await tester.enterText(find.widgetWithText(TextField, '搜索或新建往来对象'), '示例公司');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('party-create')));
     await tester.pumpAndSettle();
@@ -2915,7 +2915,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('txn-party')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, '搜索或新建待收对象'), '分期对象');
+    await tester.enterText(find.widgetWithText(TextField, '搜索或新建往来对象'), '分期对象');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('party-create')));
     await tester.pumpAndSettle();

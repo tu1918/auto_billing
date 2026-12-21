@@ -126,7 +126,14 @@ void main() {
     occurrences = session.smartRepaymentPlans.occurrences
         .where((item) => item.profileId == douyinRepaymentPlanId)
         .toList();
-    expect(occurrences.map((item) => item.totalCents), [2000, 3000]);
+    // 结清的期次保留在视图里（日历要画影响区间），状态是已结清。
+    expect(occurrences.map((item) => item.totalCents), [1000, 2000, 3000]);
+    final settled = occurrences.first;
+    expect(settled.isSettled, isTrue);
+    expect(settled.settledAt, _day(2026, 12, 10));
+    expect(settled.impactStart, _day(2026, 10, 4));
+    expect(settled.expectedSettleDate, _day(2026, 12, 10));
+    expect(settled.payments.single.amountCents, 1000);
     expect(
       session.evidence.decisions.whereType<SmartRepaymentRecorded>(),
       hasLength(1),
@@ -230,7 +237,10 @@ void main() {
       fundingAccountId: 'acct:银行卡',
     );
 
-    expect(session.smartRepaymentPlans.occurrences, isEmpty);
+    // 结清后计划期次保留为已结清，影响区间止于实际结清日。
+    final settled = session.smartRepaymentPlans.occurrences.single;
+    expect(settled.isSettled, isTrue);
+    expect(settled.expectedSettleDate, _day(2026, 12, 10));
     expect(session.view.balancesCents['acct:银行卡'], 91200);
     expect(session.view.balancesCents[huabeiPlanAccountId], 0);
   });
@@ -309,5 +319,106 @@ void main() {
     final recreated = await plans.configure(title: '招行卡', accountId: accountId);
     expect(recreated, isNot(id));
     expect(session.smartRepaymentPlans.profileById(recreated), isNotNull);
+  });
+
+  test('历史消费按交易时间自动归期，手动改期可纠正并恢复', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    final plans = SmartRepaymentPlanUseCase(session: session);
+    await plans.configure(
+      profileId: huabeiRepaymentPlanId,
+      title: '花呗',
+      statementDay: 5,
+      dueDay: 25,
+    );
+    // 上一期（11 月账期）的历史消费，今天补绑进来仍落在 11 月那期。
+    final past = await _expense(session, _day(2026, 11, 20), 12000);
+    final current = await _expense(session, _day(2026, 12, 8), 3000);
+    await plans.assignExpense(txnId: past, profileId: huabeiRepaymentPlanId);
+    await plans.assignExpense(txnId: current, profileId: huabeiRepaymentPlanId);
+
+    var occurrences = session.smartRepaymentPlans.occurrences
+        .where((item) => item.profileId == huabeiRepaymentPlanId)
+        .toList();
+    expect(occurrences, hasLength(2));
+    expect(occurrences.first.statementDate, _day(2026, 12, 5));
+    expect(occurrences.first.chargeTxnIds, [past]);
+    expect(occurrences.first.impactStart, _day(2026, 11, 20));
+    expect(occurrences.last.statementDate, _day(2027, 1, 5));
+
+    // 上一期其实已经还清：记一笔还款后该期结清，影响区间止于结清日。
+    await plans.recordRepayment(
+      occurrenceId: occurrences.first.id,
+      amountCents: 12000,
+      occurredOn: _day(2026, 12, 9),
+    );
+    occurrences = session.smartRepaymentPlans.occurrences
+        .where((item) => item.profileId == huabeiRepaymentPlanId)
+        .toList();
+    expect(occurrences.first.isSettled, isTrue);
+    expect(occurrences.first.expectedSettleDate, _day(2026, 12, 9));
+
+    // 发现记错期：把这笔消费手动改到 1 月账期。
+    await plans.moveCharge(
+      txnId: past,
+      profileId: huabeiRepaymentPlanId,
+      statementDate: _day(2027, 1, 5),
+    );
+    occurrences = session.smartRepaymentPlans.occurrences
+        .where((item) => item.profileId == huabeiRepaymentPlanId)
+        .toList();
+    expect(occurrences, hasLength(1));
+    expect(occurrences.single.statementDate, _day(2027, 1, 5));
+    expect(occurrences.single.totalCents, 15000);
+    expect(occurrences.single.paidCents, 12000);
+    expect(occurrences.single.impactStart, _day(2026, 11, 20));
+
+    // 恢复自动归期后回到按交易时间分期。
+    await plans.moveCharge(
+      txnId: past,
+      profileId: huabeiRepaymentPlanId,
+      statementDate: null,
+    );
+    occurrences = session.smartRepaymentPlans.occurrences
+        .where((item) => item.profileId == huabeiRepaymentPlanId)
+        .toList();
+    expect(occurrences, hasLength(2));
+    expect(occurrences.first.chargeTxnIds, [past]);
+    expect(occurrences.first.isSettled, isTrue);
+  });
+
+  test('还款记录带资金转移腿，详情页可把两侧流水对上', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    await ClaimAccountUseCase(session: session)(
+      name: '银行卡',
+      type: AccountType.bankCard,
+      openingBalanceCents: 100000,
+    );
+    final plans = SmartRepaymentPlanUseCase(session: session);
+    await plans.configure(
+      profileId: huabeiRepaymentPlanId,
+      title: '花呗',
+      statementDay: 5,
+      dueDay: 25,
+    );
+    final txnId = await _expense(session, _day(2026, 12, 8), 8800);
+    await plans.assignExpense(txnId: txnId, profileId: huabeiRepaymentPlanId);
+    final occurrence = session.smartRepaymentPlans.occurrences.single;
+    await plans.recordRepayment(
+      occurrenceId: occurrence.id,
+      amountCents: 5000,
+      fundingAccountId: 'acct:银行卡',
+      occurredOn: _day(2026, 12, 11),
+    );
+
+    final updated = session.smartRepaymentPlans.occurrences.single;
+    final payment = updated.payments.single;
+    expect(payment.amountCents, 5000);
+    // 记还款选日期时统一落在当天中午。
+    expect(payment.occurredOn, DateTime(2026, 12, 11, 12));
+    expect(payment.transferId, isNotNull);
+    // 资金池侧流出腿与负债侧流入腿都在流水里。
+    final ids = session.view.txnsOf().map((txn) => txn.id).toSet();
+    expect(ids, contains('transfer:${payment.transferId}:out'));
+    expect(ids, contains('transfer:${payment.transferId}:in'));
   });
 }

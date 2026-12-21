@@ -1,10 +1,10 @@
 // lib/domain/model/party.dart
 
-/// 往来对象的方向：待收（对方欠我）与待还（我欠对方）。
+/// 往来对象的历史方向字段。
 ///
-/// 方向决定这个对象出现在哪一页、哪个选择器里。同一家公司可以两边都有：
-/// 京东既是我要收的退款方，也是我要付的货款方。名字在同一个方向内唯一，
-/// 两个方向各存各的，互不影响。
+/// 对象创建时不再区分待收 / 待还：方向由名下欠条的净金额正负动态决定
+/// （见 `derive_party_positions.dart`）。这个枚举只保留在 op 存储里兼容
+/// 旧数据；新写入一律是 [receivable]，读取时不参与任何分组。
 enum PartyKind { receivable, payable }
 
 /// 往来对象（公司、保险、个人）。这里只维护可复用的名称；
@@ -21,7 +21,7 @@ final class Party {
   final String id;
   final String name;
 
-  /// 这个对象用在哪个方向。旧数据没有这个字段，一律按待收读。
+  /// 历史方向字段，只为兼容旧 op 数据保留；展示与分组一律按净额推导。
   final PartyKind kind;
 
   /// 别称 / 备注，只在选择器里帮助搜索。
@@ -55,23 +55,16 @@ final class PartyBook {
     return null;
   }
 
-  /// 按名称找对象。[kind] 为空时不限方向，命中哪个算哪个。
-  Party? byName(String name, {PartyKind? kind}) {
+  /// 按名称找对象。名称全局唯一，不再按方向区分。
+  Party? byName(String name) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return null;
     for (final party in parties) {
       if (party.name != trimmed) continue;
-      if (kind != null && party.kind != kind) continue;
       return party;
     }
     return null;
   }
-
-  /// 某个方向里可以选的对象，不含已停用的。
-  List<Party> selectableOf(PartyKind kind) => [
-    for (final party in parties)
-      if (!party.archived && party.kind == kind) party,
-  ];
 
   /// 全部可以选的对象，不分方向。
   List<Party> get selectable => [

@@ -1,40 +1,34 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
+import '../../domain/derive_party_positions.dart';
 import '../../domain/model/ledger_view.dart';
-import '../../domain/model/party.dart';
 import '../theme/page_themes.dart';
 import './ledger_list_tile.dart';
 
 /// 选择一个往来对象。返回名称与是否需要在选择后把它存成可复用对象。
 typedef PartySelection = ({String name, bool isNew});
 
-/// 选对象时按方向分流：待还入口只列待还对象，待收入口只列待收对象。
-/// 同一个公司在两个方向可以各有一条记录，互不打扰。
+/// 往来对象不分待收 / 待还：同一个名字只有一条记录，方向由净额正负
+/// 决定，所以选择器列出全部对象，备注里标出当前净头寸。
 Future<PartySelection?> showPartyPicker(
   BuildContext context, {
   required LedgerView view,
   String? initial,
-  PartyKind kind = PartyKind.receivable,
 }) {
   return showLedgerModalBottomSheet<PartySelection>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (_) => _PartyPickerSheet(view: view, initial: initial, kind: kind),
+    builder: (_) => _PartyPickerSheet(view: view, initial: initial),
   );
 }
 
 class _PartyPickerSheet extends StatefulWidget {
-  const _PartyPickerSheet({
-    required this.view,
-    this.initial,
-    this.kind = PartyKind.receivable,
-  });
+  const _PartyPickerSheet({required this.view, this.initial});
 
   final LedgerView view;
   final String? initial;
-  final PartyKind kind;
 
   @override
   State<_PartyPickerSheet> createState() => _PartyPickerSheetState();
@@ -45,11 +39,9 @@ class _PartyPickerSheetState extends State<_PartyPickerSheet> {
     text: widget.initial ?? '',
   );
 
-  bool get _payable => widget.kind == PartyKind.payable;
+  String get _label => '搜索或新建往来对象';
 
-  String get _label => _payable ? '搜索或新建待还对象' : '搜索或新建待收对象';
-
-  String get _hint => _payable ? '银行 / 公司 / 个人名称' : '公司 / 保险 / 项目名称';
+  String get _hint => '公司 / 保险 / 个人名称';
 
   @override
   void dispose() {
@@ -58,24 +50,19 @@ class _PartyPickerSheetState extends State<_PartyPickerSheet> {
   }
 
   List<({String name, String note})> get _options {
+    // 登记过的对象与欠条里出现过的历史名称合并成一份列表；
+    // 备注显示当前净头寸，帮助确认选的是同一个人。
+    final positions = derivePartyPositions(widget.view);
     final byName = <String, String>{};
-    for (final party in widget.view.parties.selectableOf(widget.kind)) {
-      byName[party.name] = party.note;
-    }
-    // 旧数据只有字符串：把已有往来里出现过的名称也列出来，避免重打。
-    // 只列当前方向的名字，待还对象不会出现在待收选择器里。
-    for (final borrow in widget.view.borrows) {
-      if (!_payable && !borrow.isExternalReceivable) continue;
-      if (_payable && !borrow.isPayable) continue;
-      final name = borrow.externalParty?.trim() ?? '';
-      if (name.isEmpty) continue;
-      final outstanding = borrow.outstandingCents;
-      byName.putIfAbsent(
-        name,
-        () => outstanding > 0
-            ? '待${_payable ? '还' : '收'} ¥${Money(outstanding)}'
-            : '历史名称',
-      );
+    for (final position in positions) {
+      final net = switch (position.direction) {
+        PartyDirection.receivable => '待收 ¥${Money(position.netCents)}',
+        PartyDirection.payable => '待还 ¥${Money(-position.netCents)}',
+        PartyDirection.settled => '无债',
+      };
+      byName[position.name] = position.note.trim().isNotEmpty
+          ? position.note
+          : net;
     }
     final query = _query.text.trim();
     return [
@@ -141,9 +128,7 @@ class _PartyPickerSheetState extends State<_PartyPickerSheet> {
                             LedgerListTile(
                               key: const ValueKey('party-create'),
                               leading: const Icon(Icons.add_circle_outline),
-                              title: Text(
-                                '新建${_payable ? '待还' : '待收'}对象「$query」',
-                              ),
+                              title: Text('新建往来对象「$query」'),
                               onTap: () =>
                                   Navigator.of(context)
                                       .pop((name: query, isNew: true)),

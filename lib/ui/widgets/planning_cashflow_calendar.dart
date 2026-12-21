@@ -639,7 +639,7 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
             ),
           ),
           if (entries.isNotEmpty) const SizedBox(height: 4),
-          for (final entry in entries) _listPlanRow(context, entry),
+          for (final entry in entries) _listPlanRow(context, entry, day),
         ],
       ),
     );
@@ -651,7 +651,11 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
     return '$year${day.month}月${day.day}日 – ${_weekday(day)}';
   }
 
-  Widget _listPlanRow(BuildContext context, PlanningEntry entry) {
+  Widget _listPlanRow(
+    BuildContext context,
+    PlanningEntry entry, [
+    DateTime? day,
+  ]) {
     final theme = Theme.of(context);
     final color = _entryColor(entry, theme);
     return InkWell(
@@ -688,7 +692,9 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
             ),
             const SizedBox(width: 10),
             Text(
-              _entryAmountText(entry),
+              day == null
+                  ? _entryAmountText(entry)
+                  : _entryAmountTextForDay(entry, day),
               style: theme.textTheme.labelLarge?.copyWith(
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -835,31 +841,41 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
     final laneEnds = <int>[];
     final segments = <_WeekSegment>[];
     for (final entry in entries) {
-      final start = dateOnly(entry.start!);
-      final end = dateOnly(entry.end ?? entry.start!);
-      final startIndex = week.indexWhere(
-        (day) => !day.isBefore(_clippedStart(entry, first)),
-      );
-      final endIndex = week.lastIndexWhere(
-        (day) => !day.isAfter(_clippedEnd(entry, last)),
-      );
-      if (startIndex < 0 || endIndex < startIndex) continue;
-      final lane = laneEnds.indexWhere((laneEnd) => laneEnd < startIndex);
-      if (lane < 0) {
-        laneEnds.add(endIndex);
-      } else {
-        laneEnds[lane] = endIndex;
+      // 同一条计划的金额分段共用一行：切断只断色带，不断行。
+      var lane = -1;
+      for (final band in entry.bands) {
+        final bandStart = dateOnly(band.start);
+        final bandEnd = dateOnly(band.end ?? last);
+        final clippedStart = bandStart.isBefore(first) ? first : bandStart;
+        final clippedEnd = bandEnd.isAfter(last) ? last : bandEnd;
+        final startIndex = week.indexWhere(
+          (day) => !day.isBefore(clippedStart),
+        );
+        final endIndex = week.lastIndexWhere((day) => !day.isAfter(clippedEnd));
+        if (startIndex < 0 || endIndex < startIndex) continue;
+        if (lane < 0) {
+          final free = laneEnds.indexWhere((laneEnd) => laneEnd < startIndex);
+          if (free < 0) {
+            laneEnds.add(endIndex);
+            lane = laneEnds.length - 1;
+          } else {
+            laneEnds[free] = endIndex;
+            lane = free;
+          }
+        } else {
+          if (laneEnds[lane] < endIndex) laneEnds[lane] = endIndex;
+        }
+        segments.add(
+          _WeekSegment(
+            entry: entry,
+            startIndex: startIndex,
+            endIndex: endIndex,
+            lane: lane,
+            continuesBefore: bandStart.isBefore(first),
+            continuesAfter: band.end == null ? true : bandEnd.isAfter(last),
+          ),
+        );
       }
-      segments.add(
-        _WeekSegment(
-          entry: entry,
-          startIndex: startIndex,
-          endIndex: endIndex,
-          lane: lane < 0 ? laneEnds.length - 1 : lane,
-          continuesBefore: start.isBefore(first),
-          continuesAfter: end.isAfter(last),
-        ),
-      );
     }
     return segments;
   }
@@ -870,7 +886,7 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
   }
 
   DateTime _clippedEnd(PlanningEntry entry, DateTime last) {
-    final end = dateOnly(entry.end ?? entry.start!);
+    final end = dateOnly(entry.end ?? last);
     return end.isAfter(last) ? last : end;
   }
 
@@ -1150,76 +1166,100 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
     final theme = Theme.of(context);
     final first = days.first;
     final last = days.last;
-    final start = entry.start!;
-    final end = entry.end ?? start;
-    final clippedStart = start.isBefore(first) ? first : start;
-    final clippedEnd = end.isAfter(last) ? last : end;
-    final startIndex = days.indexWhere((day) => !day.isBefore(clippedStart));
-    final endIndex = days.lastIndexWhere((day) => !day.isAfter(clippedEnd));
-    if (startIndex < 0 || endIndex < startIndex) return const SizedBox.shrink();
-    final span = endIndex - startIndex + 1;
     final style = _bandStyle(entry, theme);
 
-    return Positioned(
-      left: startIndex * _dayWidth + 3,
-      top: laneIndex * _laneHeight + 5,
-      width: span * _dayWidth - 6,
-      height: 23,
-      child: Tooltip(
-        message: '${entry.title}\n${entry.tag.label} · ${entry.meta}',
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            key: ValueKey('planning-bar:${entry.id}'),
-            onTap: () => widget.onEntryTap(entry),
-            borderRadius: context.ledgerShapes.circular(7),
-            child: Ink(
-              decoration: BoxDecoration(
-                color: style.background,
+    // 金额分段：同色同一行，金额变化当天切断成下一段。
+    final pieces = <Widget>[];
+    final bands = entry.bands;
+    for (var i = 0; i < bands.length; i++) {
+      final band = bands[i];
+      final bandEnd = band.end ?? last;
+      final clippedStart = band.start.isBefore(first) ? first : band.start;
+      final clippedEnd = bandEnd.isAfter(last) ? last : bandEnd;
+      final startIndex = days.indexWhere((day) => !day.isBefore(clippedStart));
+      final endIndex = days.lastIndexWhere((day) => !day.isAfter(clippedEnd));
+      if (startIndex < 0 || endIndex < startIndex) continue;
+      final span = endIndex - startIndex + 1;
+      // 切断处收 2px 缝，肉眼能看出金额在这天变了。
+      final gapLeft = i > 0 ? 2.0 : 0.0;
+      final gapRight = band.end != null || i < bands.length - 1 ? 2.0 : 0.0;
+      pieces.add(
+        Positioned(
+          left: startIndex * _dayWidth + 3 + gapLeft,
+          top: laneIndex * _laneHeight + 5,
+          width: span * _dayWidth - 6 - gapLeft - gapRight,
+          height: 23,
+          child: Tooltip(
+            message:
+                '${entry.title}\n${entry.tag.label} · ${entry.meta}'
+                '${bands.length > 1 ? '\n这一段 ¥${_compactMoney(band.amountCents)}' : ''}',
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: i == 0
+                    ? ValueKey('planning-bar:${entry.id}')
+                    : ValueKey('planning-bar:${entry.id}:$i'),
+                onTap: () => widget.onEntryTap(entry),
                 borderRadius: context.ledgerShapes.circular(7),
-                border: Border.all(color: style.border),
-              ),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    left: 10,
-                    right: span >= 3 ? 54 : 6,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        entry.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: context.ledgerType(9.2),
-                          fontWeight: FontWeight.w600,
-                          color: style.foreground,
-                        ),
-                      ),
-                    ),
+                child: Ink(
+                  decoration: BoxDecoration(
+                    color: style.background,
+                    borderRadius: context.ledgerShapes.circular(7),
+                    border: Border.all(color: style.border),
                   ),
-                  if (span >= 3)
-                    Positioned(
-                      right: 7,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: Text(
-                          _entryAmountText(entry),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: context.ledgerType(8.5),
-                            color: style.foreground.withValues(alpha: 0.75),
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        left: 10,
+                        right: span >= 3 ? 40 : 6,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            i == 0 ? entry.title : '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: context.ledgerType(9.2),
+                              fontWeight: FontWeight.w600,
+                              color: style.foreground,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                      if (span >= 3)
+                        Positioned(
+                          right: 7,
+                          top: 0,
+                          bottom: 0,
+                          child: Center(
+                            child: Text(
+                              bands.length > 1
+                                  ? '¥${_compactMoney(band.amountCents)}'
+                                  : _entryAmountText(entry),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: context.ledgerType(8.5),
+                                color: style.foreground.withValues(alpha: 0.75),
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
         ),
-      ),
+      );
+    }
+    if (pieces.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      width: days.length * _dayWidth,
+      height: (laneIndex + 1) * _laneHeight + 10,
+      child: Stack(children: pieces),
     );
   }
 
@@ -1259,7 +1299,8 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
   bool _intersects(PlanningEntry entry, List<DateTime> days) {
     final start = entry.start;
     if (start == null) return false;
-    final end = entry.end ?? start;
+    // 长期条目（end 为空）一直延伸到视图末尾。
+    final end = entry.end ?? days.last;
     return !end.isBefore(days.first) && !start.isAfter(days.last);
   }
 
@@ -1293,6 +1334,15 @@ class _PlanningCashflowCalendarState extends State<PlanningCashflowCalendar> {
   }
 
   /// 计划金额：预算额度是上限，不加正负号。
+  /// 列表按天展示时，债务 / 债权行显示当天那一段的金额。
+  String _entryAmountTextForDay(PlanningEntry entry, DateTime day) {
+    final amount = entry.amountOn(day);
+    if (amount == null) return _entryAmountText(entry);
+    return entry.plainAmount
+        ? '¥${_compactMoney(amount)}'
+        : '${entry.inflow ? '+' : '−'}¥${_compactMoney(amount)}';
+  }
+
   String _entryAmountText(PlanningEntry entry) => entry.plainAmount
       ? '¥${_compactMoney(entry.amountCents)}'
       : '${entry.inflow ? '+' : '−'}¥${_compactMoney(entry.amountCents)}';

@@ -5,12 +5,13 @@ import '../../application/usecases/advances.dart';
 import '../../domain/model/draft.dart';
 import '../../application/usecases/parties.dart';
 import '../../core/money.dart';
+import '../../domain/derive_party_positions.dart';
 import '../../domain/model/ledger_view.dart';
-import '../../domain/model/party.dart';
 import '../advance_labels.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
+import 'party_detail_page.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../theme/page_themes.dart';
@@ -19,7 +20,10 @@ import '../widgets/tab_swipe_physics.dart';
 import '../widgets/ledger_form_dialog.dart';
 
 /// 往来：待收（应收）与待还（应付）。
-/// 待收的对外往来可以多选批量收回或结束；待还展示信贷负债与账户间待归还。
+///
+/// 对外往来按对象聚合：一个对象只显示一条净头寸，方向由净金额正负
+/// 决定，两清的对象单独放在「无债」一页。待收侧仍可多选批量收回或
+/// 结束；待还展示信贷负债与账户间待归还。
 final class OpenItemsPage extends StatefulWidget {
   const OpenItemsPage({
     super.key,
@@ -37,7 +41,7 @@ final class OpenItemsPage extends StatefulWidget {
   final Future<void> Function(Account account)? onOpenAccount;
   final VoidCallback? onChanged;
 
-  /// 0 是待收，1 是待还。首页点「待还」时直接落在第二页。
+  /// 0 是待收，1 是待还，2 是无债。首页点「待还」时直接落在第二页。
   final int initialTab;
 
   @override
@@ -60,9 +64,9 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   void initState() {
     super.initState();
     _tabs = TabController(
-      length: 2,
+      length: 3,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 1),
+      initialIndex: widget.initialTab.clamp(0, 2),
     );
     _tabs.addListener(() => setState(() {}));
   }
@@ -104,6 +108,25 @@ class _OpenItemsPageState extends State<OpenItemsPage>
 
   List<Borrow> get _external =>
       _pending.where((borrow) => borrow.isExternalReceivable).toList();
+
+  /// 按对象聚合的净头寸；同名待收待还合并成一条。
+  List<PartyPosition> get _positions =>
+      derivePartyPositions(widget.session.view);
+
+  List<PartyPosition> get _receivableParties => [
+    for (final position in _positions)
+      if (position.direction == PartyDirection.receivable) position,
+  ];
+
+  List<PartyPosition> get _payableParties => [
+    for (final position in _positions)
+      if (position.direction == PartyDirection.payable) position,
+  ];
+
+  List<PartyPosition> get _settledParties => [
+    for (final position in _positions)
+      if (position.direction == PartyDirection.settled) position,
+  ];
 
   List<Borrow> get _externalPayables =>
       _pending.where((borrow) => borrow.isPayable).toList();
@@ -155,9 +178,10 @@ class _OpenItemsPageState extends State<OpenItemsPage>
             sum - (widget.session.view.balancesCents[account.id] ?? 0),
       );
 
-  int get _selectedTotal => _external
-      .where((borrow) => _selected.contains(borrow.id))
-      .fold(0, (sum, borrow) => sum + borrow.outstandingCents);
+  /// 已选对象名下待收欠条的名义金额合计。
+  int get _selectedTotal => _receivableParties
+      .where((position) => _selected.contains(position.name))
+      .fold(0, (sum, position) => sum + position.receivableCents);
 
   void _message(String text) {
     ScaffoldMessenger.of(context)
@@ -165,25 +189,25 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  void _toggle(Borrow borrow, bool? value) {
+  void _toggle(PartyPosition position, bool? value) {
     setState(() {
       if (value == true) {
-        _selected.add(borrow.id);
+        _selected.add(position.name);
       } else {
-        _selected.remove(borrow.id);
+        _selected.remove(position.name);
       }
     });
   }
 
   void _toggleAll() {
     setState(() {
-      final ids = _external.map((borrow) => borrow.id).toSet();
-      if (_selected.containsAll(ids)) {
+      final names = _receivableParties.map((position) => position.name).toSet();
+      if (_selected.containsAll(names)) {
         _selected.clear();
       } else {
         _selected
           ..clear()
-          ..addAll(ids);
+          ..addAll(names);
       }
     });
   }
@@ -199,7 +223,8 @@ class _OpenItemsPageState extends State<OpenItemsPage>
         confirmLabel: '记收回',
         onConfirm: () => Navigator.of(dialogContext).pop(true),
         child: Text(
-          '${targets.length} 笔共 ¥ ${Money(total)}，按每笔未收金额记收回；收回不计收入。',
+          '${_selected.length} 个对象共 ${targets.length} 笔 ¥ ${Money(total)}，'
+          '按每笔未收金额记收回；收回不计收入。',
         ),
       ),
     );
@@ -216,7 +241,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     final confirmed = await showLedgerDialog<bool>(
       context: context,
       builder: (dialogContext) => LedgerFormDialog(
-        title: Text('结束这 ${targets.length} 笔待收？'),
+        title: Text('结束这 ${_selected.length} 个对象的待收？'),
         confirmLabel: '结束',
         onConfirm: () => Navigator.of(dialogContext).pop(true),
         cancelLabel: '继续等',
@@ -230,9 +255,10 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     );
   }
 
+  /// 已选对象名下的全部未结待收欠条；批量收回 / 结束按笔执行。
   List<Borrow> _selectedBorrows() => [
-    for (final borrow in _external)
-      if (_selected.contains(borrow.id)) borrow,
+    for (final position in _receivableParties)
+      if (_selected.contains(position.name)) ...position.receivableBorrows,
   ];
 
   Future<void> _addOpenItem() async {
@@ -251,12 +277,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     try {
       if (input.partyIsNew) {
         try {
-          await PartyUseCase(session: widget.session).add(
-            input.party,
-            kind: kind == OpenItemKind.payable
-                ? PartyKind.payable
-                : PartyKind.receivable,
-          );
+          await PartyUseCase(session: widget.session).add(input.party);
         } catch (_) {
           // 同名对象已经存在时不用再写一次。
         }
@@ -381,10 +402,12 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final external = _external;
+    final receivableParties = _receivableParties;
     final allSelected =
-        external.isNotEmpty &&
-        _selected.containsAll(external.map((borrow) => borrow.id));
+        receivableParties.isNotEmpty &&
+        _selected.containsAll(
+          receivableParties.map((position) => position.name),
+        );
 
     return Scaffold(
       key: const ValueKey('open-items-page'),
@@ -395,10 +418,11 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           tabs: const [
             Tab(text: '待收'),
             Tab(text: '待还'),
+            Tab(text: '无债'),
           ],
         ),
         actions: [
-          if (_tabs.index == 0 && external.isNotEmpty)
+          if (_tabs.index == 0 && receivableParties.isNotEmpty)
             IconButton(
               key: const ValueKey('receivables-select-all'),
               tooltip: allSelected ? '取消全选' : '全选对外待收',
@@ -417,9 +441,11 @@ class _OpenItemsPageState extends State<OpenItemsPage>
         children: [
           _receivablesTab(context, theme),
           _payablesTab(context, theme),
+          _settledTab(context, theme),
         ],
       ),
-      floatingActionButton: _selected.isNotEmpty && _tabs.index == 0
+      floatingActionButton:
+          _tabs.index == 2 || (_selected.isNotEmpty && _tabs.index == 0)
           ? null
           : FloatingActionButton.extended(
               key: const ValueKey('open-items-add'),
@@ -445,7 +471,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                           children: [
                             Expanded(
                               child: Text(
-                                '已选 ${_selected.length} 笔 · ¥ ${Money(_selectedTotal)}',
+                                '已选 ${_selected.length} 个对象 · ¥ ${Money(_selectedTotal)}',
                                 style: theme.textTheme.bodyMedium,
                               ),
                             ),
@@ -484,7 +510,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
 
   Widget _receivablesTab(BuildContext context, ThemeData theme) {
     final pending = _pending;
-    final external = _external;
+    final receivableParties = _receivableParties;
     final internal = _internal;
     final accountNames = _accountNames();
     return ListView(
@@ -532,17 +558,17 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           ),
         ),
         if (pending.isEmpty) _emptyState(theme, '没有待收款项'),
-        if (external.isNotEmpty) ...[
+        if (receivableParties.isNotEmpty) ...[
           const SizedBox(height: 20),
-          _sectionHeader(theme, '对外待收', external.length),
-          for (final borrow in external)
-            _borrowTile(theme, borrow, accountNames, selectable: true),
+          _sectionHeader(theme, '对外待收', receivableParties.length, unit: '个对象'),
+          for (final position in receivableParties)
+            _partyTile(theme, position, selectable: true),
         ],
         if (internal.isNotEmpty) ...[
           const SizedBox(height: 20),
           _sectionHeader(theme, '账户间待补回', internal.length),
           for (final borrow in internal)
-            _borrowTile(theme, borrow, accountNames, selectable: false),
+            _borrowTile(theme, borrow, accountNames),
           _note(theme, '内部往来只影响单个账户的现金流，合并看净资产时相互抵消；补回请在账户页用资金转移。'),
         ],
       ],
@@ -551,12 +577,12 @@ class _OpenItemsPageState extends State<OpenItemsPage>
 
   Widget _payablesTab(BuildContext context, ThemeData theme) {
     final creditAccounts = _creditAccounts;
-    final external = _externalPayables;
+    final payableParties = _payableParties;
     final internal = _internal;
     final accountNames = _accountNames();
     final total = _creditTotal + _externalPayableTotal;
     final empty =
-        creditAccounts.isEmpty && external.isEmpty && internal.isEmpty;
+        creditAccounts.isEmpty && payableParties.isEmpty && internal.isEmpty;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
@@ -616,11 +642,11 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           _sectionHeader(theme, '账户欠款', creditAccounts.length),
           for (final account in creditAccounts) _creditTile(theme, account),
         ],
-        if (external.isNotEmpty) ...[
+        if (payableParties.isNotEmpty) ...[
           const SizedBox(height: 20),
-          _sectionHeader(theme, '对外待还', external.length),
-          for (final borrow in external)
-            _payableTile(theme, borrow, accountNames),
+          _sectionHeader(theme, '对外待还', payableParties.length, unit: '个对象'),
+          for (final position in payableParties)
+            _partyTile(theme, position, selectable: false),
         ],
         if (internal.isNotEmpty) ...[
           const SizedBox(height: 20),
@@ -631,6 +657,163 @@ class _OpenItemsPageState extends State<OpenItemsPage>
         ],
       ],
     );
+  }
+
+  /// 无债：两清或只登记过、当前没有未结往来的对象。
+  Widget _settledTab(BuildContext context, ThemeData theme) {
+    final settled = _settledParties;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      children: [
+        LedgerGlassCard(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('无债对象', style: theme.textTheme.labelLarge),
+                const SizedBox(height: 4),
+                Text(
+                  settled.isEmpty ? '暂时没有' : '${settled.length} 个',
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '往来两清或还没有未结欠条的对象；再记一笔往来后会回到待收或待还。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (settled.isEmpty) _emptyState(theme, '没有无债对象'),
+        if (settled.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _sectionHeader(theme, '无债', settled.length, unit: '个对象'),
+          for (final position in settled)
+            _partyTile(theme, position, selectable: false),
+        ],
+      ],
+    );
+  }
+
+  /// 一个往来对象一条：金额是待收待还合并后的净头寸。
+  Widget _partyTile(
+    ThemeData theme,
+    PartyPosition position, {
+    required bool selectable,
+  }) {
+    final net = position.netCents;
+    final loss = position.receivableCents - position.recoverableCents;
+    final details = [
+      if (position.hasOpenBorrows)
+        '${position.openBorrows.length} 笔未结'
+      else
+        '当前无未结往来',
+      if (position.receivableCents > 0 && position.payableCents > 0)
+        '待收 ¥ ${Money(position.receivableCents)} · '
+            '待还 ¥ ${Money(position.payableCents)}',
+      if (loss > 0) '预计损失 ¥ ${Money(loss)}',
+      if (position.openBorrows.any((borrow) => borrow.originMissing))
+        '有来源流水已删除',
+      if (position.note.trim().isNotEmpty) position.note.trim(),
+    ];
+    final selected = _selected.contains(position.name);
+    return Card(
+      key: ValueKey('party-position-${position.name}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: LedgerListTile(
+        contentPadding: const EdgeInsets.fromLTRB(4, 2, 14, 2),
+        leading: selectable
+            ? Checkbox(
+                key: ValueKey('party-select-${position.name}'),
+                value: selected,
+                onChanged: _busy ? null : (value) => _toggle(position, value),
+              )
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Icon(
+                  net >= 0 ? Icons.badge_outlined : Icons.receipt_long_outlined,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+        title: Text(position.name),
+        subtitle: Text(details.join(' · ')),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              net == 0 ? '¥ 0' : '¥ ${Money(net.abs())}',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (position.receivableBorrows.isNotEmpty)
+              IconButton(
+                key: ValueKey('party-settle-all-${position.name}'),
+                tooltip: '记收回',
+                onPressed: _busy
+                    ? null
+                    : () => _settlePartyReceivables(position),
+                icon: const Icon(Icons.payments_outlined, size: 20),
+              ),
+          ],
+        ),
+        // 名下只有一笔欠条时，长按直接给出这笔的操作；多笔的进详情页逐笔处理。
+        onLongPress: position.openBorrows.length == 1
+            ? (_busy
+                  ? null
+                  : () => _showBorrowActions(position.openBorrows.first))
+            : null,
+        onTap: _busy ? null : () => _openParty(position.name),
+      ),
+    );
+  }
+
+  /// 对象行上的快捷记收回：逐笔按未收金额结清该对象的待收欠条。
+  Future<void> _settlePartyReceivables(PartyPosition position) async {
+    final targets = position.receivableBorrows;
+    if (targets.isEmpty || _busy) return;
+    final total = targets.fold(
+      0,
+      (sum, borrow) => sum + borrow.outstandingCents,
+    );
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: Text('记「${position.name}」的收回？'),
+        confirmLabel: '记收回',
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: Text(
+          '${targets.length} 笔共 ¥ ${Money(total)}，按每笔未收金额记收回；收回不计收入。',
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(
+      () => _advances.settleAll(targets.map((borrow) => borrow.id)),
+      '已记「${position.name}」的收回',
+    );
+  }
+
+  Future<void> _openParty(String name) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PartyDetailPage(
+          session: widget.session,
+          partyName: name,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _selected.remove(name));
   }
 
   Widget _creditTile(ThemeData theme, Account account) {
@@ -738,91 +921,56 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     );
   }
 
+  /// 账户间待补回：内部往来不聚合到对象，仍按笔展示。
   Widget _borrowTile(
     ThemeData theme,
     Borrow borrow,
-    Map<String, String> accountNames, {
-    required bool selectable,
-  }) {
+    Map<String, String> accountNames,
+  ) {
     final origin = _originOf(borrow);
-    final counterparty = borrow.externalParty?.trim();
     final fromId = borrow.fromAccountId;
     final from = fromId == null ? null : (accountNames[fromId] ?? fromId);
     final toId = borrow.toAccountId;
     final to = toId == null ? null : (accountNames[toId] ?? toId);
-    final title = borrow.isInternal
-        ? '内部补回 · ${from ?? '账户'} → ${to ?? '其他账户'}'
-        : borrow.isReimbursement
-        ? '报销垫付 · ${(counterparty?.isNotEmpty ?? false) ? counterparty! : '外部'}'
-        : '借出 · ${(counterparty?.isNotEmpty ?? false) ? counterparty! : '外部'}';
+    final title = '内部补回 · ${from ?? '账户'} → ${to ?? '其他账户'}';
     final details = [
       advanceStateLabel(borrow.advanceKind, borrow.state),
       if (borrow.dueAt != null) '约定 ${_dateText(borrow.dueAt!)}',
       if (borrow.reason.trim().isNotEmpty) borrow.reason,
       if (origin != null) '来源 ${origin.displayTitle}',
       if (borrow.originMissing) '来源流水已删除',
-      if (_trackingAccounts && !borrow.isInternal && fromId == null)
-        '只记欠条，未指定账户',
-      if (borrow.isExternalReceivable && borrow.appliedEstimatedLossCents > 0)
-        '名义 ¥ ${Money(borrow.outstandingCents)} · '
-            '预计损失 ¥ ${Money(borrow.appliedEstimatedLossCents)}',
     ];
-    final selected = _selected.contains(borrow.id);
-    final openable = !borrow.isInternal && origin == null
-        ? false
-        : widget.onOpenBorrow != null;
+    final openable = origin != null && widget.onOpenBorrow != null;
 
     return Card(
       key: ValueKey('receivable-${borrow.id}'),
       margin: const EdgeInsets.only(bottom: 8),
       child: LedgerListTile(
         contentPadding: const EdgeInsets.fromLTRB(4, 2, 14, 2),
-        leading: selectable
-            ? Checkbox(
-                key: ValueKey('receivable-select-${borrow.id}'),
-                value: selected,
-                onChanged: _busy ? null : (value) => _toggle(borrow, value),
-              )
-            : Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Icon(
-                  Icons.swap_horiz,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
+        leading: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Icon(
+            Icons.swap_horiz,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
         title: Text(title),
         subtitle: Text(details.join(' · ')),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '¥ ${Money(borrow.isInternal ? borrow.outstandingCents : borrow.recoverableCents)}',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            if (!borrow.isInternal)
-              IconButton(
-                key: ValueKey('receivable-settle-${borrow.id}'),
-                tooltip: '记收回',
-                onPressed: _busy ? null : () => _settleBorrow(borrow),
-                icon: const Icon(Icons.payments_outlined, size: 20),
-              ),
-          ],
+        trailing: Text(
+          '¥ ${Money(borrow.outstandingCents)}',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
         onLongPress: _busy ? null : () => _showBorrowActions(borrow),
-        onTap: _busy
+        onTap: _busy || !openable
             ? null
-            : openable
-            ? () async {
+            : () async {
                 await widget.onOpenBorrow!(borrow);
                 if (!mounted) return;
-                setState(() => _selected.remove(borrow.id));
-              }
-            : borrow.isInternal
-            ? null
-            : () => _settleBorrow(borrow),
+                setState(() {});
+              },
       ),
     );
   }
@@ -832,7 +980,8 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   Future<void> _repayInternal(Borrow borrow) async {
     final recentLimit = widget.session.now.subtract(const Duration(days: 90));
     final candidates =
-        widget.session.view.txnsOf()
+        widget.session.view
+            .txnsOf()
             .where(
               (txn) =>
                   txn.isEffective &&
@@ -935,7 +1084,8 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     }
   }
 
-  Txn? _originOf(Borrow borrow) => widget.session.view.txnsOf()
+  Txn? _originOf(Borrow borrow) => widget.session.view
+      .txnsOf()
       .where(
         (txn) =>
             txn.advanceId == borrow.id && txn.advanceRole == AdvanceRole.origin,
@@ -947,7 +1097,12 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       account.id: account.displayName,
   };
 
-  Widget _sectionHeader(ThemeData theme, String title, int count) {
+  Widget _sectionHeader(
+    ThemeData theme,
+    String title,
+    int count, {
+    String unit = '笔',
+  }) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
       child: Row(
@@ -955,7 +1110,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           Text(title, style: theme.textTheme.titleSmall),
           const SizedBox(width: 8),
           Text(
-            '$count 笔',
+            '$count $unit',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

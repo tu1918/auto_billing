@@ -88,12 +88,12 @@ void main() {
 
   testWidgets('待收待还长按显示对应操作', (tester) async {
     final session = await sessionWithExpenses([10000]);
-    final borrowId = await AdvanceUseCase(session: session)
+    await AdvanceUseCase(session: session)
         .markReimbursable(txnId: 'txn:raw-expense:1', externalParty: '甲公司');
     await tester.pumpWidget(MaterialApp(home: OpenItemsPage(session: session)));
     await tester.pumpAndSettle();
 
-    await tester.longPress(find.byKey(ValueKey('receivable-$borrowId')));
+    await tester.longPress(find.byKey(const ValueKey('party-position-甲公司')));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('open-item-action-settle')),
@@ -123,12 +123,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('待收合计'), findsOneWidget);
-    expect(find.text('报销垫付 · 甲公司'), findsOneWidget);
-    expect(find.text('报销垫付 · 乙公司'), findsOneWidget);
+    expect(find.text('甲公司'), findsOneWidget);
+    expect(find.text('乙公司'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('receivables-select-all')));
     await tester.pumpAndSettle();
-    expect(find.text('已选 2 笔 · ¥ 160.00'), findsOneWidget);
+    expect(find.text('已选 2 个对象 · ¥ 160.00'), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const ValueKey('receivables-actions'))).height,
       lessThan(200),
@@ -148,7 +148,7 @@ void main() {
   testWidgets('待收页可批量结束没有收回的垫付', (tester) async {
     final session = await sessionWithExpenses([5000]);
     final advances = AdvanceUseCase(session: session);
-    final borrowId = await advances.markReimbursable(
+    await advances.markReimbursable(
       txnId: 'txn:raw-expense:1',
       externalParty: '甲公司',
     );
@@ -156,7 +156,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: OpenItemsPage(session: session)));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(ValueKey('receivable-select-$borrowId')));
+    await tester.tap(find.byKey(const ValueKey('party-select-甲公司')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('receivables-close')));
     await tester.pumpAndSettle();
@@ -181,9 +181,9 @@ void main() {
     await tester.enterText(find.byType(TextFormField).first, '300');
     await tester.tap(find.byKey(const ValueKey('open-item-party')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, '搜索或新建待收对象'), '小王');
+    await tester.enterText(find.widgetWithText(TextField, '搜索或新建往来对象'), '小王');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('新建待收对象「小王」'));
+    await tester.tap(find.text('新建往来对象「小王」'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.widgetWithText(FilledButton, '添加待收'));
@@ -193,7 +193,9 @@ void main() {
     expect(borrow.externalParty, '小王');
     expect(borrow.outstandingCents, 30000);
     expect(borrow.isExternalReceivable, isTrue);
-    expect(find.text('借出 · 小王'), findsOneWidget);
+    // 对象行聚合展示净头寸。
+    expect(find.byKey(const ValueKey('party-position-小王')), findsOneWidget);
+    expect(find.text('¥ 300.00'), findsWidgets);
   });
 
   testWidgets('待还页可以手动添加一笔借入并记还款', (tester) async {
@@ -210,9 +212,9 @@ void main() {
     await tester.enterText(find.byType(TextFormField).first, '500');
     await tester.tap(find.byKey(const ValueKey('open-item-party')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, '搜索或新建待还对象'), '小李');
+    await tester.enterText(find.widgetWithText(TextField, '搜索或新建往来对象'), '小李');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('新建待还对象「小李」'));
+    await tester.tap(find.text('新建往来对象「小李」'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.widgetWithText(FilledButton, '添加待还'));
@@ -221,9 +223,13 @@ void main() {
     final borrow = session.view.borrows.single;
     expect(borrow.isPayable, isTrue);
     expect(borrow.outstandingCents, 50000);
-    expect(find.text('借入 · 小李'), findsOneWidget);
+    expect(find.byKey(const ValueKey('party-position-小李')), findsOneWidget);
 
-    await tester.tap(find.byKey(ValueKey('payable-settle-${borrow.id}')));
+    // 点开对象详情，逐笔记还款。
+    await tester.tap(find.byKey(const ValueKey('party-position-小李')));
+    await tester.pumpAndSettle();
+    expect(find.text('净待还'), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('party-settle-${borrow.id}')));
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
@@ -234,7 +240,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(session.view.borrows.single.isSettled, isTrue);
-    expect(find.text('借入 · 小李'), findsNothing);
+
+    // 返回往来页：对象两清后从「待还」移到「无债」。
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('party-position-小李')), findsNothing);
+    await tester.tap(find.text('无债'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('party-position-小李')), findsOneWidget);
   });
 
   testWidgets('往来页展示信贷负债与账户间待归还', (tester) async {

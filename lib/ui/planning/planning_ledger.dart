@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../core/money.dart';
+import '../../domain/derive_party_positions.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/ledger_view.dart';
@@ -74,12 +75,37 @@ final class SmartRepaymentEntrySource extends PlanningEntrySource {
   final SmartRepaymentOccurrence occurrence;
 }
 
+/// 往来对象的净头寸色带：债务 / 债权从发生到预计结清的影响区间。
+final class PartyDebtEntrySource extends PlanningEntrySource {
+  const PartyDebtEntrySource(this.position);
+
+  final PartyPosition position;
+}
+
 /// 还没有落到所选区间里的周期计划。规则只是底层时间表，
 /// 列表里仍以“计划”的样子展示，点击进入同一条周期编辑页。
 final class RecurrenceRuleEntrySource extends PlanningEntrySource {
   const RecurrenceRuleEntrySource(this.rule);
 
   final PlanRecurrenceRule rule;
+}
+
+/// 计划色带的一段：债务 / 债权金额在这段区间内保持不变。
+///
+/// 金额发生变化的当天会切断成下一段，日历里同色同一行分段展示。
+final class PlanningEntrySegment {
+  const PlanningEntrySegment({
+    required this.start,
+    required this.end,
+    required this.amountCents,
+  });
+
+  /// 首日（含）。
+  final DateTime start;
+
+  /// 末日（含）；空表示一直延续到现在（长期负债）。
+  final DateTime? end;
+  final int amountCents;
 }
 
 /// 一条统一计划。列表与日历共用同一对象，颜色也由同一条种子分配。
@@ -99,6 +125,7 @@ final class PlanningEntry {
     this.progressLabel,
     this.plainAmount = false,
     this.archived = false,
+    this.segments = const [],
   });
 
   final String id;
@@ -126,7 +153,34 @@ final class PlanningEntry {
   /// 已完成并归档：不占统一列表的主区，只在归档入口里出现。
   final bool archived;
 
+  /// 金额分段；空表示整条区间金额不变。债务 / 债权类计划用它在
+  /// 金额变化当天切断色带。
+  final List<PlanningEntrySegment> segments;
+
   bool get undated => start == null;
+
+  /// 色带实际要画的分段：没有显式分段时整条区间一段。
+  List<PlanningEntrySegment> get bands => segments.isEmpty
+      ? [
+          if (start != null)
+            PlanningEntrySegment(
+              start: start!,
+              end: end,
+              amountCents: amountCents,
+            ),
+        ]
+      : segments;
+
+  /// 覆盖 [day] 的分段金额；没有分段时就是条目金额。
+  int? amountOn(DateTime day) {
+    if (segments.isEmpty) return amountCents;
+    for (final segment in segments) {
+      if (day.isBefore(segment.start)) continue;
+      if (segment.end != null && day.isAfter(segment.end!)) continue;
+      return segment.amountCents;
+    }
+    return null;
+  }
 }
 
 /// 日历第一行的每日汇总：当天净收支 × 日预算。
@@ -249,12 +303,12 @@ final class PlanningLedger {
       if (entry.source case BudgetEntrySource(:final envelope)) envelope.planId,
   }.length;
 
-  /// 某一天落在区间内的计划条目。
+  /// 某一天落在区间内的计划条目；[end] 为空的长期条目覆盖到最后。
   List<PlanningEntry> entriesOn(DateTime day) => [
     for (final entry in entries)
       if (entry.start != null &&
           !day.isBefore(entry.start!) &&
-          !day.isAfter(entry.end ?? entry.start!))
+          (entry.end == null || !day.isAfter(entry.end!)))
         entry,
   ];
 
@@ -262,7 +316,7 @@ final class PlanningLedger {
   List<PlanningEntry> entriesBetween(DateTime from, DateTime to) => [
     for (final entry in entries)
       if (entry.start != null &&
-          !(entry.end ?? entry.start!).isBefore(from) &&
+          (entry.end == null || !entry.end!.isBefore(from)) &&
           !entry.start!.isAfter(to))
         entry,
   ];
@@ -382,11 +436,17 @@ PlanningLedger buildPlanningLedger({
     );
   }
 
-  // 3. 智能还款计划：由负债账户的真实消费按账期归集。未结金额为零的
-  // 期次不会进入这里，因此预算为零的计划在列表和日历里都不存在。
+  final txnsById = {for (final txn in session.view.txnsOf()) txn.id: txn};
+
+  // 3. 智能还款计划：由负债账户的真实消费按账期归集。负债从第一笔消费
+  // 发生到预计结清（已提前结清的到实际结清日）都在影响收支规划，色带
+  // 覆盖整个影响区间；已结清的期次转灰归档，只在日历里保留影响痕迹。
   for (final occurrence in session.smartRepaymentPlans.occurrences) {
     final due = occurrence.dueDate;
-    final status = occurrence.state == SmartRepaymentOccurrenceState.overdue
+    final settled = occurrence.state == SmartRepaymentOccurrenceState.settled;
+    final status = settled
+        ? PlanningEntryStatus.completed
+        : occurrence.state == SmartRepaymentOccurrenceState.overdue
         ? PlanningEntryStatus.unfinished
         : due != null && due.isAfter(today)
         ? PlanningEntryStatus.upcoming
@@ -395,23 +455,57 @@ PlanningLedger buildPlanningLedger({
       SmartRepaymentOccurrenceState.accumulating => '累计中',
       SmartRepaymentOccurrenceState.frozen => '已出账',
       SmartRepaymentOccurrenceState.overdue => '已逾期',
+      SmartRepaymentOccurrenceState.settled => '已结清',
     };
     final statement = occurrence.statementDate;
+    final start = occurrence.impactStart ?? due;
+    final end = occurrence.expectedSettleDate;
+    // 消费进入、还款冲减都会改变这期的金额：色带在这些天切断。
+    final chargeEvents = <PlanningDebtEvent>[
+      for (final id in occurrence.chargeTxnIds)
+        if (txnsById[id] != null)
+          (
+            day: dateOnly(txnsById[id]!.occurredAt),
+            deltaCents: txnsById[id]!.amountCents,
+          ),
+      for (final payment in occurrence.payments)
+        (day: dateOnly(payment.occurredOn), deltaCents: -payment.amountCents),
+    ];
+    var segments = start == null
+        ? const <PlanningEntrySegment>[]
+        : _amountSegments(start: start, end: end, events: chargeEvents);
+    if (settled && segments.isNotEmpty && segments.last.end != null) {
+      // 结清当天钱才真正离开规划：色带含结清日。
+      segments = [
+        ...segments.sublist(0, segments.length - 1),
+        PlanningEntrySegment(
+          start: segments.last.start,
+          end: segments.last.end!.add(const Duration(days: 1)),
+          amountCents: segments.last.amountCents,
+        ),
+      ];
+    }
     entries.add(
       PlanningEntry(
         id: occurrence.id,
         title: '${occurrence.title}智能还款',
         tag: PlanningEntryTag.due,
-        amountCents: occurrence.remainingCents,
+        amountCents: settled
+            ? occurrence.totalCents
+            : occurrence.remainingCents,
         inflow: occurrence.direction == SmartRepaymentDirection.receivable,
         status: status,
         source: SmartRepaymentEntrySource(occurrence),
-        start: due,
-        end: due,
+        start: start,
+        end: end ?? start,
         meta: [
           '智能还款',
           if (statement != null) '出账 ${_shortDay(statement)}',
-          if (due != null) '${_shortDay(due)} 应还',
+          if (start != null)
+            '影响 ${_shortDay(start)}–${end == null ? '现在' : _shortDay(end)}',
+          if (due != null && !settled) '${_shortDay(due)} 应还',
+          if (settled && occurrence.settledAt != null)
+            '${_shortDay(occurrence.settledAt!)} 结清',
           phase,
         ].join(' · '),
         progress: occurrence.totalCents <= 0
@@ -420,6 +514,8 @@ PlanningLedger buildPlanningLedger({
         progressLabel: occurrence.paidCents <= 0
             ? null
             : '已还 ¥ ${Money(occurrence.paidCents)} / ¥ ${Money(occurrence.totalCents)}',
+        archived: settled,
+        segments: segments,
       ),
     );
   }
@@ -499,6 +595,92 @@ PlanningLedger buildPlanningLedger({
         start: next,
         end: next,
         meta: '下期 ${_shortDay(next)} · 时间外',
+      ),
+    );
+  }
+
+  // 6. 对外往来（债务 / 债权）：每个对象一条净头寸色带，从第一笔欠条
+  //    发生到预计结清；金额变化当天切断。两清的对象转灰留在日历里。
+  for (final position in derivePartyPositions(session.view)) {
+    final borrows = [
+      ...position.receivableBorrows,
+      ...position.payableBorrows,
+      ...position.settledBorrows,
+    ];
+    if (borrows.isEmpty) continue;
+    final events = <PlanningDebtEvent>[];
+    DateTime? start;
+    for (final borrow in borrows) {
+      final sign = borrow.isPayable ? -1 : 1;
+      final born = dateOnly(borrow.borrowedAt);
+      if (start == null || born.isBefore(start)) start = born;
+      events.add((day: born, deltaCents: sign * borrow.amountCents));
+      for (final txnId in borrow.settlementTxnIds) {
+        final txn = txnsById[txnId];
+        if (txn == null) continue;
+        events.add((
+          day: dateOnly(txn.occurredAt),
+          deltaCents: -sign * txn.advanceSettledCents,
+        ));
+      }
+    }
+    if (start == null) continue;
+    final settled = position.direction == PartyDirection.settled;
+    DateTime? end;
+    if (!settled) {
+      for (final borrow in [
+        ...position.receivableBorrows,
+        ...position.payableBorrows,
+      ]) {
+        final due = borrow.dueAt;
+        if (due == null) {
+          end = null;
+          break;
+        }
+        final day = dateOnly(due);
+        if (end == null || day.isAfter(end)) end = day;
+      }
+    }
+    var segments = _amountSegments(start: start, end: end, events: events);
+    if (settled && segments.isNotEmpty && segments.last.end != null) {
+      // 结清当天钱才真正离开规划：色带含结清日。
+      segments = [
+        ...segments.sublist(0, segments.length - 1),
+        PlanningEntrySegment(
+          start: segments.last.start,
+          end: segments.last.end!.add(const Duration(days: 1)),
+          amountCents: segments.last.amountCents,
+        ),
+      ];
+    }
+    if (segments.isEmpty) continue;
+    final bandEnd = settled ? segments.last.end : end;
+    entries.add(
+      PlanningEntry(
+        id: 'party-debt:${position.name}',
+        title: position.name,
+        tag: PlanningEntryTag.due,
+        amountCents: settled
+            ? segments.first.amountCents
+            : position.netCents.abs(),
+        inflow: position.netCents >= 0,
+        status: settled
+            ? PlanningEntryStatus.completed
+            : start.isAfter(today)
+            ? PlanningEntryStatus.upcoming
+            : PlanningEntryStatus.active,
+        source: PartyDebtEntrySource(position),
+        start: start,
+        end: bandEnd,
+        meta: [
+          settled ? '无债' : (position.netCents > 0 ? '净待收' : '净待还'),
+          '影响 ${_shortDay(start)}–${bandEnd == null ? '现在' : _shortDay(bandEnd)}',
+          if (position.receivableCents > 0 && position.payableCents > 0)
+            '待收 ¥ ${Money(position.receivableCents)} · '
+                '待还 ¥ ${Money(position.payableCents)}',
+        ].join(' · '),
+        segments: segments,
+        archived: settled,
       ),
     );
   }
@@ -712,6 +894,7 @@ Map<DateTime, PlanningDaySnapshot> _buildDays({
   }
 
   for (final occurrence in session.smartRepaymentPlans.occurrences) {
+    if (occurrence.isSettled) continue;
     final due = occurrence.dueDate;
     if (due == null || due.isBefore(today) || !period.contains(due)) continue;
     scheduled[due] = (scheduled[due] ?? 0) + 1;
@@ -915,4 +1098,49 @@ abstract final class PlanningPalette {
       lightness.clamp(0.0, 1.0),
     ).toColor();
   }
+}
+
+/// 债务 / 债权金额的一次变化：正数表示净待收增加，负数表示减少。
+typedef PlanningDebtEvent = ({DateTime day, int deltaCents});
+
+/// 把金额变化事件切成色带分段：变化当天切断，金额为零的区间不画。
+List<PlanningEntrySegment> _amountSegments({
+  required DateTime start,
+  required DateTime? end,
+  required List<PlanningDebtEvent> events,
+}) {
+  final byDay = <DateTime, int>{};
+  for (final event in events) {
+    final day = dateOnly(event.day);
+    final clamped = day.isBefore(start) ? start : day;
+    byDay[clamped] = (byDay[clamped] ?? 0) + event.deltaCents;
+  }
+  final days = byDay.keys.toList()..sort();
+  final segments = <PlanningEntrySegment>[];
+  var running = 0;
+  DateTime? segStart;
+  for (final day in days) {
+    final next = running + byDay[day]!;
+    if (running != 0 && segStart != null) {
+      segments.add(
+        PlanningEntrySegment(
+          start: segStart,
+          end: day.subtract(const Duration(days: 1)),
+          amountCents: running.abs(),
+        ),
+      );
+    }
+    running = next;
+    segStart = running != 0 ? day : null;
+  }
+  if (running != 0 && segStart != null) {
+    segments.add(
+      PlanningEntrySegment(
+        start: segStart,
+        end: end,
+        amountCents: running.abs(),
+      ),
+    );
+  }
+  return segments;
 }
