@@ -23,9 +23,12 @@ PlanningLedger _december(LedgerSession session) => buildPlanningLedger(
   ),
 );
 
+// 往来对象的净头寸色带也是待收待还标签；这个文件只关心伴生计划。
 List<PlanningEntry> _due(PlanningLedger ledger) => [
   for (final entry in ledger.entries)
-    if (entry.tag == PlanningEntryTag.due) entry,
+    if (entry.tag == PlanningEntryTag.due &&
+        entry.source is! PartyDebtEntrySource)
+      entry,
 ];
 
 String? _companionNode(LedgerSession session) {

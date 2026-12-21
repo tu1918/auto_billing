@@ -40,6 +40,8 @@ import 'plan_editor_page.dart';
 import 'plan_node_detail_page.dart';
 import 'planning_record_detail_page.dart';
 import 'recurring_event_editor_page.dart';
+import 'party_detail_page.dart';
+import 'smart_repayment_occurrence_page.dart';
 import 'smart_repayment_plans_page.dart';
 
 /// 规划页的时间口径。所有区间都是左闭右开；
@@ -346,11 +348,22 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
           ),
         );
       case SmartRepaymentEntrySource(:final occurrence):
+        // 日历色带点进来直接看这一期：消费来源、还款流水与改期。
         await Navigator.of(context).push<bool>(
           MaterialPageRoute<bool>(
-            builder: (_) => SmartRepaymentPlansPage(
+            builder: (_) => SmartRepaymentOccurrencePage(
               session: widget.session,
-              initialProfileId: occurrence.profileId,
+              occurrenceId: occurrence.id,
+              onChanged: widget.onChanged,
+            ),
+          ),
+        );
+      case PartyDebtEntrySource(:final position):
+        await Navigator.of(context).push<bool>(
+          MaterialPageRoute<bool>(
+            builder: (_) => PartyDetailPage(
+              session: widget.session,
+              partyName: position.name,
               onChanged: widget.onChanged,
             ),
           ),
