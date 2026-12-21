@@ -135,6 +135,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // 超支提醒跟着计划明细一起收在明细浮层里。
+    final entry = find.byKey(const ValueKey('planning-details-entry'));
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
 
     expect(
       find.byKey(const ValueKey('budget-overspent-alert')),

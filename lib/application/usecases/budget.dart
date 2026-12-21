@@ -14,6 +14,7 @@ final class BudgetUseCase {
     required BudgetPeriodUnit period,
     required BudgetScope scope,
     required int allocatedCents,
+    int? floorCents,
     String? categoryId,
     DateTime? anchorDate,
     BudgetRolloverPolicy rolloverPolicy = BudgetRolloverPolicy.none,
@@ -61,6 +62,7 @@ final class BudgetUseCase {
             rolloverPolicy: rolloverPolicy,
             dailyPacingEnabled: dailyPacingEnabled,
             dailyPaceCents: dailyPaceCents,
+            floorCents: floorCents,
           ),
         );
       });
@@ -79,6 +81,9 @@ final class BudgetUseCase {
     DateTime? endDate,
     bool? dailyPacingEnabled,
 
+    /// 预算下限（硬占位）。null = 保持不变；0 = 清除（回到单数字整笔占位）；> 0 = 设置。
+    int? floorCents,
+
     /// 目标日均节奏。null = 保持不变；0 = 清除节奏模式；> 0 = 设置。
     int? dailyPaceCents,
   }) async {
@@ -88,6 +93,9 @@ final class BudgetUseCase {
     final nextScope = scope ?? current.scope;
     final nextAllocated = allocatedCents ?? current.allocatedCents;
     final hasCategoryArgument = categoryId != null;
+    final nextFloor = floorCents == null
+        ? current.floorCents
+        : (floorCents <= 0 ? null : floorCents);
     final nextCategory = hasCategoryArgument ? categoryId : current.categoryId;
     final category = _validateVersionInput(
       direction: nextDirection,
@@ -107,6 +115,7 @@ final class BudgetUseCase {
             direction: nextDirection,
             scope: nextScope,
             allocatedCents: nextAllocated,
+            floorCents: nextFloor,
             categoryId: category,
             rolloverPolicy: rolloverPolicy ?? current.rolloverPolicy,
             endDate: endDate ?? current.endDate,

@@ -9,7 +9,6 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/rules/report.dart';
-import 'package:flowledger/ui/pages/planning_overview_page.dart';
 import 'package:flowledger/ui/planning/planning_ledger.dart';
 import 'package:flowledger/ui/widgets/planning_cashflow_calendar.dart';
 
@@ -390,18 +389,7 @@ void main() {
       occurredAt: DateTime(2026, 12, 5, 19),
       description: '聚餐',
     );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: PlanningOverviewPage(session: session)),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    // 默认区间是本周；先切回本月，整月的计划才都在区间里。
-    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-range-month')));
-    await tester.pumpAndSettle();
+    await _pumpCalendar(tester, session);
 
     await _switchView(tester, PlanningCalendarView.list);
     expect(

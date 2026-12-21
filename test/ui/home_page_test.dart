@@ -626,15 +626,21 @@ void main() {
 
   testWidgets('规划页上滑后，顶栏日历按钮接管时间范围', (tester) async {
     final (session, _) = await planningSession();
+    await seedPlanningNodes(session);
     await pumpHome(tester, session);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
+    await tester.pumpAndSettle();
+    // 切到今年，关键节点铺满整页后才可滚动。
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-year')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('planning-range-navbar')), findsNothing);
 
     // 上滑：页面顶上的选择器滚出屏幕后，顶栏左侧出现日历按钮。
     await tester.drag(
-      find.byKey(const ValueKey('planning-summary-calendar-card')),
+      find.byKey(const ValueKey('planning-spendable-card')),
       const Offset(0, -400),
     );
     await tester.pumpAndSettle();
@@ -658,16 +664,21 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final (session, _) = await planningSession();
+    await seedPlanningNodes(session);
     await pumpHome(tester, session);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-year')));
     await tester.pumpAndSettle();
     // 还没滚动时顶栏没有日历按钮。
     expect(find.byKey(const ValueKey('planning-range-navbar')), findsNothing);
 
     // 没越过滚动阈值：顶栏不挂半透明的「幽灵」日历按钮。
     await tester.drag(
-      find.byKey(const ValueKey('planning-summary-calendar-card')),
+      find.byKey(const ValueKey('planning-spendable-card')),
       const Offset(0, -60),
     );
     await tester.pump();
@@ -686,7 +697,7 @@ void main() {
     // 越过阈值：和首页回顶键一样用 220ms 过渡展开，中间态连续爬升。
     final leading = find.byKey(const ValueKey('page-toolbar-leading'));
     await tester.drag(
-      find.byKey(const ValueKey('planning-summary-calendar-card')),
+      find.byKey(const ValueKey('planning-spendable-card')),
       const Offset(0, -400),
     );
     final ramp = <double>[];
@@ -713,14 +724,19 @@ void main() {
 
   testWidgets('规划页的时间范围按钮与回顶键住在同一颗药丸里', (tester) async {
     final (session, _) = await planningSession();
+    await seedPlanningNodes(session);
     await pumpHome(tester, session);
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('planning-range-year')));
+    await tester.pumpAndSettle();
 
     // 页面顶上的药丸在收起过程中化掉，交接是连续的。
     await tester.drag(
-      find.byKey(const ValueKey('planning-summary-calendar-card')),
+      find.byKey(const ValueKey('planning-spendable-card')),
       const Offset(0, -60),
     );
     await tester.pumpAndSettle();
@@ -735,7 +751,7 @@ void main() {
     expect(fade.opacity, lessThan(1));
 
     await tester.drag(
-      find.byKey(const ValueKey('planning-summary-calendar-card')),
+      find.byKey(const ValueKey('planning-spendable-card')),
       const Offset(0, -400),
     );
     await tester.pumpAndSettle();
@@ -3913,4 +3929,16 @@ List<Op> reconcileOps() {
 
 
 
+}
+
+/// 铺一段逐日的关键节点，让规划页有足够的滚动空间。
+Future<void> seedPlanningNodes(LedgerSession session) async {
+  for (var day = 1; day <= 31; day++) {
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '节点 $day',
+      amountCents: 1000,
+      expectedAt: DateTime(2026, 12, day),
+    );
+  }
 }
