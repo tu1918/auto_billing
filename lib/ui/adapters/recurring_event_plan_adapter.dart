@@ -16,6 +16,8 @@ Future<String> createRecurringActivity({
   DateTime? endingOn,
   String? categoryId,
   bool savingPlan = false,
+  PlanRecurrenceDefaults? defaults,
+  int? maxOccurrences,
 }) async {
   final recurrence = PlanRecurrenceUseCase(session: session);
   final ruleId = await recurrence.create(
@@ -27,14 +29,17 @@ Future<String> createRecurringActivity({
       interval: interval,
       anchorDate: firstDate,
       endingOn: endingOn,
+      maxOccurrences: maxOccurrences,
       placement: PlanRecurrencePlacement.onStartDay,
-      defaults: PlanRecurrenceDefaults(
-        categoryId: categoryId,
-        commitment: CommitmentKind.committed,
-        usage: PlanUsage.detail,
-        timingCertainty: TimingCertainty.fixed,
-        savingPlan: savingPlan,
-      ),
+      defaults:
+          defaults ??
+          PlanRecurrenceDefaults(
+            categoryId: categoryId,
+            commitment: CommitmentKind.committed,
+            usage: PlanUsage.detail,
+            timingCertainty: TimingCertainty.fixed,
+            savingPlan: savingPlan,
+          ),
     ),
   );
   await recurrence.materialize(
@@ -58,6 +63,8 @@ Future<String> replaceRecurringActivity({
   DateTime? endingOn,
   String? categoryId,
   bool savingPlan = false,
+  PlanRecurrenceDefaults? defaults,
+  int? maxOccurrences,
 }) async {
   final recurrence = PlanRecurrenceUseCase(session: session);
   await recurrence.stopAndCloseFuture(
@@ -75,6 +82,8 @@ Future<String> replaceRecurringActivity({
     endingOn: endingOn,
     categoryId: categoryId,
     savingPlan: savingPlan,
+    defaults: defaults,
+    maxOccurrences: maxOccurrences,
   );
 }
 

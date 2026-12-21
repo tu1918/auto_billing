@@ -99,6 +99,25 @@ PlanBudgetPeriod _periodAt(
   return PlanBudgetPeriod(start: start, end: end);
 }
 
+/// 规则本身决定的总期数；既没设最多次数也没设结束日时是长期，返回空。
+///
+/// 期数只看规则（次数上限 / 结束日 / 锚点与周期），不跟随已物化多少期次变；
+/// 规则行展示用它，物化后的实例只用于绑定收支等具体操作。
+int? planRecurrenceTotalCount(PlanRecurrenceRule rule) {
+  final cap = rule.maxOccurrences;
+  final endingOn = rule.endingOn == null ? null : planBudgetDay(rule.endingOn!);
+  if (cap == null && endingOn == null) return null;
+  final anchor = planBudgetDay(rule.anchorDate);
+  final limit = cap ?? 1000000;
+  var count = 0;
+  for (var index = 0; index < limit; index++) {
+    final period = _periodAt(anchor, rule.unit, rule.interval, index);
+    if (endingOn != null && period.start.isAfter(endingOn)) break;
+    count++;
+  }
+  return count;
+}
+
 DateTime _dayBefore(DateTime value) =>
     DateTime(value.year, value.month, value.day - 1);
 

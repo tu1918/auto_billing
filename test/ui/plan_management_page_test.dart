@@ -27,9 +27,7 @@ Future<void> pumpPlanManagement(
 
 void main() {
   testWidgets('计划管理把周期期次收成一行，点开才列出各期', (tester) async {
-    final (session, _) = await planningSession(
-      now: DateTime(2026, 12, 16, 12),
-    );
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
     final recurrence = PlanRecurrenceUseCase(session: session);
     final ruleId = await recurrence.create(
       CreatePlanRecurrence(
@@ -65,9 +63,9 @@ void main() {
 
     await pumpPlanManagement(tester, session);
 
-    // 周期计划只有一行，未展开时不列出任何一期。
+    // 周期计划只有一行，期数按规则本身（共 3 期），不按物化节点数。
     expect(find.text('工资'), findsOneWidget);
-    expect(find.textContaining('3 期'), findsOneWidget);
+    expect(find.textContaining('共 3 期'), findsOneWidget);
     expect(find.text('年终奖'), findsOneWidget);
     for (final occurrence in occurrences) {
       expect(
@@ -76,8 +74,8 @@ void main() {
       );
     }
 
-    // 点开规则行才列出各期。
-    await tester.tap(find.byKey(ValueKey('plan-rule-$ruleId')));
+    // 点右侧箭头展开才列出各期。
+    await tester.tap(find.byKey(ValueKey('plan-rule-toggle-$ruleId')));
     await tester.pumpAndSettle();
     for (final occurrence in occurrences) {
       expect(
@@ -87,7 +85,7 @@ void main() {
     }
 
     // 再点一次收起。
-    await tester.tap(find.byKey(ValueKey('plan-rule-$ruleId')));
+    await tester.tap(find.byKey(ValueKey('plan-rule-toggle-$ruleId')));
     await tester.pumpAndSettle();
     for (final occurrence in occurrences) {
       expect(
@@ -95,5 +93,79 @@ void main() {
         findsNothing,
       );
     }
+  });
+
+  testWidgets('点规则行打开规则编辑，保存只改未生成期次并保留期数上限', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2027, 1, 15, 12));
+    final recurrence = PlanRecurrenceUseCase(session: session);
+    final ruleId = await recurrence.create(
+      CreatePlanRecurrence(
+        title: '分期收入',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 100000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2026, 12, 16),
+        maxOccurrences: 3,
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
+      ),
+    );
+    await recurrence.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: DateTime(2027, 3, 1),
+      ),
+    );
+    await pumpPlanManagement(tester, session);
+
+    await tester.tap(find.byKey(ValueKey('plan-rule-$ruleId')));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑周期事件'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-event-amount')),
+      '2000',
+    );
+    await tester.tap(find.byKey(const ValueKey('recurring-event-save')));
+    await tester.pumpAndSettle();
+
+    expect(session.planRecurrences.stoppedOn.containsKey(ruleId), isTrue);
+    final active = session.planRecurrences.current.values
+        .where(
+          (rule) => !session.planRecurrences.stoppedOn.containsKey(rule.id),
+        )
+        .single;
+    expect(active.amountCents, 200000);
+    expect(active.anchorDate, DateTime(2027, 1, 16));
+    // 上限 3 期，已过 1 期，新规则接着生成剩下的 2 期。
+    expect(active.maxOccurrences, 2);
+    expect(find.textContaining('共 2 期'), findsOneWidget);
+  });
+
+  testWidgets('长期周期规则只物化一年期次，规则行仍显示长期', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    final recurrence = PlanRecurrenceUseCase(session: session);
+    final ruleId = await recurrence.create(
+      CreatePlanRecurrence(
+        title: '工资收入',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 350000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2026, 12, 16),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
+      ),
+    );
+    await recurrence.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: DateTime(2027, 12, 16),
+      ),
+    );
+    expect(session.planRecurrences.occurrencesOf(ruleId), hasLength(13));
+
+    await pumpPlanManagement(tester, session);
+
+    expect(find.text('工资收入'), findsOneWidget);
+    expect(find.textContaining('长期'), findsOneWidget);
+    expect(find.textContaining('13 期'), findsNothing);
   });
 }
