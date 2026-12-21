@@ -2,6 +2,13 @@
 
 `auto_billing` 是 Flutter 项目（iOS + Android），主开发机是 macOS，Android 真机调试在 WSL2 侧。
 
+## 页面规范
+
+- 新增或改动页面前先读 [`docs/ui-page-guidelines.md`](docs/ui-page-guidelines.md)：仓库级页面规范，定义统一的全局布局（L0 背景 / L1 内容 / L2 液态玻璃操作层 / L3 临时浮层）、页面类型结构与页面按钮规范。
+- 页面按钮硬规则：液态玻璃操作层独立一层、与底部内容页隔离；按钮的变换效果（按压膨胀、形变、展开/收起、更多操作开合等）只在操作层实现和渲染；这一层只管主体液态玻璃组件，不管卡片/弹层里的小控件；页面级操作统一复用首页同款组件与行为（`LedgerAppBar` + `PageToolbar` + `GlassButtonGroupItem.menu`），不得用 Material `PopupMenuButton` / `IconButton` / FAB 另起一套。
+- 落地顺序：先统一全局布局，再迁移页面按钮/更多操作；规范第 1.4 节列了当前代码的偏差与迁移目标。
+- 细化文档 [`docs/ios-liquid-glass-settings-design.md`](docs/ios-liquid-glass-settings-design.md) 仅作材质、设置行与选择行参考；涉及页面外壳、全局布局与页面按钮时以 `ui-page-guidelines.md` 为准。
+
 ## 子代理模型
 
 - 所有子代理默认使用 `qwen/qwen3.5-9b`（本地 LM Studio 上的 Qwen 3.5）。
