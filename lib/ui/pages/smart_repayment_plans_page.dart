@@ -8,10 +8,12 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/smart_repayment_plan.dart';
 import '../account_tracking_scope.dart';
+import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
+import 'smart_repayment_occurrence_page.dart';
 
 /// 规划页里的智能还款计划入口。
 ///
@@ -214,6 +216,22 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
     await _run(() => plans.archive(profile.id));
   }
 
+  /// 期次详情：消费来源、还款流水与手动改期都在这里。
+  Future<void> _openOccurrence(SmartRepaymentOccurrence occurrence) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => SmartRepaymentOccurrencePage(
+          session: widget.session,
+          occurrenceId: occurrence.id,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
+  }
+
   Future<void> _repay(SmartRepaymentOccurrence occurrence) async {
     final amount = TextEditingController(
       text: (occurrence.remainingCents / 100).toStringAsFixed(2),
@@ -404,38 +422,54 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
                         ],
                         for (final occurrence in occurrences) ...[
                           const Divider(height: 24),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '应还 ¥ ${Money(occurrence.remainingCents)}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall,
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      _occurrenceText(occurrence),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    ),
-                                  ],
+                          InkWell(
+                            key: ValueKey(
+                              'smart-repayment-open-${occurrence.id}',
+                            ),
+                            borderRadius: context.ledgerShapes.circular(8),
+                            onTap: () => _openOccurrence(occurrence),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        occurrence.isSettled
+                                            ? '已结清 ¥ ${Money(occurrence.totalCents)}'
+                                            : '应还 ¥ ${Money(occurrence.remainingCents)}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall,
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        _occurrenceText(occurrence),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              TextButton(
-                                key: ValueKey(
-                                  'smart-repayment-pay-${occurrence.id}',
-                                ),
-                                onPressed: _busy
-                                    ? null
-                                    : () => _repay(occurrence),
-                                child: const Text('记还款'),
-                              ),
-                            ],
+                                if (!occurrence.isSettled)
+                                  TextButton(
+                                    key: ValueKey(
+                                      'smart-repayment-pay-${occurrence.id}',
+                                    ),
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _repay(occurrence),
+                                    child: const Text('记还款'),
+                                  )
+                                else
+                                  const Icon(
+                                    Icons.chevron_right,
+                                    size: 20,
+                                  ),
+                              ],
+                            ),
                           ),
                         ],
                       ],
@@ -473,6 +507,7 @@ String _occurrenceText(SmartRepaymentOccurrence occurrence) {
     SmartRepaymentOccurrenceState.accumulating => '正在累计',
     SmartRepaymentOccurrenceState.frozen => '已出账并冻结',
     SmartRepaymentOccurrenceState.overdue => '已逾期',
+    SmartRepaymentOccurrenceState.settled => '已结清',
   };
   return '$dueText · $phase';
 }

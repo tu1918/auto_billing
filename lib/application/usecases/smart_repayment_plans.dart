@@ -210,6 +210,46 @@ final class SmartRepaymentPlanUseCase {
     });
   }
 
+  /// 手动把一笔消费改到别的账期。
+  ///
+  /// 自动归期按交易发生时间算，但记错期、补录历史消费时允许人工纠正；
+  /// [statementDate] 传目标账期的出账日，传 null 恢复自动归期。
+  Future<void> moveCharge({
+    required String txnId,
+    required String profileId,
+    DateTime? statementDate,
+  }) async {
+    final profile = session.smartRepaymentPlans.profileById(profileId);
+    if (profile == null) throw ArgumentError('智能还款计划不存在');
+    final txn = session.view
+        .txnsOf()
+        .where((item) => item.id == txnId)
+        .firstOrNull;
+    if (txn == null) throw ArgumentError('流水不存在');
+    if (txn.accountId != profile.accountId) {
+      throw ArgumentError('这笔消费不在该还款计划名下');
+    }
+    final moved = statementDate == null
+        ? null
+        : DateTime(
+            statementDate.year,
+            statementDate.month,
+            statementDate.day,
+          );
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => SmartRepaymentChargeMoved(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          txnId: txnId,
+          profileId: profileId,
+          statementDate: moved,
+        ),
+      );
+    });
+  }
+
   /// 记一笔计划还款。没有选择资金账户时只结清计划，适合关闭账户功能时
   /// 先维护未来现金流；选择资金账户时同时写内部转移，使账户余额一致。
   Future<void> recordRepayment({

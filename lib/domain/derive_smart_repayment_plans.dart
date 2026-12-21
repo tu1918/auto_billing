@@ -17,8 +17,9 @@ SmartRepaymentPlanView deriveSmartRepaymentPlanView({
   // 只有用户显式创建/启用的计划才进入管理列表；内置身份只是配置时的
   // 稳定锚点，不能在用户尚未创建前预先铺满列表。
   final byId = <String, SmartRepaymentPlanProfile>{};
-  final paymentByKey = <String, int>{};
+  final paymentRecordsByProfile = <String, List<SmartRepaymentPayment>>{};
   final assignedAccountByTxn = <String, String>{};
+  final statementOverrideByTxn = <String, DateTime?>{};
 
   for (final decision in evidence.decisions) {
     switch (decision) {
@@ -37,8 +38,16 @@ SmartRepaymentPlanView deriveSmartRepaymentPlanView({
           builtIn: existing?.builtIn ?? false,
         );
       case SmartRepaymentRecorded():
-        final key = _occurrenceKey(decision.profileId, decision.statementDate);
-        paymentByKey[key] = (paymentByKey[key] ?? 0) + decision.amountCents;
+        (paymentRecordsByProfile[decision.profileId] ??= []).add(
+          SmartRepaymentPayment(
+            opId: decision.id,
+            amountCents: decision.amountCents,
+            occurredOn: decision.occurredOn,
+            transferId: decision.transferId,
+          ),
+        );
+      case SmartRepaymentChargeMoved():
+        statementOverrideByTxn[decision.txnId] = decision.statementDate;
       case FieldLocked():
         if (decision.field == 'accountId' && decision.value is String) {
           assignedAccountByTxn[decision.txnId] = decision.value! as String;
@@ -75,10 +84,54 @@ SmartRepaymentPlanView deriveSmartRepaymentPlanView({
     final grouped = <DateTime?, List<Txn>>{};
     for (final txn in charges) {
       final statementDay = profile.statementDay;
-      final statementDate = statementDay == null
+      // 手动改期优先；改期记录为空表示恢复按交易发生时间自动归期。
+      final override = statementOverrideByTxn[txn.id];
+      final statementDate = override != null
+          ? override
+          : statementDay == null
           ? null
           : _day(handler.statementDateFor(txn.occurredAt, statementDay));
       (grouped[statementDate] ??= []).add(txn);
+    }
+
+    // 还款按期次先后冲抵（先出账的先还），不绑死记账时的那一期：
+    // 补绑历史消费后，之前记的还款会自动落到更早的期次上。
+    final payments = <SmartRepaymentPayment>[
+      ...(paymentRecordsByProfile[profile.id] ?? const []),
+    ]..sort((a, b) => a.occurredOn.compareTo(b.occurredOn));
+    final periodKeys = grouped.keys.toList()
+      ..sort((a, b) {
+        if (a == null && b == null) return 0;
+        if (a == null) return 1;
+        if (b == null) return -1;
+        return a.compareTo(b);
+      });
+    final paidByKey = <DateTime?, int>{};
+    final recordsByKey = <DateTime?, List<SmartRepaymentPayment>>{};
+    for (final payment in payments) {
+      var left = payment.amountCents;
+      for (final key in periodKeys) {
+        if (left <= 0) break;
+        final total = grouped[key]!.fold<int>(
+          0,
+          (sum, txn) => sum + txn.amountCents,
+        );
+        final capacity = total - (paidByKey[key] ?? 0);
+        if (capacity <= 0) continue;
+        final take = left < capacity ? left : capacity;
+        paidByKey[key] = (paidByKey[key] ?? 0) + take;
+        (recordsByKey[key] ??= []).add(
+          take == payment.amountCents
+              ? payment
+              : SmartRepaymentPayment(
+                  opId: payment.opId,
+                  amountCents: take,
+                  occurredOn: payment.occurredOn,
+                  transferId: payment.transferId,
+                ),
+        );
+        left -= take;
+      }
     }
 
     final profileOccurrences = <SmartRepaymentOccurrence>[];
@@ -86,22 +139,36 @@ SmartRepaymentPlanView deriveSmartRepaymentPlanView({
       final statementDate = entry.key;
       final txns = entry.value;
       final total = txns.fold<int>(0, (sum, txn) => sum + txn.amountCents);
-      final paid =
-          (paymentByKey[_occurrenceKey(profile.id, statementDate)] ?? 0).clamp(
-            0,
-            total,
-          );
-      if (paid >= total) continue;
+      final paid = (paidByKey[statementDate] ?? 0).clamp(0, total);
+      final records = recordsByKey[statementDate] ?? const [];
+      // 累计还款达到应还总额的那一天就是实际结清日。
+      DateTime? settledAt;
+      var cumulative = 0;
+      for (final record in records) {
+        cumulative += record.amountCents;
+        if (settledAt == null && cumulative >= total) {
+          settledAt = _day(record.occurredOn);
+        }
+      }
       final dueDate = _dueDate(
         statementDate: statementDate,
         dueDay: profile.dueDay,
         today: today,
       );
-      final state = dueDate != null && dueDate.isBefore(today)
+      final state = paid >= total
+          ? SmartRepaymentOccurrenceState.settled
+          : dueDate != null && dueDate.isBefore(today)
           ? SmartRepaymentOccurrenceState.overdue
           : statementDate != null && statementDate.isBefore(today)
           ? SmartRepaymentOccurrenceState.frozen
           : SmartRepaymentOccurrenceState.accumulating;
+      DateTime? impactStart;
+      for (final txn in txns) {
+        final day = _day(txn.occurredAt);
+        if (impactStart == null || day.isBefore(impactStart)) {
+          impactStart = day;
+        }
+      }
       profileOccurrences.add(
         SmartRepaymentOccurrence(
           id:
@@ -117,6 +184,9 @@ SmartRepaymentPlanView deriveSmartRepaymentPlanView({
           paidCents: paid,
           chargeTxnIds: List.unmodifiable([for (final txn in txns) txn.id]),
           state: state,
+          payments: List.unmodifiable(records),
+          impactStart: impactStart,
+          settledAt: settledAt,
         ),
       );
     }

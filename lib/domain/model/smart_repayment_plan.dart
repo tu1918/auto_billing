@@ -205,7 +205,25 @@ final class SmartRepaymentPlanView {
       occurrences.where((item) => item.profileId == profileId);
 }
 
-enum SmartRepaymentOccurrenceState { accumulating, frozen, overdue }
+enum SmartRepaymentOccurrenceState { accumulating, frozen, overdue, settled }
+
+/// 一期计划里的一笔还款记录。
+///
+/// [transferId] 指向记账时写的资金转移 op：对负债账户是流入（冲减欠款），
+/// 对资金池是流出。详情页用它把两侧流水对上。
+final class SmartRepaymentPayment {
+  const SmartRepaymentPayment({
+    required this.opId,
+    required this.amountCents,
+    required this.occurredOn,
+    this.transferId,
+  });
+
+  final String opId;
+  final int amountCents;
+  final DateTime occurredOn;
+  final String? transferId;
+}
 
 /// 一个负债账户按账期归集出的智能还款计划。普通消费通常形成当期与下期
 /// 两条；这不是全局上限，分期和未结历史账期都可以产生更多计划。
@@ -222,6 +240,9 @@ final class SmartRepaymentOccurrence {
     required this.paidCents,
     required this.chargeTxnIds,
     required this.state,
+    this.payments = const [],
+    this.impactStart,
+    this.settledAt,
   });
 
   final String id;
@@ -240,9 +261,23 @@ final class SmartRepaymentOccurrence {
   final List<String> chargeTxnIds;
   final SmartRepaymentOccurrenceState state;
 
+  /// 这期的还款记录，按发生时间升序。
+  final List<SmartRepaymentPayment> payments;
+
+  /// 影响范围起点：这期最早一笔消费的发生日。为空表示没有消费来源。
+  final DateTime? impactStart;
+
+  /// 实际结清时间：累计还款达到应还总额的那一天。
+  final DateTime? settledAt;
+
   int get remainingCents => totalCents - paidCents;
   bool get hasKnownDate => dueDate != null;
   bool get frozen => state != SmartRepaymentOccurrenceState.accumulating;
+  bool get isSettled => state == SmartRepaymentOccurrenceState.settled;
+
+  /// 预计结清时间：已结清取实际结清日，未结清取还款日。
+  /// 没有还款日时为空，表示影响范围一直延续到现在（长期负债）。
+  DateTime? get expectedSettleDate => settledAt ?? dueDate;
 }
 
 DateTime _calendarDay(DateTime value) =>
