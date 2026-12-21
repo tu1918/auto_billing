@@ -6,7 +6,8 @@ import '../session/ledger_session.dart';
 /// 对象只用于选择与展示；垫付仍把名称写进 `Borrowed.externalParty`，
 /// 因此改名不会回溯已有垫付。
 ///
-/// 对象分方向：待收对象与待还对象各存各的，同名可以各有一个。
+/// 对象不分方向：待收还是待还由名下欠条的净金额正负动态决定
+/// （见 `derive_party_positions.dart`），名称全局唯一。
 final class PartyUseCase {
   const PartyUseCase({required this.session});
 
@@ -21,27 +22,17 @@ final class PartyUseCase {
     return name;
   }
 
-  /// 同一个方向里名字唯一；另一个方向可以有同名对象。
-  void _assertUnique(String name, {required PartyKind kind, String? exceptId}) {
+  /// 名字全局唯一：一个对象只有一个名字，待收待还都在同一条上。
+  void _assertUnique(String name, {String? exceptId}) {
     for (final party in book.parties) {
       if (party.id == exceptId) continue;
-      if (party.kind != kind) continue;
-      if (party.name == name) throw ArgumentError(_duplicateMessage(kind));
+      if (party.name == name) throw ArgumentError('已经有同名往来对象');
     }
   }
 
-  String _duplicateMessage(PartyKind kind) => switch (kind) {
-    PartyKind.receivable => '已经有同名待收对象',
-    PartyKind.payable => '已经有同名待还对象',
-  };
-
-  Future<String> add(
-    String name, {
-    PartyKind kind = PartyKind.receivable,
-    String note = '',
-  }) async {
+  Future<String> add(String name, {String note = ''}) async {
     final trimmed = _name(name);
-    _assertUnique(trimmed, kind: kind);
+    _assertUnique(trimmed);
     var created = '';
     await session.run((tx) async {
       tx.append((opId, now) {
@@ -52,7 +43,9 @@ final class PartyUseCase {
           recordedAt: now,
           partyId: opId,
           name: trimmed,
-          partyKind: kind,
+          // 方向字段只为兼容旧 op 格式保留；新数据一律写 receivable，
+          // 读取时不参与任何分组。
+          partyKind: PartyKind.receivable,
           note: note.trim(),
         );
       });
@@ -68,7 +61,7 @@ final class PartyUseCase {
     final party = book.byId(partyId);
     if (party == null) throw ArgumentError('对象不存在');
     final trimmed = _name(name);
-    _assertUnique(trimmed, kind: party.kind, exceptId: partyId);
+    _assertUnique(trimmed, exceptId: partyId);
     await session.run((tx) async {
       tx.append(
         (opId, now) => PartyRenamed(

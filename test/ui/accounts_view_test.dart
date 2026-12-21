@@ -466,7 +466,7 @@ void main() {
     await tester.tap(row);
     await tester.pumpAndSettle();
 
-    expect(find.text('预计可收回'), findsOneWidget);
+    expect(find.text('净待收'), findsOneWidget);
     expect(find.text('这个对象的流水'), findsOneWidget);
     expect(find.byKey(const ValueKey('party-add')), findsOneWidget);
   });

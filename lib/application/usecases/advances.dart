@@ -1,6 +1,5 @@
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
-import '../../domain/model/party.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_semantics.dart';
@@ -292,10 +291,9 @@ final class AdvanceUseCase {
     required String party,
     required DateTime expectedOn,
   }) async {
-    final kind = receivable ? PartyKind.receivable : PartyKind.payable;
     final partyId =
-        session.view.parties.byName(party, kind: kind)?.id ??
-        await PartyUseCase(session: session).add(party, kind: kind);
+        session.view.parties.byName(party)?.id ??
+        await PartyUseCase(session: session).add(party);
     final day = planBudgetDay(expectedOn);
     final ref = await PlanBudgetUseCase(session: session).create(
       CreatePlanBudget(

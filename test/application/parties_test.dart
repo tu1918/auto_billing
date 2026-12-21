@@ -6,7 +6,6 @@ import 'package:flowledger/application/usecases/parties.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/op.dart';
-import 'package:flowledger/domain/model/party.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 
 final t0 = DateTime(2026, 11, 10, 12);
@@ -96,32 +95,16 @@ void main() {
     expect(session.view.parties.byName('示例集团')?.id, partyId);
   });
 
-  test('待收与待还对象分开登记，同名可以各有一个', () async {
+  test('对象名全局唯一，不再按待收待还分开登记', () async {
     final session = await sessionWithExpense();
     final parties = PartyUseCase(session: session);
 
-    final receivableId = await parties.add('示例公司');
-    final payableId = await parties.add('示例公司', kind: PartyKind.payable);
-    expect(payableId, isNot(receivableId));
+    final id = await parties.add('示例公司');
     expect(
-      session.view.parties.byName('示例公司', kind: PartyKind.receivable)?.id,
-      receivableId,
-    );
-    expect(
-      session.view.parties.byName('示例公司', kind: PartyKind.payable)?.id,
-      payableId,
-    );
-    expect(
-      session.view.parties.selectableOf(PartyKind.receivable).single.id,
-      receivableId,
-    );
-    expect(
-      session.view.parties.selectableOf(PartyKind.payable).single.id,
-      payableId,
-    );
-    expect(
-      () => parties.add('示例公司', kind: PartyKind.payable),
+      () => parties.add('示例公司'),
       throwsA(isA<ArgumentError>()),
     );
+    expect(session.view.parties.byName('示例公司')?.id, id);
+    expect(session.view.parties.selectable.single.id, id);
   });
 }

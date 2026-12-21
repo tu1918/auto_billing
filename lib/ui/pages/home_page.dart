@@ -39,7 +39,6 @@ import '../adapters/planning_entry_plan_adapter.dart';
 import '../../domain/model/home_strips.dart';
 import '../../domain/model/page_tool.dart';
 import '../../domain/model/ledger_view.dart';
-import '../../domain/model/party.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/spending_guidance.dart';
@@ -376,8 +375,7 @@ class _HomePageState extends State<HomePage>
         .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
     close: (borrowId) => _advances.close(borrowId),
     cancel: (borrowId) => _advances.cancel(borrowId),
-    createParty: (name, {required kind}) =>
-        PartyUseCase(session: widget.session).add(name, kind: kind),
+    createParty: (name) => PartyUseCase(session: widget.session).add(name),
     assignToRepaymentPlan: ({required txnId, required profileId}) =>
         SmartRepaymentPlanUseCase(session: widget.session)
             .assignExpense(txnId: txnId, profileId: profileId),
@@ -1814,10 +1812,7 @@ class _HomePageState extends State<HomePage>
     try {
       if (input.partyIsNew) {
         try {
-          await PartyUseCase(session: widget.session).add(
-            input.party,
-            kind: payable ? PartyKind.payable : PartyKind.receivable,
-          );
+          await PartyUseCase(session: widget.session).add(input.party);
         } catch (_) {
           // 同名对象已经存在时不用再写一次。
         }

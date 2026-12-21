@@ -17,11 +17,25 @@ LedgerView viewWithParties(List<Party> parties) => LedgerView(
   parties: PartyBook(parties: parties),
 );
 
+LedgerView viewWithPartiesAndBorrows({
+  required List<Party> parties,
+  required List<Borrow> borrows,
+}) => LedgerView(
+  accounts: const [],
+  txns: const [],
+  groups: const [],
+  pending: const [],
+  gaps: const [],
+  borrows: borrows,
+  balancesCents: const {},
+  netInvestedCents: const {},
+  parties: PartyBook(parties: parties),
+);
+
 Future<ValueNotifier<PartySelection?>> openPicker(
   WidgetTester tester,
-  LedgerView view, {
-  PartyKind kind = PartyKind.receivable,
-}) async {
+  LedgerView view,
+) async {
   final picked = ValueNotifier<PartySelection?>(null);
   await tester.pumpWidget(
     MaterialApp(
@@ -29,11 +43,7 @@ Future<ValueNotifier<PartySelection?>> openPicker(
         builder: (context) => Scaffold(
           body: TextButton(
             onPressed: () async {
-              picked.value = await showPartyPicker(
-                context,
-                view: view,
-                kind: kind,
-              );
+              picked.value = await showPartyPicker(context, view: view);
             },
             child: const Text('打开'),
           ),
@@ -83,28 +93,56 @@ void main() {
     expect(picked.value?.isNew, isTrue);
   });
 
-  testWidgets('待还入口只列待还对象，不混进待收对象', (tester) async {
-    final view = viewWithParties([
-      const Party(id: 'p1', name: '待收公司'),
-      const Party(id: 'p2', name: '待还银行', kind: PartyKind.payable),
-    ]);
-    await openPicker(tester, view, kind: PartyKind.payable);
-
-    expect(find.text('待还银行'), findsOneWidget);
-    expect(find.text('待收公司'), findsNothing);
-    expect(find.text('搜索或新建待还对象'), findsOneWidget);
-    expect(find.text('搜索或新建待收对象'), findsNothing);
-  });
-
-  testWidgets('待收入口只列待收对象', (tester) async {
-    final view = viewWithParties([
-      const Party(id: 'p1', name: '待收公司'),
-      const Party(id: 'p2', name: '待还银行', kind: PartyKind.payable),
-    ]);
+  testWidgets('选择器列出全部对象，备注显示净头寸', (tester) async {
+    final view = viewWithPartiesAndBorrows(
+      parties: const [Party(id: 'p3', name: '两清朋友')],
+      borrows: [
+        Borrow(
+          id: 'b1',
+          fromAccountId: null,
+          toAccountId: null,
+          amountCents: 5000,
+          borrowedAt: DateTime(2026, 11, 1),
+          dueAt: null,
+          reason: '',
+          repaidCents: 0,
+          advanceKind: AdvanceKind.loan,
+          externalParty: '待收公司',
+        ),
+        Borrow(
+          id: 'b2',
+          fromAccountId: null,
+          toAccountId: null,
+          amountCents: 8000,
+          borrowedAt: DateTime(2026, 11, 2),
+          dueAt: null,
+          reason: '',
+          repaidCents: 0,
+          advanceKind: AdvanceKind.debt,
+          externalParty: '待还银行',
+        ),
+        Borrow(
+          id: 'b3',
+          fromAccountId: null,
+          toAccountId: null,
+          amountCents: 3000,
+          borrowedAt: DateTime(2026, 11, 3),
+          dueAt: null,
+          reason: '',
+          repaidCents: 3000,
+          advanceKind: AdvanceKind.loan,
+          externalParty: '两清朋友',
+        ),
+      ],
+    );
     await openPicker(tester, view);
 
+    expect(find.text('搜索或新建往来对象'), findsOneWidget);
     expect(find.text('待收公司'), findsOneWidget);
-    expect(find.text('待还银行'), findsNothing);
-    expect(find.text('搜索或新建待收对象'), findsOneWidget);
+    expect(find.text('待还银行'), findsOneWidget);
+    expect(find.text('两清朋友'), findsOneWidget);
+    expect(find.text('待收 ¥50.00'), findsOneWidget);
+    expect(find.text('待还 ¥80.00'), findsOneWidget);
+    expect(find.text('无债'), findsOneWidget);
   });
 }
