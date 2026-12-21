@@ -107,7 +107,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(
-      session.draft.tokens.pages[ThemePageKind.transactions]!.lightSeed,
+      session.draft.tokens.pages[ThemePageKind.home]!.lightSeed,
       0xFF2F7DF6,
     );
   });
@@ -137,7 +137,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      session.draft.tokens.pages[ThemePageKind.transactions]!.lightSeed,
+      session.draft.tokens.pages[ThemePageKind.home]!.lightSeed,
       0xFF2F7DF6,
     );
     expect(find.text('#2F7DF6'), findsOneWidget);
@@ -169,7 +169,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('theme-edit-background')));
     await tester.pump();
     expect(session.selected, isNull);
-    expect(find.text('本页：流水'), findsOneWidget);
+    expect(find.text('本页：首页'), findsOneWidget);
   });
 
   testWidgets('拖动把手调整托盘高度，松手后回调', (tester) async {
@@ -214,7 +214,7 @@ void main() {
       find.byKey(const ValueKey('theme-edit-tray-compact')),
       findsOneWidget,
     );
-    expect(find.text('本页：流水'), findsNothing);
+    expect(find.text('本页：首页'), findsNothing);
     // 面板仍在树上，只是不占空间，状态不会丢。
     expect(find.byType(ThemeEditPanel, skipOffstage: false), findsOneWidget);
 
@@ -414,7 +414,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 180));
 
-    expect(find.text('本页：流水'), findsOneWidget);
+    expect(find.text('本页：首页'), findsOneWidget);
     final fade = tester.widget<FadeTransition>(
       find.byKey(const ValueKey('theme-edit-tray-panel-fade')),
     );
@@ -428,7 +428,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 140));
     expect(tester.getSize(tray).height, greaterThan(120));
     await tester.pumpAndSettle();
-    expect(find.text('本页：流水'), findsNothing);
+    expect(find.text('本页：首页'), findsNothing);
   });
 
   testWidgets('拖动只更新托盘高度而不重建面板内容', (tester) async {

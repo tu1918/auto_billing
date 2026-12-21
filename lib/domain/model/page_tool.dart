@@ -19,4 +19,7 @@ enum PageTool {
   batchLinkPlan,
   batchDelete,
   themeEdit,
+  txnSearch,
+  report,
+  mine,
 }

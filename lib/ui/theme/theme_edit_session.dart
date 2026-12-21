@@ -384,7 +384,7 @@ final class ThemeEditSession extends ChangeNotifier {
     ThemeComponentKind.listTile,
   };
 
-  ThemePageKind _page = ThemePageKind.transactions;
+  ThemePageKind _page = ThemePageKind.home;
 
   /// 正在编辑的主页签；组件与种子覆盖写进这一页的覆盖段。
   ThemePageKind get page => _page;

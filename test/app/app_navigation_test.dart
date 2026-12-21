@@ -34,6 +34,7 @@ import 'package:flowledger/domain/model/bill_password.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/tray_page.dart';
 import 'package:flowledger/domain/parser/registry.dart' show BillSource;
 import 'package:flowledger/infra/capture/unsupported_billing_watcher.dart';
 import 'package:flowledger/infra/device/unsupported_device_bridge.dart';
@@ -152,6 +153,8 @@ Future<BootData> testBootData({
     store: MemoryUiPrefsStore(consented: consented),
   );
   await uiPrefs.load();
+  // 托盘默认只有首页与规划；导航测试直接点设置与账户，先把这两页加入托盘。
+  await uiPrefs.setTrayPages({TrayPage.settings, TrayPage.accounts});
   if (permissionSetupComplete) await uiPrefs.completeAndroidPermissionSetup();
   final mailImport = ImportFromMailboxUseCase(
     mailbox: FakeMailbox(),
@@ -475,10 +478,10 @@ void main() {
     await tester.tap(find.text('去流水页对账 1 笔'));
     await tester.pumpAndSettle();
 
-    // 导入页与导入历史一起关闭，直接回到流水页并高亮这一笔。
+    // 导入页与导入历史一起关闭，直接回到首页并高亮这一笔。
     expect(find.text('邮箱配置'), findsNothing);
     expect(find.text('总资产'), findsNothing);
-    expect(find.byKey(const ValueKey('page-tool-filter')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-tool-txnSearch')), findsOneWidget);
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsOneWidget);
 
     // 等高亮计时器结束，避免测试结束时报 pending timer。

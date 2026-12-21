@@ -4,6 +4,7 @@ import 'dart:io';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/privacy.dart';
+import '../../domain/model/tray_page.dart';
 import '../../domain/model/txn_view_mode.dart';
 import '../../ports/ui_prefs.dart';
 
@@ -404,6 +405,31 @@ final class FileUiPrefsStore implements UiPrefsStore {
     await _write(raw);
   }
 
+  @override
+  Future<Set<TrayPage>> loadTrayPages() async {
+    final raw = await _read();
+    final value = raw['trayPages'];
+    if (value is! List) return const {};
+    final names = TrayPage.values.asNameMap();
+    return {
+      for (final name in value)
+        if (name is String &&
+            names[name] != null &&
+            TrayPage.pinnable.contains(names[name]))
+          names[name]!,
+    };
+  }
+
+  @override
+  Future<void> saveTrayPages(Set<TrayPage> pages) async {
+    final raw = await _read();
+    raw['trayPages'] = [
+      for (final page in TrayPage.pinnable)
+        if (pages.contains(page)) page.name,
+    ];
+    await _write(raw);
+  }
+
   Future<bool> _readBool(String key, bool fallback) async {
     final raw = await _read();
     final value = raw[key];
@@ -632,4 +658,17 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   @override
   Future<void> saveHomeStrips(String json) async => homeStripsJson = json;
+
+  Set<TrayPage> trayPages = {};
+
+  @override
+  Future<Set<TrayPage>> loadTrayPages() async => {...trayPages};
+
+  @override
+  Future<void> saveTrayPages(Set<TrayPage> pages) async {
+    trayPages = {
+      for (final page in TrayPage.pinnable)
+        if (pages.contains(page)) page,
+    };
+  }
 }
