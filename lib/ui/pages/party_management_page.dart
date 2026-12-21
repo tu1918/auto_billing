@@ -15,7 +15,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/tab_swipe_physics.dart';
 import '../theme/page_themes.dart';
-import '../widgets/tray_pin_menu.dart';
+import '../widgets/page_more_menu.dart';
 import 'party_detail_page.dart';
 
 /// 债务往来：管理往来对象（此前叫待收待还对象）。
@@ -394,7 +394,7 @@ final class PartyManagementPage extends StatelessWidget {
       appBar: LedgerAppBar(
         title: const Text('债务往来'),
         actions: [
-          TrayPinMenuButton(
+          PageMoreMenuButton(
             page: TrayPage.debts,
             prefs: prefs,
             onChanged: onChanged,

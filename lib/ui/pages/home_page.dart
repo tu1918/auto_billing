@@ -97,7 +97,7 @@ import '../widgets/theme_edit_tray.dart';
 import '../account_tracking_scope.dart';
 import '../widgets/glass_effect.dart';
 import '../widgets/ledger_app_bar.dart';
-import '../widgets/tray_pin_menu.dart';
+import '../widgets/page_more_menu.dart';
 import '../widgets/ledger_form_dialog.dart';
 
 /// 托盘页面 → 页面主题段。
@@ -1985,6 +1985,11 @@ class _HomePageState extends State<HomePage>
   void _openSettings() {
     final index = _tabPageKinds.indexOf(ThemePageKind.settings);
     if (index >= 0) {
+      // 设置已加入托盘时直接切页签；从「我的」等上层页面进入时先退回首页。
+      final navigator = Navigator.of(context);
+      if (navigator.canPop()) {
+        navigator.popUntil((route) => route.isFirst);
+      }
       _tabs.animateTo(index);
       return;
     }
@@ -1994,7 +1999,7 @@ class _HomePageState extends State<HomePage>
           appBar: LedgerAppBar(
             title: const Text('设置'),
             actions: [
-              TrayPinMenuButton(
+              PageMoreMenuButton(
                 page: TrayPage.settings,
                 prefs: widget.uiPrefs,
                 onChanged: _onManagementChanged,
@@ -2091,7 +2096,7 @@ class _HomePageState extends State<HomePage>
           appBar: LedgerAppBar(
             title: const Text('账户管理'),
             actions: [
-              TrayPinMenuButton(
+              PageMoreMenuButton(
                 page: TrayPage.accounts,
                 prefs: widget.uiPrefs,
                 onChanged: _onManagementChanged,
@@ -2656,9 +2661,6 @@ class _HomePageState extends State<HomePage>
     final trayPage = _trayPageOf(page);
     final appBarStyle = context.ledgerComponentStyle(ThemeComponentKind.appBar);
 
-    final themeEdit = widget.onStartThemeEdit != null
-        ? [PageTool.themeEdit]
-        : <PageTool>[];
     var pinned = const <PageTool>[];
     var collapsed = const <PageTool>[];
     switch (page) {
@@ -2674,25 +2676,18 @@ class _HomePageState extends State<HomePage>
           ];
           collapsed = const [];
         } else {
-          // 右上角：搜索、报表依次排在「更多操作」左边；「我的」等低频入口
-          // 收在更多操作里。
+          // 右上角只放首页自己的动作：搜索、报表常驻，其余收进「更多操作」。
+          // 「我的」是页面入口，固定在左上角，不混进本页操作。
           pinned = const [PageTool.txnSearch, PageTool.report];
-          collapsed = [
-            PageTool.mine,
+          collapsed = const [
             PageTool.batch,
             PageTool.notifications,
-            PageTool.recurring,
             PageTool.editStrips,
-            ...themeEdit,
-            if (widget.onImport != null) PageTool.import,
           ];
         }
       case ThemePageKind.accounts:
-        pinned = [PageTool.batch, PageTool.toggleAmounts];
-        collapsed = [
-          ...themeEdit,
-          if (widget.onImport != null) PageTool.import,
-        ];
+        pinned = const [PageTool.batch, PageTool.toggleAmounts];
+        collapsed = const [];
       case ThemePageKind.planning:
       case ThemePageKind.settings:
       case ThemePageKind.plans:
@@ -2724,10 +2719,10 @@ class _HomePageState extends State<HomePage>
 
     final visibleCount = pinned.length + (collapsed.isEmpty ? 0 : 1);
     final splitCount = visibleCount ~/ 2;
-    // 首页的搜索、报表都排在右上角（更多操作左边），左侧只留回顶键；
-    // 其余页仍按原规则把常用工具分成左右两组。
+    // 首页左上角固定成「我的」入口；搜索与报表留在右上角「更多操作」
+    // 左边，其余页仍按原规则把常用工具分成左右两组。
     final leadingPinned = page == ThemePageKind.home
-        ? const <PageTool>[]
+        ? (_batchMode ? const <PageTool>[] : const <PageTool>[PageTool.mine])
         : pinned
               .take(splitCount > pinned.length ? pinned.length : splitCount)
               .toList(growable: false);
@@ -2748,8 +2743,7 @@ class _HomePageState extends State<HomePage>
         (showScrollToTop ? 1 : 0) +
         (planningRangeProgress != null ? 1 : 0);
     final Widget? leadingToolbar;
-    // 首页的左上角没有常驻工具，但这颗药丸仍挂载着：滚动后回顶键出现时
-    // 宽度 / 透明度才能按过渡长出来，而不是凭空换一颗。
+    // 首页左上角固定挂着「我的」；没有常驻入口的页不挂空药丸。
     if (leadingVisibleCount == 0 && page != ThemePageKind.home) {
       leadingToolbar = null;
     } else {
@@ -2811,10 +2805,24 @@ class _HomePageState extends State<HomePage>
           icon: const Icon(Icons.add),
         ),
       if (showTrayPin)
-        TrayPinMenuButton(
+        PageMoreMenuButton(
           page: trayPage,
           prefs: widget.uiPrefs,
           onChanged: _onManagementChanged,
+          actions: trayPage == TrayPage.recurring
+              ? [
+                  PageMoreAction(
+                    key: const ValueKey('recurring-monthly-overview'),
+                    label: '本月周期性收支',
+                    onSelected: () => unawaited(
+                      showMonthlyRecurringSheet(
+                        context,
+                        session: widget.session,
+                      ),
+                    ),
+                  ),
+                ]
+              : const [],
         ),
       ?trailingToolbar,
     ];

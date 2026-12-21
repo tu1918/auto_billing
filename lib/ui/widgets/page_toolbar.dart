@@ -304,7 +304,7 @@ final class PageToolbar extends StatelessWidget {
                 (sum, item) => sum + (badgeCounts[item] ?? 0),
               ),
             ),
-            label: '更多工具',
+            label: '更多操作',
             menuAlignment: GlassMenuAlignment.topRight,
             menuItems: _menuItems(context),
             menuWidth: 230,

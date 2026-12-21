@@ -11,7 +11,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/tab_swipe_physics.dart';
-import '../widgets/tray_pin_menu.dart';
+import '../widgets/page_more_menu.dart';
 import 'expense_plan_editor_page.dart';
 import 'plan_editor_page.dart';
 import 'plan_node_detail_page.dart';
@@ -267,7 +267,7 @@ final class PlanManagementPage extends StatelessWidget {
       appBar: LedgerAppBar(
         title: const Text('计划管理'),
         actions: [
-          TrayPinMenuButton(
+          PageMoreMenuButton(
             page: TrayPage.plans,
             prefs: prefs,
             onChanged: onChanged,

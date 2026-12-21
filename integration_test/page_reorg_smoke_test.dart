@@ -1,5 +1,5 @@
 // 页面重构验收驱动：在 iPhone 17 模拟器上跑真实 App，依次打开
-// 更多操作 → 我的 → 五个管理页 → 加入托盘 → 搜索 / 报表，
+// 首页更多操作 → 左上角「我的」→ 五个管理页 → 加入托盘 → 搜索 / 报表，
 // 每到取景点写 <Documents>/shots/<name>.ready，宿主机用 simctl 截图。
 import 'dart:convert';
 import 'dart:io';
@@ -103,11 +103,14 @@ Future<void> main() async {
     await waitFor(tester, find.byKey(const ValueKey('tray-action')));
     await shot(tester, 'preog01_home');
 
-    // 更多操作 → 我的
+    // 首页「更多操作」只列本页动作
     await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await settle(tester);
     await shot(tester, 'preog02_more_menu');
-    await tester.tap(find.byKey(const ValueKey('page-tool-item-mine')));
+    await tester.tapAt(const Offset(8, 8));
+    await settle(tester);
+    // 左上角「我的」
+    await tester.tap(find.byKey(const ValueKey('page-tool-mine')));
     await waitFor(tester, find.byKey(const ValueKey('my-page')));
     await shot(tester, 'preog03_my_page');
 

@@ -12,7 +12,8 @@ import '../adapters/recurring_event_plan_adapter.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
-import '../widgets/tray_pin_menu.dart';
+import '../widgets/monthly_recurring_sheet.dart';
+import '../widgets/page_more_menu.dart';
 import 'recurring_event_editor_page.dart';
 
 String _periodUnitLabel(PlanRecurrenceUnit unit) => switch (unit) {
@@ -180,10 +181,18 @@ final class RecurringManagementPage extends StatelessWidget {
       appBar: LedgerAppBar(
         title: const Text('周期管理'),
         actions: [
-          TrayPinMenuButton(
+          PageMoreMenuButton(
             page: TrayPage.recurring,
             prefs: prefs,
             onChanged: onChanged,
+            actions: [
+              PageMoreAction(
+                key: const ValueKey('recurring-monthly-overview'),
+                label: '本月周期性收支',
+                onSelected: () =>
+                    showMonthlyRecurringSheet(context, session: session),
+              ),
+            ],
           ),
         ],
       ),
