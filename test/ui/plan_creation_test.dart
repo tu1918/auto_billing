@@ -249,7 +249,9 @@ void main() {
     await tester.pumpAndSettle();
 
     final envelope = session.budgetNow.envelopes.single;
-    await tester.tap(
+    await openDetails(tester);
+    await tapInDetails(
+      tester,
       find.byKey(
         ValueKey(
           'budget-row:${envelope.planId}:'
@@ -257,7 +259,6 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-amount')),
       '1500',
@@ -267,7 +268,9 @@ void main() {
     expect(session.budgetNow.envelopes.single.allocatedCents, 150000);
 
     final updated = session.budgetNow.envelopes.single;
-    await tester.tap(
+    await openDetails(tester);
+    await tapInDetails(
+      tester,
       find.byKey(
         ValueKey(
           'budget-row:${updated.planId}:'
@@ -275,7 +278,6 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
     // 页面底部还有子计划卡片，删除按钮要先滚到可见。
     await tester.ensureVisible(
       find.byKey(const ValueKey('expense-plan-delete')),
@@ -301,14 +303,14 @@ void main() {
       firstDate: DateTime(2027, 1, 15),
     );
     await pumpOverview(tester, session);
-    await revealPlanningKey(tester, const ValueKey('plan-filter-recurring'));
-    await tester.tap(find.byKey(const ValueKey('plan-filter-recurring')));
-    await tester.pumpAndSettle();
+    await openDetails(tester);
 
     final first = session.planRecurrences.current.values.single;
     expect(find.text('下期 01.15 · 时间外'), findsOneWidget);
-    await tester.tap(find.byKey(ValueKey('planning-entry:rule:${first.id}')));
-    await tester.pumpAndSettle();
+    await tapInDetails(
+      tester,
+      find.byKey(ValueKey('planning-entry:rule:${first.id}')),
+    );
     await tester.enterText(
       find.byKey(const ValueKey('recurring-event-amount')),
       '3500',
@@ -323,15 +325,11 @@ void main() {
         .single;
     expect(active.amountCents, 350000);
 
-    await revealPlanningKey(tester, const ValueKey('plan-filter-recurring'));
-    await tester.tap(find.byKey(const ValueKey('plan-filter-recurring')));
-    await tester.pumpAndSettle();
-    await revealPlanningKey(
+    await openDetails(tester);
+    await tapInDetails(
       tester,
-      ValueKey('planning-entry:rule:${active.id}'),
+      find.byKey(ValueKey('planning-entry:rule:${active.id}')),
     );
-    await tester.tap(find.byKey(ValueKey('planning-entry:rule:${active.id}')));
-    await tester.pumpAndSettle();
     await tester.ensureVisible(
       find.byKey(const ValueKey('recurring-event-delete')),
     );
@@ -369,7 +367,7 @@ void main() {
 
     expect(find.text('有 1 条旧计划无法自动转换'), findsNothing);
     expect(session.planMigration.pending, isEmpty);
-    expect(find.text('浮动时间'), findsNothing);
+    // 旧计划丢弃后不再出现在明细列表里；它的流水不再进关键节点由数量断言覆盖。
   });
 
   test('伴生攒钱计划保留 servesBudgetId', () async {
@@ -440,7 +438,9 @@ void main() {
     await tester.pumpAndSettle();
 
     final envelope = session.budgetNow.envelopes.single;
-    await tester.tap(
+    await openDetails(tester);
+    await tapInDetails(
+      tester,
       find.byKey(
         ValueKey(
           'budget-row:${envelope.planId}:'
@@ -448,7 +448,6 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('expense-plan-add-item')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -511,9 +510,10 @@ void main() {
       ),
     );
     await pumpOverview(tester, session);
-    await revealPlanningKey(tester, ValueKey('plan-card:$rootId'));
+    await openDetails(tester);
     final card = find.byKey(ValueKey('plan-card:$rootId'));
-
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
     await tester.longPress(card);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('plan-action-edit')));
@@ -559,11 +559,31 @@ void main() {
     await tester.pumpAndSettle();
 
     final planId = session.planView.summaries.single.plan.id;
-    await revealPlanningKey(tester, ValueKey('plan-card:$planId'));
+    await openDetails(tester);
+    await tester.ensureVisible(find.byKey(ValueKey('plan-card:$planId')));
+    await tester.pumpAndSettle();
     await tester.longPress(find.byKey(ValueKey('plan-card:$planId')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('plan-action-edit')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
   });
+}
+
+/// 打开规划页底部的「全部计划明细」浮层。
+Future<void> openDetails(WidgetTester tester) async {
+  final entry = find.byKey(const ValueKey('planning-details-entry'));
+  await revealPlanningKey(tester, const ValueKey('planning-details-entry'));
+  await tester.ensureVisible(entry);
+  await tester.pumpAndSettle();
+  await tester.tap(entry);
+  await tester.pumpAndSettle();
+}
+
+/// 在明细浮层里点到某个计划卡 / 预算行 / 周期条目。
+Future<void> tapInDetails(WidgetTester tester, Finder target) async {
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
 }

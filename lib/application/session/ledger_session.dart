@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import '../../core/clock.dart';
+import '../../domain/derive_spending_plan.dart';
+import '../../domain/model/spending_plan_view.dart';
 import '../../domain/derive.dart';
 import '../../domain/derive_budget.dart';
 import '../../domain/derive_cash_timeline.dart';
@@ -317,6 +319,26 @@ final class LedgerSession {
         accountTrackingEnabled: _config.accountTrackingEnabled,
         windowStart: from,
       );
+
+  /// 规划页的支出规划：可支配起点、最多可支出与关键节点。
+  SpendingPlanView spendingPlan({
+    String? planId,
+    required DateTime rangeStart,
+    required DateTime rangeEnd,
+    List<SpendingPlanDraft> drafts = const [],
+    Map<String, int> amountOverrides = const {},
+  }) => deriveSpendingPlan(
+    evidence: _evidence,
+    ledger: _view,
+    planning: _planning,
+    now: now,
+    accountTrackingEnabled: _config.accountTrackingEnabled,
+    scopePlanId: planId,
+    rangeStart: rangeStart,
+    rangeEnd: rangeEnd,
+    drafts: drafts,
+    amountOverrides: amountOverrides,
+  );
 
   /// 应用默认账户变了之后重跑派生：未读流水要按新的默认账户显示。
   Future<void> setAppDefaults(Map<String, String> defaults) async {

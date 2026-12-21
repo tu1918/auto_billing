@@ -129,6 +129,7 @@ final class BudgetPlanVersion {
     required this.direction,
     required this.scope,
     required this.allocatedCents,
+    this.floorCents,
     this.categoryId,
     this.rolloverPolicy = BudgetRolloverPolicy.none,
     this.endDate,
@@ -137,6 +138,14 @@ final class BudgetPlanVersion {
   }) {
     if (allocatedCents < 0) {
       throw ArgumentError.value(allocatedCents, 'allocatedCents', '预算不能为负');
+    }
+    final floor = floorCents;
+    if (floor != null && (floor < 0 || floor > allocatedCents)) {
+      throw ArgumentError.value(
+        floor,
+        'floorCents',
+        '预算下限必须在 0 与上限之间',
+      );
     }
     if (scope == BudgetScope.category &&
         (categoryId == null || categoryId!.trim().isEmpty)) {
@@ -161,6 +170,10 @@ final class BudgetPlanVersion {
   final PlanDirection direction;
   final BudgetScope scope;
   final int allocatedCents;
+
+  /// 硬占位下限：规划里当作必花的额度。为空表示只有一个数字，
+  /// 整笔 [allocatedCents] 都按硬占位处理。
+  final int? floorCents;
   final String? categoryId;
   final BudgetRolloverPolicy rolloverPolicy;
   final DateTime? endDate;
@@ -177,6 +190,7 @@ final class BudgetPlanVersion {
     'direction': direction.name,
     'scope': scope.name,
     'allocatedCents': allocatedCents,
+    if (floorCents != null) 'floorCents': floorCents,
     if (categoryId != null) 'categoryId': categoryId,
     'rolloverPolicy': rolloverPolicy.name,
     if (endDate != null) 'endDate': endDate!.toIso8601String(),
@@ -190,6 +204,7 @@ final class BudgetPlanVersion {
         direction: PlanDirection.values.byName(json['direction']! as String),
         scope: BudgetScope.values.byName(json['scope']! as String),
         allocatedCents: json['allocatedCents']! as int,
+        floorCents: json['floorCents'] as int?,
         categoryId: json['categoryId'] as String?,
         rolloverPolicy:
             BudgetRolloverPolicy.values.asNameMap()[json['rolloverPolicy']] ??
