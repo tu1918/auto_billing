@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -116,7 +115,7 @@ final class PageToolbar extends StatelessWidget {
     this.popoverWidth = 336,
     this.popoverLabel,
     this.extraItem,
-    this.extraProgress,
+    this.showExtraItem = false,
   });
 
   final List<PageTool> pinned;
@@ -150,11 +149,8 @@ final class PageToolbar extends StatelessWidget {
   /// 玻璃弹层，而不是在药丸旁边另起一颗独立玻璃钮。
   final GlassButtonGroupItem Function(VoidCallback openPopover)? extraItem;
 
-  /// 额外项的出现进度：0 是完全收起，1 是完全出现。
-  ///
-  /// 进度由页面的滚动位置驱动，所以额外项淡入、缩放、滑入与药丸变宽
-  /// 都是连续的，而不是两处控件硬换。
-  final ValueListenable<double>? extraProgress;
+  /// 额外项是否出现；和回顶键共用同一套 220ms 展开/收起过渡。
+  final bool showExtraItem;
 
   /// 顶栏浮层控件的统一图标尺寸。
   ///
@@ -422,7 +418,7 @@ final class PageToolbar extends StatelessWidget {
             extraItems: extraItem == null
                 ? const <GlassButtonGroupItem>[]
                 : [extraItem!(popoverToggle ?? () {})],
-            extraProgress: extraProgress,
+            showExtraItem: showExtraItem,
             iconSize: iconSize,
             itemPadding: itemPadding,
             itemExtent: itemExtent,
@@ -478,14 +474,15 @@ final class PageToolbar extends StatelessWidget {
   }
 }
 
-/// 单颗玻璃药丸，回顶键在右侧按需展开。
+/// 单颗玻璃药丸，回顶键与额外项按需展开。
 ///
 /// 回顶键与常用工具始终属于同一颗 [GlassButtonGroup]，所以按压时膨胀的是
 /// 一整片玻璃，而不是相邻的两片独立玻璃。展开/收起时只改变药丸的可见宽度，
 /// 完成后不再裁切，按压膨胀可以画出槽位。
 ///
-/// 「收起时才出现」的额外项（例如规划页的时间范围按钮）与回顶键一样
-/// 住在这颗药丸里：出现与收起都带淡入淡出，药丸宽度连续变化。
+/// 「收起时才出现」的额外项（例如规划页的时间范围按钮）和回顶键走同一套
+/// 220ms 展开节奏、同一条淡入与缩放曲线，页面里不会再出现按滚动进度
+/// 半透明挂在顶栏上的「幽灵按钮」。
 final class _AnimatedSinglePill extends StatefulWidget {
   const _AnimatedSinglePill({
     super.key,
@@ -495,7 +492,7 @@ final class _AnimatedSinglePill extends StatefulWidget {
     required this.onScrollToTop,
     required this.toolItems,
     required this.extraItems,
-    required this.extraProgress,
+    required this.showExtraItem,
     required this.iconSize,
     required this.itemPadding,
     required this.itemExtent,
@@ -512,11 +509,8 @@ final class _AnimatedSinglePill extends StatefulWidget {
   /// 收起时才出现的额外项；它们排在药丸最左边。
   final List<GlassButtonGroupItem> extraItems;
 
-  /// 额外项的出现进度：0 完全收起，1 完全出现。
-  ///
-  /// 进度来自页面的滚动位置，所以按钮的淡入、缩放、滑入与药丸变宽
-  /// 由同一条进度驱动，交接是连续的。
-  final ValueListenable<double>? extraProgress;
+  /// 额外项是否出现；和回顶键共用同一套展开/收起过渡。
+  final bool showExtraItem;
 
   final double iconSize;
   final EdgeInsetsGeometry itemPadding;
@@ -538,6 +532,12 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
   late final Animation<double> _iconScale;
   late bool _scrollTopMounted;
 
+  late final AnimationController _extraController;
+  late final CurvedAnimation _extraOpacity;
+  late final CurvedAnimation _extraScaleCurve;
+  late final Animation<double> _extraScale;
+  late bool _extraMounted;
+
   @override
   void initState() {
     super.initState();
@@ -556,12 +556,35 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
       curve: Curves.easeOutBack,
     );
     _iconScale = Tween<double>(begin: 0.82, end: 1).animate(_iconScaleCurve);
+
+    _extraMounted = widget.showExtraItem;
+    _extraController = AnimationController(
+      vsync: this,
+      duration: _duration,
+      value: widget.showExtraItem ? 1 : 0,
+    )..addStatusListener(_handleExtraStatus);
+    _extraOpacity = CurvedAnimation(
+      parent: _extraController,
+      curve: Curves.easeOutCubic,
+    );
+    _extraScaleCurve = CurvedAnimation(
+      parent: _extraController,
+      curve: Curves.easeOutBack,
+    );
+    _extraScale = Tween<double>(begin: 0.82, end: 1).animate(_extraScaleCurve);
   }
 
   void _handleStatus(AnimationStatus status) {
     if (status != AnimationStatus.dismissed) return;
     if (_scrollTopMounted && !widget.showScrollTop) {
       setState(() => _scrollTopMounted = false);
+    }
+  }
+
+  void _handleExtraStatus(AnimationStatus status) {
+    if (status != AnimationStatus.dismissed) return;
+    if (_extraMounted && !widget.showExtraItem) {
+      setState(() => _extraMounted = false);
     }
   }
 
@@ -576,6 +599,14 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
         _controller.reverse();
       }
     }
+    if (widget.showExtraItem != oldWidget.showExtraItem) {
+      if (widget.showExtraItem) {
+        setState(() => _extraMounted = true);
+        _extraController.forward();
+      } else {
+        _extraController.reverse();
+      }
+    }
   }
 
   @override
@@ -583,6 +614,9 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
     _iconOpacity.dispose();
     _iconScaleCurve.dispose();
     _controller.dispose();
+    _extraOpacity.dispose();
+    _extraScaleCurve.dispose();
+    _extraController.dispose();
     super.dispose();
   }
 
@@ -598,75 +632,33 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
     );
   }
 
-  /// 额外项跟着进度淡入、缩放并从页面内容那一侧滑进顶栏。
-  ///
-  /// 进度是滚动给的连续值，所以这里不再等一个计时动画：药丸长出来多少，
-  /// 按钮就亮起来多少，两处是同一条进度。
-  ///
-  /// 按钮的槽位本身随进度变宽：药丸的玻璃跟着槽位一起长，按钮不会被
-  /// 药丸正在生长的那条边切掉半张脸。
-  List<GlassButtonGroupItem> _extraItems(double progress) {
-    // 图标等自己的槽位长出来再亮起来。
-    final opacity = ((progress - 0.35) / 0.4).clamp(0.0, 1.0);
-    final scale = Curves.easeOutBack.transform(progress);
-    // 从页面内容那一侧滑进顶栏：看起来像它从下方走上来。
-    final slide =
-        const Offset(0.32, 0.32) *
-        (1 - Curves.easeOutCubic.transform(progress));
+  /// 额外项和回顶键共用同一条过渡：淡入淡出 + 缩放，不再自己按滚动进度
+  /// 计算透明度或滑入位移。
+  List<GlassButtonGroupItem> _extraItems() {
     return [
       for (final item in widget.extraItems)
         if (item.menuItems != null)
           item
         else
           GlassButtonGroupItem(
-            icon: SizedBox(
-              width: widget.iconSize * progress,
-              height: widget.iconSize,
-              child: OverflowBox(
-                alignment: Alignment.center,
-                maxWidth: widget.iconSize,
-                maxHeight: widget.iconSize,
-                child: Opacity(
-                  opacity: opacity,
-                  child: Transform.scale(
-                    scale: scale,
-                    child: Transform.translate(offset: slide, child: item.icon),
-                  ),
-                ),
-              ),
+            icon: FadeTransition(
+              opacity: _extraOpacity,
+              child: ScaleTransition(scale: _extraScale, child: item.icon),
             ),
             label: item.label,
-            // 还没亮透时不接点击：看不见的按钮不该抢手势。
-            enabled: item.enabled && opacity > 0,
+            enabled: item.enabled,
             onTap: item.onTap,
           ),
     ];
   }
 
-  /// 额外项的出现进度；没有额外项时恒为 0。
-  double get _extraValue => (widget.extraProgress?.value ?? 0).clamp(0.0, 1.0);
-
-  /// 额外项占的宽度：槽位随进度从内边距长到一整格。
-  ///
-  /// 玻璃药丸的宽度按这个值算，所以药丸的形状与按钮始终是一起长的。
-  double get _extraWidth {
-    if (widget.extraItems.isEmpty) return 0;
-    final slot =
-        widget.itemExtent - widget.iconSize + widget.iconSize * _extraValue;
-    return slot * widget.extraItems.length;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final listenables = <Listenable>[_controller];
-    final extraListenable = widget.extraProgress;
-    if (extraListenable != null) listenables.add(extraListenable);
     return AnimatedBuilder(
-      animation: Listenable.merge(listenables),
+      animation: Listenable.merge([_controller, _extraController]),
       builder: (context, _) {
-        final progress = _extraValue;
         final items = [
-          if (progress > 0) ..._extraItems(progress),
+          if (_extraMounted) ..._extraItems(),
           ...widget.toolItems,
           if (_scrollTopMounted) _scrollTopItem(),
         ];
@@ -675,13 +667,19 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
         final scrollTopProgress = Curves.easeOutCubic.transform(
           _controller.value,
         );
+        final extraProgress = Curves.easeOutCubic.transform(
+          _extraController.value,
+        );
         final width =
-            widget.itemExtent * (widget.toolItems.length + scrollTopProgress) +
-            _extraWidth;
-        // 玻璃也跟着淡入：药丸从无到有是长出来的，不是啪地冒出来。
-        final glassFade = widget.extraItems.isEmpty
+            widget.itemExtent *
+            (widget.toolItems.length +
+                scrollTopProgress +
+                extraProgress * widget.extraItems.length);
+        // 玻璃也跟着淡入：只有额外项的药丸从无到有是长出来的，不是啪地
+        // 冒出来；常驻工具的药丸（首页「我的」）玻璃始终完整。
+        final glassFade = widget.toolItems.isNotEmpty
             ? 1.0
-            : (progress * 4).clamp(0.0, 1.0);
+            : (widget.extraItems.isEmpty ? 1.0 : extraProgress);
         final settings = glassFade >= 1
             ? widget.settings
             : widget.settings.copyWith(
@@ -703,8 +701,8 @@ final class _AnimatedSinglePillState extends State<_AnimatedSinglePill>
           maxWidth: double.infinity,
           child: group,
         );
-        // 只在回顶键展开的过程中裁切；静止后放开裁切，让按压膨胀画出槽位。
-        if (_controller.isAnimating) {
+        // 只在展开/收起的过程中裁切；静止后放开裁切，让按压膨胀画出槽位。
+        if (_controller.isAnimating || _extraController.isAnimating) {
           content = ClipRect(child: content);
         }
         return SizedBox(

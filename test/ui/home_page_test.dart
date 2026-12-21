@@ -683,7 +683,11 @@ void main() {
     expect(find.text('12月1日 – 12月31日'), findsWidgets);
   });
 
-  testWidgets('规划页的日历按钮跟着滚动进度连续长出来', (tester) async {
+  testWidgets('规划页的日历按钮和首页回顶键用同一套阈值展开', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final (session, _) = await planningSession();
     await pumpHome(tester, session);
 
@@ -692,35 +696,14 @@ void main() {
     // 还没滚动时顶栏没有日历按钮。
     expect(find.byKey(const ValueKey('planning-range-navbar')), findsNothing);
 
-    // 滑一段：按钮已经在药丸里，但只亮了一半，不是硬换。
-    var half = 0.0;
-    for (var i = 0; i < 6 && half <= 0; i++) {
-      await tester.drag(
-        find.byKey(const ValueKey('planning-summary-calendar-card')),
-        const Offset(0, -30),
-      );
-      await tester.pump();
-      if (find
-          .byKey(const ValueKey('planning-range-navbar'))
-          .evaluate()
-          .isEmpty) {
-        continue;
-      }
-      half = tester
-          .widget<Opacity>(
-            find
-                .ancestor(
-                  of: find.byKey(const ValueKey('planning-range-navbar')),
-                  matching: find.byType(Opacity),
-                )
-                .first,
-          )
-          .opacity;
-    }
-    expect(half, greaterThan(0));
-    expect(half, lessThan(1));
-
-    // 同一段滚动里，页面顶上的药丸也在化掉：两处共用一条进度。
+    // 没越过滚动阈值：顶栏不挂半透明的「幽灵」日历按钮。
+    await tester.drag(
+      find.byKey(const ValueKey('planning-summary-calendar-card')),
+      const Offset(0, -60),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('planning-range-navbar')), findsNothing);
+    // 页面顶上的药丸仍跟着滚动淡出，只是范围入口还没交给顶栏。
     final fade = tester.widget<Opacity>(
       find
           .descendant(
@@ -731,23 +714,32 @@ void main() {
     );
     expect(fade.opacity, lessThan(1));
 
-    // 滑到底：按钮完全亮起。
+    // 越过阈值：和首页回顶键一样用 220ms 过渡展开，中间态连续爬升。
+    final leading = find.byKey(const ValueKey('page-toolbar-leading'));
     await tester.drag(
       find.byKey(const ValueKey('planning-summary-calendar-card')),
       const Offset(0, -400),
     );
-    await tester.pumpAndSettle();
-    final full = tester
-        .widget<Opacity>(
-          find
-              .ancestor(
-                of: find.byKey(const ValueKey('planning-range-navbar')),
-                matching: find.byType(Opacity),
-              )
-              .first,
-        )
-        .opacity;
-    expect(full, 1);
+    final ramp = <double>[];
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      ramp.add(tester.getSize(leading).width);
+    }
+    expect(ramp.last, 88);
+    expect(
+      ramp.where((w) => w > 0 && w < 88).length,
+      greaterThanOrEqualTo(2),
+      reason: 'ramp=$ramp',
+    );
+    expect(
+      find.descendant(of: leading, matching: find.byType(FadeTransition)),
+      findsWidgets,
+    );
+    expect(
+      find.descendant(of: leading, matching: find.byType(ScaleTransition)),
+      findsWidgets,
+    );
+    expect(find.byKey(const ValueKey('planning-range-navbar')), findsOneWidget);
   });
 
   testWidgets('规划页的时间范围按钮与回顶键住在同一颗药丸里', (tester) async {
