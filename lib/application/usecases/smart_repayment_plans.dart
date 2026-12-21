@@ -20,6 +20,9 @@ final class SmartRepaymentPlanUseCase {
     int? dueDay,
     String handlerId = defaultStatementCutoffRuleId,
     String? accountId,
+
+    /// 新建计划时的内置类型标识；已有计划保留原 providerId。
+    String? providerId,
     bool archived = false,
   }) async {
     final name = title.trim();
@@ -66,7 +69,7 @@ final class SmartRepaymentPlanUseCase {
           profileId: configuredId,
           accountId: targetAccountId ?? 'acct:smart-repayment:$configuredId',
           title: name,
-          providerId: existing?.providerId ?? 'custom',
+          providerId: existing?.providerId ?? providerId ?? 'custom',
           direction: existing?.direction ?? SmartRepaymentDirection.payable,
           handlerId: handlerId,
           statementDay: statementDay,

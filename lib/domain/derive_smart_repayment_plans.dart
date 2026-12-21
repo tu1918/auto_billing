@@ -35,7 +35,13 @@ SmartRepaymentPlanView deriveSmartRepaymentPlanView({
           statementDay: decision.statementDay,
           dueDay: decision.dueDay,
           archived: decision.archived,
-          builtIn: existing?.builtIn ?? false,
+          builtIn:
+              existing?.builtIn ??
+              (builtInSmartRepaymentPlanProfileById(decision.profileId) !=
+                      null ||
+                  builtInSmartRepaymentPlanProfiles.any(
+                    (item) => item.providerId == decision.providerId,
+                  )),
         );
       case SmartRepaymentRecorded():
         (paymentRecordsByProfile[decision.profileId] ??= []).add(
