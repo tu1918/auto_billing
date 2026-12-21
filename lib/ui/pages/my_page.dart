@@ -1,11 +1,17 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../theme/brand_colors.dart';
+import '../theme/ledger_theme.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/settings_badge_icon.dart';
 
-/// 「我的」：把原来散在托盘与设置里的管理入口收拢到一页。
+/// 「我的」：账本管理与应用设置的入口页。
+///
+/// 版式沿用设置页：同组入口共用一张圆角卡片，单独成项的入口用药丸卡片；
+/// 每行只保留图标块、标题与 chevron，不放多余的说明文本。
 final class MyPage extends StatelessWidget {
   const MyPage({
     super.key,
@@ -24,94 +30,119 @@ final class MyPage extends StatelessWidget {
   final VoidCallback onOpenSettings;
   final bool showAccounts;
 
+  Widget _entry(
+    BuildContext context, {
+    required Key key,
+    required IconData icon,
+    required Color color,
+    required String title,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    return LedgerListTile(
+      key: key,
+      leading: SettingsBadgeIcon(icon, color),
+      title: Text(title, style: theme.settingsCardTitle),
+      trailing: const Icon(Icons.chevron_right),
+      dense: true,
+      onTap: onTap,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget entry({
-      required Key key,
-      required IconData icon,
-      required String title,
-      required String subtitle,
-      required VoidCallback onTap,
-    }) => LedgerListTile(
-      key: key,
-      leading: Icon(icon, color: theme.colorScheme.primary),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: onTap,
-    );
+    final spacing = context.ledgerSpacing;
     final entries = <Widget>[
-      entry(
+      _entry(
+        context,
         key: const ValueKey('my-plans'),
         icon: Icons.assignment_outlined,
+        color: SettingsIconColors.teal,
         title: '计划管理',
-        subtitle: '收入计划、支出计划分开管理',
         onTap: onOpenPlans,
       ),
-      entry(
+      _entry(
+        context,
         key: const ValueKey('my-debts'),
         icon: Icons.handshake_outlined,
+        color: SettingsIconColors.orange,
         title: '债务往来',
-        subtitle: '往来对象，按债权 / 债务 / 无债切换',
         onTap: onOpenDebts,
       ),
-      entry(
+      _entry(
+        context,
         key: const ValueKey('my-recurring'),
         icon: Icons.event_repeat_outlined,
+        color: SettingsIconColors.purple,
         title: '周期管理',
-        subtitle: '工资、房租、订阅等重复收支',
         onTap: onOpenRecurring,
       ),
       if (showAccounts)
-        entry(
+        _entry(
+          context,
           key: const ValueKey('my-accounts'),
           icon: Icons.account_balance_wallet_outlined,
+          color: SettingsIconColors.blue,
           title: '账户管理',
-          subtitle: '总资产、账户与待补回',
           onTap: onOpenAccounts,
         ),
-      entry(
-        key: const ValueKey('my-settings'),
-        icon: Icons.settings_outlined,
-        title: '设置',
-        subtitle: '外观、自动记账、数据与隐私',
-        onTap: onOpenSettings,
-      ),
     ];
+    final ledgerRows = <Widget>[];
+    for (final (index, entry) in entries.indexed) {
+      if (index > 0) {
+        ledgerRows.add(
+          Divider(
+            height: 1,
+            indent: 72,
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+          ),
+        );
+      }
+      ledgerRows.add(entry);
+    }
     return Scaffold(
       key: const ValueKey('my-page'),
       appBar: const LedgerAppBar(title: Text('我的')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+        padding: EdgeInsets.fromLTRB(
+          spacing.pagePadding,
+          8,
+          spacing.pagePadding,
+          40,
+        ),
         children: [
-          Text(
-            '管理计划、往来对象与周期；每一页右上角的「更多操作」可以把这一页加入常驻托盘。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 12),
+          const _MySectionHeader('账本'),
+          LedgerGlassCard(child: Column(children: ledgerRows)),
+          const _MySectionHeader('应用'),
           LedgerGlassCard(
-            child: Column(
-              children: [
-                for (final (index, tile) in entries.indexed) ...[
-                  if (index > 0)
-                    Divider(
-                      height: 1,
-                      indent: 18,
-                      endIndent: 14,
-                      color: theme.colorScheme.outlineVariant.withValues(
-                        alpha: 0.4,
-                      ),
-                    ),
-                  tile,
-                ],
-              ],
+            pill: true,
+            child: _entry(
+              context,
+              key: const ValueKey('my-settings'),
+              icon: Icons.settings_outlined,
+              color: SettingsIconColors.gray,
+              title: '设置',
+              onTap: onOpenSettings,
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _MySectionHeader extends StatelessWidget {
+  const _MySectionHeader(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+      child: Text(title, style: theme.settingsSection),
     );
   }
 }

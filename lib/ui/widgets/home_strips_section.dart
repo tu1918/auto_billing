@@ -93,7 +93,7 @@ class HomeStripsSection extends StatelessWidget {
           onTap: onOpenReceivables,
         ),
     ];
-    // 编辑入口统一收在首页顶栏的「更多工具」里；没有可提醒的数字时
+    // 编辑入口统一收在首页顶栏的「更多操作」里；没有可提醒的数字时
     // 整块收起，避免留下一个只有重复操作的空卡。
     if (rows.isEmpty) return const SizedBox.shrink();
 

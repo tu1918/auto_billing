@@ -469,16 +469,15 @@ Future<void> scrollHomeTo(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
 }
 
-/// 打开顶栏「更多工具」菜单（collapsed PageToolbar 的触发钮）。
+/// 打开顶栏「更多操作」菜单（collapsed PageToolbar 的触发钮）。
 Future<void> openMoreTools(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
   await tester.pumpAndSettle();
 }
 
-/// 首页右上角「更多操作 → 我的」。
+/// 首页左上角「我的」入口。
 Future<void> openMyPage(WidgetTester tester) async {
-  await openMoreTools(tester);
-  await tester.tap(find.byKey(const ValueKey('page-tool-item-mine')));
+  await tester.tap(find.byKey(const ValueKey('page-tool-mine')));
   await tester.pumpAndSettle();
 }
 
@@ -1534,7 +1533,7 @@ void main() {
     }
   });
 
-  testWidgets('回顶键占左侧药丸一格，按压时整体膨胀', (tester) async {
+  testWidgets('左上角固定我的，回顶键长进同一颗药丸', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1553,10 +1552,24 @@ void main() {
       of: leading,
       matching: find.byType(GlassButtonGroup),
     );
-    // 首页左上角现在只留回顶键一颗：它独占一颗玻璃壳，按压整颗膨胀。
+    // 首页左上角常驻「我的」，滚动后回顶键长进同一颗药丸，共两格。
     expect(groups, findsOneWidget);
-    expect(tester.widget<GlassButtonGroup>(groups).items!.length, 1);
-    expect(tester.getSize(groups), const Size(44, 44));
+    expect(tester.widget<GlassButtonGroup>(groups).items!.length, 2);
+    expect(
+      find.descendant(
+        of: leading,
+        matching: find.byKey(const ValueKey('page-tool-mine')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: leading,
+        matching: find.byKey(const ValueKey('page-tool-scrollTop')),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.getSize(groups), const Size(88, 44));
   });
 
   testWidgets('返回顶部按钮带过渡出现，标题始终居中', (tester) async {
@@ -1570,21 +1583,21 @@ void main() {
     final leading = find.byKey(const ValueKey('page-toolbar-leading'));
     // 回顶钮在展开/收起期间保持挂载，靠药丸宽度、透明度、缩放过渡出现；
     // 若改成条件插入，按钮就会是硬切。这里用中间态证明它真的在插值。
-    // 首页左上角没有常驻工具：未滚动时这颗药丸宽度为 0。
-    expect(tester.getSize(leading).width, 0);
+    // 首页左上角常驻「我的」：未滚动时这颗药丸宽 44，回顶键展开后到 88。
+    expect(tester.getSize(leading).width, 44);
 
     final scrollView = find.byType(CustomScrollView).hitTestable().first;
     await tester.drag(scrollView, const Offset(0, -320));
     // 逐帧采样：宽度必须连续爬升，中间出现严格介于隐藏态与展开态之间的值，
-    // 才说明按钮是过渡出现的。若是条件插入或瞬变，只会看到 0 直接跳 44。
+    // 才说明按钮是过渡出现的。若是条件插入或瞬变，只会看到 44 直接跳 88。
     final ramp = <double>[];
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 20));
       ramp.add(tester.getSize(leading).width);
     }
-    expect(ramp.first, greaterThanOrEqualTo(0));
-    expect(ramp.last, 44);
-    final between = ramp.where((w) => w > 0 && w < 44);
+    expect(ramp.first, greaterThanOrEqualTo(44));
+    expect(ramp.last, 88);
+    final between = ramp.where((w) => w > 44 && w < 88);
     expect(between.length, greaterThanOrEqualTo(2), reason: 'ramp=$ramp');
     // 渐显与缩放层存在，按钮才会淡入而不是硬出现。
     expect(
@@ -1604,12 +1617,12 @@ void main() {
       shrink.add(tester.getSize(leading).width);
     }
     expect(
-      shrink.where((w) => w < 44 && w > 0).length,
+      shrink.where((w) => w < 88 && w > 44).length,
       greaterThanOrEqualTo(2),
       reason: 'shrink=$shrink',
     );
     await tester.pumpAndSettle();
-    expect(tester.getSize(leading).width, 0);
+    expect(tester.getSize(leading).width, 44);
   });
 
   testWidgets('首页滚动后回顶钮出现且标题保持居中', (tester) async {
@@ -1676,10 +1689,18 @@ void main() {
     );
     expect(tester.getCenter(title).dx, closeTo(195, 0.5));
     expect(find.byKey(const ValueKey('page-toolbar')), findsOneWidget);
-    // 首页左上角不再放设置：回顶前这颗药丸宽度为 0；搜索和报表都在右上角。
+    // 首页左上角固定放「我的」入口；搜索和报表都在右上角。
+    expect(
+      find.byKey(const ValueKey('page-tool-mine')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('page-tool-mine'))).dx,
+      lessThan(195),
+    );
     expect(
       tester.getSize(find.byKey(const ValueKey('page-toolbar-leading'))).width,
-      0,
+      44,
     );
     expect(
       tester.getCenter(find.byKey(const ValueKey('page-tool-txnSearch'))).dx,
@@ -1691,7 +1712,7 @@ void main() {
     );
   });
 
-  testWidgets('首页左上角不再有设置入口，右上角是搜索、报表与更多操作', (tester) async {
+  testWidgets('首页左上角固定是我的，更多操作只列本页动作', (tester) async {
     usePhoneHeight(tester);
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);
@@ -1700,6 +1721,7 @@ void main() {
     await pumpHome(tester, session, uiPrefs: prefs);
 
     expect(find.byKey(const ValueKey('page-tool-openSettings')), findsNothing);
+    expect(find.byKey(const ValueKey('page-tool-mine')), findsOneWidget);
     expect(find.byKey(const ValueKey('page-tool-txnSearch')), findsOneWidget);
     expect(find.byKey(const ValueKey('page-tool-report')), findsOneWidget);
 
@@ -1711,6 +1733,23 @@ void main() {
       find.byKey(const ValueKey('page-tool-report')),
     ).dx;
     expect(searchX, lessThan(reportX));
+
+    // 「更多操作」只放首页自己的动作：批量、对账待办、编辑提示条；
+    // 页面入口（我的）与全局入口（周期性收支、主题编辑、导入账单）都不在这里。
+    await openMoreTools(tester);
+    expect(find.byKey(const ValueKey('page-tool-item-mine')), findsNothing);
+    expect(find.byKey(const ValueKey('page-tool-item-batch')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('page-tool-item-notifications')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('page-tool-item-editStrips')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('page-tool-item-recurring')), findsNothing);
+    expect(find.byKey(const ValueKey('page-tool-item-themeEdit')), findsNothing);
+    expect(find.byKey(const ValueKey('page-tool-item-import')), findsNothing);
   });
 
   testWidgets('收支卡底部展示预算进度和今日可用预算', (tester) async {
@@ -1939,6 +1978,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(hasTab('accounts'), isTrue);
     expect(hasTab('settings'), isFalse);
+  });
+
+  testWidgets('设置已加入托盘时，从我的进入会退回首页并切到设置页签', (tester) async {
+    usePhoneHeight(tester);
+    final session = await sessionWith(sampleOps());
+    final prefs = await trayPrefs({TrayPage.settings});
+    await pumpHome(tester, session, uiPrefs: prefs);
+
+    await openMyPage(tester);
+    await tester.tap(find.byKey(const ValueKey('my-settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('my-page')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-list')), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('设置')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('窄屏下加入托盘的页签与记一笔不溢出', (tester) async {
@@ -3340,7 +3397,7 @@ void main() {
     expect(find.byKey(const ValueKey('page-tool-trigger')), findsOneWidget);
   });
 
-  testWidgets('右上角工具栏可以打开主题编辑', (tester) async {
+  testWidgets('更多操作不含主题编辑，主题编辑归位设置页托盘动作', (tester) async {
     final session = await sessionWith(sampleOps());
     final prefs = await trayPrefs({TrayPage.accounts, TrayPage.settings});
     final captured = <(ThemePageKind, ThemeComponentKind?)>[];
@@ -3351,13 +3408,17 @@ void main() {
       onStartThemeEdit: (page, kind) => captured.add((page, kind)),
     );
 
-    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('page-tool-item-themeEdit')));
+    await openMoreTools(tester);
+    expect(find.byKey(const ValueKey('page-tool-item-themeEdit')), findsNothing);
+    await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
 
-    expect(captured, [(ThemePageKind.home, null)]);
-    expect(find.byKey(const ValueKey('page-tool-trigger')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tray-tab-settings')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tray-action')));
+    await tester.pumpAndSettle();
+
+    expect(captured, [(ThemePageKind.settings, null)]);
   });
 
   testWidgets('托盘页签读取 navigation 覆盖', (tester) async {
@@ -3655,7 +3716,7 @@ void main() {
     expect(find.byKey(const ValueKey('txn-load-more-hint')), findsNothing);
   });
 
-  testWidgets('更多操作里的「我的」进入五个管理页', (tester) async {
+  testWidgets('左上角「我的」进入五个管理页，更多操作只放本页动作', (tester) async {
     usePhoneHeight(tester);
     final session = await sessionWith(sampleOps());
     final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
@@ -3668,6 +3729,16 @@ void main() {
     expect(find.byKey(const ValueKey('my-recurring')), findsOneWidget);
     expect(find.byKey(const ValueKey('my-accounts')), findsOneWidget);
     expect(find.byKey(const ValueKey('my-settings')), findsOneWidget);
+    // 设置页式分组：账本入口共用一张卡片，设置单独一张药丸卡片。
+    expect(find.text('账本'), findsOneWidget);
+    expect(find.text('应用'), findsOneWidget);
+    // 不保留说明文本与每行副标题。
+    expect(find.textContaining('加入常驻托盘'), findsNothing);
+    expect(find.text('收入计划、支出计划分开管理'), findsNothing);
+    expect(find.text('往来对象，按债权 / 债务 / 无债切换'), findsNothing);
+    expect(find.text('工资、房租、订阅等重复收支'), findsNothing);
+    expect(find.text('总资产、账户与待补回'), findsNothing);
+    expect(find.text('外观、自动记账、数据与隐私'), findsNothing);
 
     // 计划管理：收入计划与支出计划分开两个页签。
     await tester.tap(find.byKey(const ValueKey('my-plans')));
@@ -3707,11 +3778,20 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    // 周期管理：空态 + 新建入口。
+    // 周期管理：空态 + 新建入口；本月周期性收支是本页动作，收在更多操作里。
     await tester.tap(find.byKey(const ValueKey('my-recurring')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('recurring-add')), findsOneWidget);
     expect(find.textContaining('还没有周期事件'), findsOneWidget);
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('recurring-monthly-overview')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('recurring-monthly-overview')));
+    await tester.pumpAndSettle();
+    expect(find.text('本月周期性收支'), findsOneWidget);
   });
 }
 
