@@ -120,4 +120,4 @@ xcrun simctl io "$UDID" screenshot "$SCREENSHOT" >/dev/null
 echo "==> 完成"
 echo "    模拟器 UDID: $UDID"
 echo "    截图: $SCREENSHOT"
-echo "    看效果: open -a Simulator   或直接查看上面的截图"
+echo "    看效果: open -a DeviceHub   或直接查看上面的截图"

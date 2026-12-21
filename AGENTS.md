@@ -48,7 +48,7 @@ tool/install_ios_simulator.sh
 脚本会构建、安装、启动 App，并截图到 `/tmp/ios-sim-iPhone-17.png`。随后：
 
 - 打开截图逐屏确认：`open /tmp/ios-sim-iPhone-17.png`
-- 需要真实交互时：`open -a Simulator`，在模拟器里手动点按；重新截图用
+- 需要真实交互时：`open -a DeviceHub`（Xcode 27 起已没有 `Simulator.app`，模拟器画面在 Device Hub 窗口里），在模拟器里手动点按；重新截图用
   ```bash
   xcrun simctl io A5067DAC-5131-4EC0-8F09-B5F386E7C883 screenshot /tmp/now.png
   ```
@@ -65,6 +65,19 @@ tool/install_ios_simulator.sh
 - 深浅色 / 大字体等边界情况若受影响，也要看一眼。
 
 验收不通过时：改代码 → 重新跑 `tool/install_ios_simulator.sh` → 再看截图，不要凭想象宣布完成。
+
+**开发期快速看效果（热重载）**：反复改 UI 时不必每次都重新构建安装，用常驻热重载脚本：
+
+```bash
+tool/dev_sim.sh             # 启动常驻 flutter run（debug），App 在模拟器里跑着
+tool/dev_sim.sh reload      # 改完代码执行：秒级热重载，成功后自动截图到 /tmp/ios-sim-iPhone-17.png
+tool/dev_sim.sh restart     # 热重启
+tool/dev_sim.sh shot [png]  # 手动截图
+tool/dev_sim.sh status      # 查看常驻进程与最近日志
+tool/dev_sim.sh stop        # 停止常驻进程
+```
+
+编译/热重载错误会在 1 秒内报出行号并返回非 0 退出码。`dev_sim.sh` 只用于迭代，最终验收仍以 `tool/install_ios_simulator.sh` 的完整流程为准。
 
 ### 4. 提交
 
@@ -328,7 +341,7 @@ SCREENSHOT=/tmp/flow.png tool/install_ios_simulator.sh
 手动操作：
 
 ```bash
-open -a Simulator                                    # 打开模拟器窗口
+open -a DeviceHub                                   # 打开设备/模拟器窗口（Xcode 27 无 Simulator.app）
 xcrun simctl boot A5067DAC-5131-4EC0-8F09-B5F386E7C883 # 启动（已启动会忽略）
 xcrun simctl io A5067DAC-5131-4EC0-8F09-B5F386E7C883 screenshot /tmp/now.png
 ```
