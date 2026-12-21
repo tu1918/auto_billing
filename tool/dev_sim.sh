@@ -216,7 +216,7 @@ signal_and_wait() {
 }
 
 cmd_reload() {
-  signal_and_wait USR1 'Reloaded [0-9]+ of [0-9]+ libraries' "$DART_FAIL_RE" "热重载"
+  signal_and_wait USR1 'Reloaded ([0-9]+ of [0-9]+ libraries|[0-9]+ libraries)' "$DART_FAIL_RE" "热重载"
 }
 
 cmd_restart() {
