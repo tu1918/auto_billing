@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -80,6 +81,8 @@ final class TxnsView extends StatefulWidget {
     this.summaryView,
     this.onModeChanged,
     this.scrollController,
+    this.visibleDays,
+    this.onLoadMore,
   });
 
   final LedgerView view;
@@ -185,6 +188,15 @@ final class TxnsView extends StatefulWidget {
   /// 宿主统一持有页面滚动位置；未传入时视图自行创建。
   final ScrollController? scrollController;
 
+  /// 按日分组后先露出的最近天数；null 表示全部。
+  ///
+  /// 首页用它做「上拉松手加载更多」：配 [onLoadMore] 一起用，
+  /// 到达底部还有更早的流水时显示提示。
+  final int? visibleDays;
+
+  /// 列表拉到底后继续上拉并松手时回调，用来把 [visibleDays] 放大。
+  final VoidCallback? onLoadMore;
+
   @override
   State<TxnsView> createState() => TxnsViewState();
 }
@@ -219,6 +231,10 @@ class TxnsViewState extends State<TxnsView> {
   String? _reconcileSignature;
 
   bool get _reconciling => _reconcile != null;
+
+  double _loadMorePull = 0;
+  bool _hasMoreDays = false;
+  static const _loadMorePullThreshold = 48.0;
 
   @override
   void initState() {
@@ -765,7 +781,31 @@ class TxnsViewState extends State<TxnsView> {
         link.originalTxnId: [link.originalTxnId, link.refundTxnId],
     };
 
-    final months = groupTxnsByMonth(filtered);
+    final allMonths = groupTxnsByMonth(filtered);
+    final visibleDayLimit = widget.visibleDays;
+    var months = allMonths;
+    var hasMoreDays = false;
+    final totalDayCount = allMonths.fold<int>(
+      0,
+      (sum, month) => sum + month.days.length,
+    );
+    if (visibleDayLimit != null && totalDayCount > visibleDayLimit) {
+      hasMoreDays = true;
+      var remaining = visibleDayLimit;
+      final kept = <TxnMonth>[];
+      for (final month in allMonths) {
+        if (remaining <= 0) break;
+        final days = month.days.take(remaining).toList();
+        remaining -= days.length;
+        kept.add((
+          month: month.month,
+          days: days,
+          txns: [for (final day in days) ...day.txns],
+        ));
+      }
+      months = kept;
+    }
+    _hasMoreDays = hasMoreDays;
     final shownCount = months.fold(
       0,
       (sum, month) =>
@@ -816,7 +856,10 @@ class TxnsViewState extends State<TxnsView> {
       );
     }
 
-    final scrollView = NotificationListener<UserScrollNotification>(
+    final scrollView = NotificationListener<ScrollNotification>(
+      onNotification: _onLoadMoreScroll,
+      child:
+      NotificationListener<UserScrollNotification>(
       onNotification: _onUserScroll,
       child: CustomScrollView(
         controller: _scroll,
@@ -911,10 +954,26 @@ class TxnsViewState extends State<TxnsView> {
                         daySection(month.days[index]),
                   ),
             ],
+          if (hasMoreDays)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Center(
+                  child: Text(
+                    '上拉加载更多',
+                    key: const ValueKey('txn-load-more-hint'),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (widget.footer != null) SliverToBoxAdapter(child: widget.footer),
           SliverToBoxAdapter(child: SizedBox(height: _reconciling ? 88 : 24)),
         ],
       ),
+    ),
     );
     // 汇总视图存在时提供「明细 / 汇总」切换；两侧都用 Offstage 保活，
     // 来回切换不丢筛选与报表周期。
@@ -978,6 +1037,28 @@ class TxnsViewState extends State<TxnsView> {
       categories: widget.view.categories,
       child: content,
     );
+  }
+
+  /// 拉到底后继续上拉、松手时触发加载更早的流水；不到阈值不触发。
+  bool _onLoadMoreScroll(ScrollNotification notification) {
+    if (widget.onLoadMore == null || !_hasMoreDays) return false;
+    final metrics = notification.metrics;
+    if (metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollUpdateNotification) {
+      final over = metrics.pixels - metrics.maxScrollExtent;
+      if (notification.dragDetails != null && over > 0) {
+        _loadMorePull = math.max(_loadMorePull, over);
+      }
+    } else if (notification is OverscrollNotification) {
+      if (notification.dragDetails != null && notification.overscroll > 0) {
+        _loadMorePull += notification.overscroll;
+      }
+    } else if (notification is ScrollEndNotification) {
+      final armed = _loadMorePull >= _loadMorePullThreshold;
+      _loadMorePull = 0;
+      if (armed) widget.onLoadMore?.call();
+    }
+    return false;
   }
 
   void _autoScrollDuringDrag(Offset globalPosition) {
@@ -1398,9 +1479,7 @@ class _EmptyTxns extends StatelessWidget {
       icon: Icons.receipt_long_outlined,
       title: hasAny ? '没有符合条件的流水' : '还没有流水',
       message: hasAny
-          ? onShowAll == null
-                ? '这个时间范围里还没有流水，去「流水」页看全部。'
-                : '换一个时间范围或平台试试。'
+          ? '换一个时间范围或平台试试。'
           : '先在首页导入微信、支付宝、京东或美团账单。',
       actions: hasAny
           ? [

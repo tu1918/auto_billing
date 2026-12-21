@@ -1,6 +1,7 @@
 import '../domain/model/ledger_view.dart';
 import '../domain/model/page_shell.dart';
 import '../domain/model/privacy.dart';
+import '../domain/model/tray_page.dart';
 import '../domain/model/txn_view_mode.dart';
 
 /// 界面主题：跟随系统、白昼或暗夜。
@@ -206,4 +207,9 @@ abstract interface class UiPrefsStore {
   Future<String?> loadHomeStrips();
 
   Future<void> saveHomeStrips(String json);
+
+  /// 用户加入常驻托盘的管理页；首页与规划固定常驻，不在这里。
+  Future<Set<TrayPage>> loadTrayPages();
+
+  Future<void> saveTrayPages(Set<TrayPage> pages);
 }

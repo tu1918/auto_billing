@@ -9,8 +9,6 @@ void main() {
     expect(settings.monthPlannedTransfer, isFalse);
     expect(settings.upcomingDues, isFalse);
     expect(settings.upcomingDays, 7);
-    expect(settings.showCalendar, isFalse);
-    expect(settings.flowPeriod, HomeFlowPeriod.month);
   });
 
   test('HS-02 JSON 往返保持字段', () {
@@ -20,8 +18,6 @@ void main() {
       monthPlannedTransfer: true,
       upcomingDues: true,
       upcomingDays: 14,
-      showCalendar: true,
-      flowPeriod: HomeFlowPeriod.quarter,
     );
     final restored = HomeStripsSettings.fromJsonString(settings.toJsonString());
     expect(restored.monthReceivable, isFalse);
@@ -29,8 +25,19 @@ void main() {
     expect(restored.monthPlannedTransfer, isTrue);
     expect(restored.upcomingDues, isTrue);
     expect(restored.upcomingDays, 14);
-    expect(restored.showCalendar, isTrue);
-    expect(restored.flowPeriod, HomeFlowPeriod.quarter);
+  });
+
+  test('HS-05 旧偏好里的首页日历与流水范围字段被忽略', () {
+    final restored = HomeStripsSettings.fromJsonString(
+      '{"showCalendar": true, "flowPeriod": "year"}',
+    );
+    expect(restored.monthReceivable, isTrue);
+    expect(restored.monthPayable, isTrue);
+    expect(restored.upcomingDays, 7);
+    expect(
+      restored.toJsonString(),
+      const HomeStripsSettings.fallback().toJsonString(),
+    );
   });
 
   test('HS-03 缺字段与越界值回落', () {
@@ -49,6 +56,12 @@ void main() {
 
   test('HS-04 非法 JSON 回落到默认配置', () {
     final restored = HomeStripsSettings.fromJsonString('not-json');
-    expect(restored, const HomeStripsSettings.fallback());
+    expect(restored.monthReceivable, isTrue);
+    expect(restored.monthPayable, isTrue);
+    expect(restored.upcomingDays, 7);
+    expect(
+      restored.toJsonString(),
+      const HomeStripsSettings.fallback().toJsonString(),
+    );
   });
 }

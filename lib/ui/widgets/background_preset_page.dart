@@ -23,6 +23,9 @@ const _pageLabels = {
   ThemePageKind.accounts: '账户',
   ThemePageKind.planning: '规划',
   ThemePageKind.settings: '设置',
+  ThemePageKind.plans: '计划管理',
+  ThemePageKind.debts: '债务往来',
+  ThemePageKind.recurring: '周期管理',
 };
 
 enum _ApplyTarget {

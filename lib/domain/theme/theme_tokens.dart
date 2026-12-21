@@ -31,7 +31,19 @@ enum ThemeComponentKind {
 /// 页面覆盖段的键；与底部主页签一一对应。
 /// `home` 是后来加的首页页签；`reports` 覆盖报表页签，
 /// 枚举名保持不变以兼容旧的主题包数据；`planning` 是规划页签拆出后新加的。
-enum ThemePageKind { home, transactions, accounts, reports, planning, settings }
+/// `transactions` 与 `reports` 在流水页取消后只为兼容旧主题包数据保留。
+/// `plans` / `debts` / `recurring` 是「我的」里的三个管理页。
+enum ThemePageKind {
+  home,
+  transactions,
+  accounts,
+  reports,
+  planning,
+  settings,
+  plans,
+  debts,
+  recurring,
+}
 
 /// 单个主页签的覆盖段：种子色、组件样式与背景层。
 /// `appBar` / `navigation` 挂在 Scaffold 层横跨各页，不参与页面覆盖。

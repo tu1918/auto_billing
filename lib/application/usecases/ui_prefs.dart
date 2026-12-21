@@ -2,6 +2,7 @@ import '../../domain/model/home_strips.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../domain/model/privacy.dart';
+import '../../domain/model/tray_page.dart';
 import '../../domain/model/txn_view_mode.dart';
 import '../../ports/privacy_marker.dart';
 import '../../ports/ui_prefs.dart';
@@ -46,6 +47,7 @@ final class UiPrefsUseCase {
   bool _autoOpenCaptureReview = false;
   Set<String> _readTodoIds = {};
   HomeStripsSettings _homeStrips = const HomeStripsSettings.fallback();
+  Set<TrayPage> _trayPages = {};
 
   Set<TxnNotifyType> get notifications => {..._notifications};
 
@@ -101,6 +103,9 @@ final class UiPrefsUseCase {
   /// 首页提示条的显示配置。
   HomeStripsSettings get homeStrips => _homeStrips;
 
+  /// 用户加入常驻托盘的管理页；首页与规划固定常驻，不在这里。
+  Set<TrayPage> get trayPages => {..._trayPages};
+
   bool isTodoUnread(String id) => !_readTodoIds.contains(id);
 
   bool isNotificationEnabled(TxnNotifyType type) =>
@@ -132,6 +137,7 @@ final class UiPrefsUseCase {
     if (rawStrips != null) {
       _homeStrips = HomeStripsSettings.fromJsonString(rawStrips);
     }
+    _trayPages = {...await store.loadTrayPages()};
     await _syncPrivacyMarker();
   }
 
@@ -191,6 +197,22 @@ final class UiPrefsUseCase {
   Future<void> setHomeStrips(HomeStripsSettings settings) async {
     await store.saveHomeStrips(settings.toJsonString());
     _homeStrips = settings;
+  }
+
+  Future<void> setTrayPages(Set<TrayPage> pages) async {
+    final next = {
+      for (final page in TrayPage.pinnable)
+        if (pages.contains(page)) page,
+    };
+    await store.saveTrayPages(next);
+    _trayPages = next;
+  }
+
+  /// 把某个管理页加入 / 移出常驻托盘。
+  Future<void> toggleTrayPage(TrayPage page) {
+    final next = {..._trayPages};
+    if (!next.remove(page)) next.add(page);
+    return setTrayPages(next);
   }
 
   Future<void> setNotificationEnabled(

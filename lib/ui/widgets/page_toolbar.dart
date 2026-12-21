@@ -32,6 +32,9 @@ extension _PageToolVisuals on PageTool {
     PageTool.batchLinkPlan => '批量关联计划',
     PageTool.batchDelete => '批量删除',
     PageTool.themeEdit => '主题编辑',
+    PageTool.txnSearch => '搜索流水',
+    PageTool.report => '报表',
+    PageTool.mine => '我的',
   };
 
   IconData get icon => switch (this) {
@@ -51,6 +54,9 @@ extension _PageToolVisuals on PageTool {
     PageTool.batchLinkPlan => Icons.link_rounded,
     PageTool.batchDelete => Icons.delete_outline,
     PageTool.themeEdit => Icons.palette_outlined,
+    PageTool.txnSearch => Icons.search,
+    PageTool.report => Icons.bar_chart_outlined,
+    PageTool.mine => Icons.person_outline_rounded,
   };
 }
 
@@ -166,16 +172,23 @@ final class PageToolbar extends StatelessWidget {
     );
   }
 
-  Widget _triggerIcon(BuildContext context, double size) {
+  Widget _triggerIcon(BuildContext context, double size, {int badge = 0}) {
     final color =
         foregroundColor ??
         Theme.of(context).appBarTheme.foregroundColor ??
         Theme.of(context).colorScheme.onSurface;
+    final icon = Icon(Icons.more_horiz_rounded, size: size, color: color);
     return _ToolIcon(
       key: const ValueKey('page-tool-trigger'),
       size: size,
       color: color,
-      child: Icon(Icons.more_horiz_rounded, size: size, color: color),
+      child: badge > 0
+          ? Badge(
+              isLabelVisible: true,
+              label: Text(badge > 99 ? '99+' : '$badge'),
+              child: icon,
+            )
+          : icon,
     );
   }
 
@@ -226,6 +239,16 @@ final class PageToolbar extends StatelessWidget {
         key: ValueKey('page-tool-item-${item.name}'),
         title: item.label,
         icon: Icon(item.icon, size: 20),
+        trailing: (badgeCounts[item] ?? 0) > 0
+            ? Badge(
+                isLabelVisible: true,
+                label: Text(
+                  (badgeCounts[item] ?? 0) > 99
+                      ? '99+'
+                      : '${badgeCounts[item]}',
+                ),
+              )
+            : null,
         onTap: () => onAction?.call(item),
       ),
   ];
@@ -273,7 +296,14 @@ final class PageToolbar extends StatelessWidget {
         (
           null,
           GlassButtonGroupItem.menu(
-            icon: _triggerIcon(context, iconSize),
+            icon: _triggerIcon(
+              context,
+              iconSize,
+              badge: collapsed.fold<int>(
+                0,
+                (sum, item) => sum + (badgeCounts[item] ?? 0),
+              ),
+            ),
             label: '更多工具',
             menuAlignment: GlassMenuAlignment.topRight,
             menuItems: _menuItems(context),

@@ -143,7 +143,7 @@ void main() {
     final session = ThemeEditSession(
       initial: _draft(),
       editingBrightness: Brightness.light,
-    );
+    )..page = ThemePageKind.transactions;
     session
       ..updateStyle(
         ThemeComponentKind.txnRow,
@@ -299,6 +299,7 @@ void main() {
       isNotNull,
     );
     // 重置本页也要清掉该页的背景字节，否则保存会被 store 拒绝。
+    session.page = ThemePageKind.transactions;
     session.resetPageOverrides();
     expect(
       session.draft.pageBackgroundBytes.containsKey(ThemePageKind.transactions),
@@ -433,7 +434,7 @@ void main() {
       initial: _draft(),
       editingBrightness: Brightness.light,
     );
-    expect(session.page, ThemePageKind.transactions);
+    expect(session.page, ThemePageKind.home);
     expect(session.pageHasOverrides, isFalse);
     session.updateStyle(
       ThemeComponentKind.listTile,

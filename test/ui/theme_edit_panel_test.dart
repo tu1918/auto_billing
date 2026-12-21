@@ -156,7 +156,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('color-confirm')));
     await tester.pumpAndSettle();
     expect(
-      session.draft.tokens.pages[ThemePageKind.transactions]!.lightSeed,
+      session.draft.tokens.pages[ThemePageKind.home]!.lightSeed,
       0xFF3557A8,
     );
     expect(resetButton().enabled, isTrue);
@@ -164,7 +164,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('theme-page-reset')));
     await tester.pump();
     expect(
-      session.draft.tokens.hasPageOverrides(ThemePageKind.transactions),
+      session.draft.tokens.hasPageOverrides(ThemePageKind.home),
       isFalse,
     );
     expect(resetButton().enabled, isFalse);
