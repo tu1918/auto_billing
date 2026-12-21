@@ -485,6 +485,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     _pageThemesBackgroundBytes = backgroundBytes;
     return MaterialApp(
       title: '寄己记',
+      // 说明书截图等验收材料需要干净界面：调试期不挂右上角 DEBUG 角标。
+      debugShowCheckedModeBanner: false,
       locale: const Locale('zh', 'CN'),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
