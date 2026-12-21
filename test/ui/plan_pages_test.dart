@@ -11,6 +11,8 @@ import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/pages/planning_overview_page.dart';
 import 'package:flowledger/ui/widgets/planning_entry_dialog.dart';
+import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/domain/model/draft.dart';
 
 import '../support/planning_test_support.dart';
 import 'phone_viewport.dart';
@@ -479,5 +481,110 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('plan-close-confirm')));
     await tester.pumpAndSettle();
     expect(session.planning.planById(id)!.closed, isTrue);
+  });
+
+  testWidgets('PLP-16 想做的支出写进列表，实时算进可支配余额', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 1, 12));
+    await ClaimAccountUseCase(session: session).call(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 500000,
+    );
+    await pumpOverview(tester, session);
+
+    final add = find.byKey(const ValueKey('planning-draft-add'));
+    await reveal(tester, add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('planning-draft-title')),
+      '买耳机',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('planning-draft-amount')),
+      '500',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('planning-draft-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('买耳机'), findsOneWidget);
+    expect(find.byKey(const ValueKey('planning-draft-d0')), findsOneWidget);
+    // 可支配 5000 − 想做的支出 500 = 4500。
+    expect(find.text('¥ 4500.00'), findsWidgets);
+
+    // 改金额，实时跟着变。
+    await tester.tap(find.byKey(const ValueKey('planning-draft-d0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('planning-draft-amount')),
+      '1000',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('planning-draft-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('¥ 4000.00'), findsWidgets);
+
+    // 删除后恢复。
+    await tester.tap(find.byKey(const ValueKey('planning-draft-delete-d0')));
+    await tester.pumpAndSettle();
+    expect(find.text('买耳机'), findsNothing);
+    expect(find.text('¥ 5000.00'), findsWidgets);
+  });
+
+  testWidgets('PLP-17 规划对象可以选，没有支出计划时可新建', (tester) async {
+    final (session, _) = await planningSession();
+    await pumpOverview(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('planning-scope-selector')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('planning-scope-all')), findsOneWidget);
+    expect(find.byKey(const ValueKey('planning-scope-new')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('planning-scope-new')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('expense-plan-title')), findsOneWidget);
+  });
+
+  testWidgets('PLP-18 计划实例可临时改金额，不写回计划', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 1, 12));
+    await ClaimAccountUseCase(session: session).call(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 200000,
+    );
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '房租',
+      amountCents: 150000,
+      expectedAt: DateTime(2026, 12, 3),
+      commitment: CommitmentKind.committed,
+    );
+    final flowId = session.planning.flows
+        .firstWhere((flow) => flow.spec.title == '房租')
+        .spec
+        .id;
+    await pumpOverview(tester, session);
+
+    final instance = find.byKey(
+      ValueKey('planning-instance-amount-flow:$flowId'),
+    );
+    await reveal(tester, instance);
+    expect(find.text('房租'), findsWidgets);
+    await tester.tap(instance);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('planning-instance-amount-input')),
+      '500',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('planning-instance-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('临时'), findsOneWidget);
+    expect(find.text('¥ 1500.00'), findsWidgets);
+    // 只是试算：计划里的那笔支出金额没有变。
+    final flow = session.planning.flows.firstWhere((f) => f.spec.title == '房租');
+    expect(flow.remainingCents, 150000);
   });
 }

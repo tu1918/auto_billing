@@ -1,16 +1,29 @@
 import 'package:flutter/material.dart';
 
+import '../../application/session/ledger_session.dart';
 import '../../core/money.dart';
+import '../../domain/model/plan.dart';
 import '../../domain/model/spending_plan_view.dart';
+import '../../domain/rules/report.dart';
+import 'expense_plan_editor_page.dart';
 
-/// 支出规划计算器：问上限、问「假如在某天花一笔」。
+/// 支出规划计算器：选规划对象、问上限、问「假如在某天花一笔」。
 ///
 /// 全部结果都从规划页那条曲线的点直接算出来，不重跑派生：
 /// 在 [day] 花 X，只影响那天及之后的余额，所以只需看那天起的最低点。
 class SpendingPlanCalculatorPage extends StatefulWidget {
-  const SpendingPlanCalculatorPage({super.key, required this.view});
+  const SpendingPlanCalculatorPage({
+    super.key,
+    required this.session,
+    this.initialPlanId,
+    required this.rangeStart,
+    required this.rangeEnd,
+  });
 
-  final SpendingPlanView view;
+  final LedgerSession session;
+  final String? initialPlanId;
+  final DateTime rangeStart;
+  final DateTime rangeEnd;
 
   @override
   State<SpendingPlanCalculatorPage> createState() =>
@@ -21,12 +34,35 @@ class _SpendingPlanCalculatorPageState
     extends State<SpendingPlanCalculatorPage> {
   final _amountController = TextEditingController();
   late DateTime _day;
+  String? _planId;
+
+  /// 可选作规划对象的支出型计划：未结束、设了支出目标额度。
+  List<Plan> get _scopePlans => [
+    for (final plan in widget.session.planning.plans)
+      if (!plan.closed &&
+          plan.spec.targetCents != null &&
+          plan.spec.targetDirection == PlanTargetDirection.outflow)
+        plan,
+  ];
+
+  String? get _scopeId {
+    final id = _planId;
+    if (id == null) return null;
+    return _scopePlans.any((plan) => plan.id == id) ? id : null;
+  }
+
+  SpendingPlanView get _view => widget.session.spendingPlan(
+    planId: _scopeId,
+    rangeStart: widget.rangeStart,
+    rangeEnd: widget.rangeEnd,
+  );
 
   @override
   void initState() {
     super.initState();
-    final today = DateTime.now();
-    _day = DateTime(today.year, today.month, today.day);
+    _planId = widget.initialPlanId;
+    final now = widget.session.now;
+    _day = DateTime(now.year, now.month, now.day);
     _amountController.addListener(() => setState(() {}));
   }
 
@@ -47,35 +83,88 @@ class _SpendingPlanCalculatorPageState
   }
 
   Future<void> _pickDay() async {
-    final today = DateTime.now();
-    final first = DateTime(today.year, today.month, today.day);
+    final now = widget.session.now;
+    final first = DateTime(now.year, now.month, now.day);
     final picked = await showDatePicker(
       context: context,
       initialDate: _day.isBefore(first) ? first : _day,
       firstDate: first,
-      lastDate: widget.view.horizonEnd,
+      lastDate: _view.horizonEnd,
     );
     if (picked != null && mounted) {
       setState(() => _day = DateTime(picked.year, picked.month, picked.day));
     }
   }
 
+  Future<void> _newExpensePlan() async {
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => ExpensePlanEditorPage(
+          session: widget.session,
+          initialPeriod: ReportPeriod(
+            unit: ReportPeriodUnit.day,
+            start: widget.rangeStart,
+            end: widget.rangeEnd,
+          ),
+        ),
+      ),
+    );
+    if (created == true && mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final view = widget.view;
+    final view = _view;
     final limit = view.maxSpendableOn(_day);
     final amount = _amountCents;
+    final plans = _scopePlans;
+    final scopeId = _scopeId;
 
     return Scaffold(
       appBar: AppBar(title: const Text('支出规划计算器')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
         children: [
-          Text(
-            view.anchorTitle,
-            style: theme.textTheme.titleMedium,
+          Text('规划对象', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                key: const ValueKey('calculator-scope-all'),
+                label: const Text('全部资金'),
+                selected: scopeId == null,
+                onSelected: (_) => setState(() => _planId = null),
+              ),
+              for (final plan in plans)
+                ChoiceChip(
+                  key: ValueKey('calculator-scope-${plan.id}'),
+                  label: Text(plan.spec.title),
+                  selected: scopeId == plan.id,
+                  onSelected: (_) => setState(() => _planId = plan.id),
+                ),
+              ActionChip(
+                key: const ValueKey('calculator-scope-new'),
+                avatar: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('新建支出计划'),
+                onPressed: _newExpensePlan,
+              ),
+            ],
           ),
+          if (plans.isEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              '还没有支出型计划，选不了计划额度；可先新建，或按全部资金算。',
+              key: const ValueKey('calculator-scope-empty'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Text(view.anchorTitle, style: theme.textTheme.titleMedium),
           const SizedBox(height: 4),
           if (!view.anchorAvailable)
             Text(
@@ -155,7 +244,8 @@ class _SpendingPlanCalculatorPageState
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (_firstShortfall(amount) case (final day, final gap)) ...[
+              if (_firstShortfall(view, _day, amount)
+                  case (final day, final gap)) ...[
                 const SizedBox(height: 6),
                 Text(
                   '最早会在 ${_dateText(day)} 见红，缺口 ¥ ${Money(gap)}。',
@@ -173,9 +263,13 @@ class _SpendingPlanCalculatorPageState
   }
 
   /// 花了 [amount] 之后，最早见红的日期和缺口；没见红返回 null。
-  (DateTime, int)? _firstShortfall(int amount) {
-    for (final point in widget.view.curve) {
-      if (point.day.isBefore(_day)) continue;
+  (DateTime, int)? _firstShortfall(
+    SpendingPlanView view,
+    DateTime day,
+    int amount,
+  ) {
+    for (final point in view.curve) {
+      if (point.day.isBefore(day)) continue;
       final after = point.balanceCents - amount;
       if (after < 0) return (point.day, -after);
     }

@@ -831,6 +831,23 @@ void main() {
     expect(find.byKey(const ValueKey('smart-repayment-add')), findsOneWidget);
   });
 
+  testWidgets('规划右上角更多操作打开支出规划计算器', (tester) async {
+    final (session, _) = await planningSession();
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('page-tool-item-spendingCalculator')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('支出规划计算器'), findsOneWidget);
+    expect(find.byKey(const ValueKey('calculator-scope-all')), findsOneWidget);
+  });
+
   testWidgets('账户关闭时各主视图都不露出账户入口、名称或报表', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session, accountTrackingEnabled: false);

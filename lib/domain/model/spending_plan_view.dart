@@ -34,6 +34,56 @@ final class SpendingNodeItem {
   final SpendingNodeItemKind kind;
 }
 
+/// 用户写进规划页的「想做的支出」：只参与试算，不写入账本，也不保存。
+final class SpendingPlanDraft {
+  const SpendingPlanDraft({
+    required this.id,
+    required this.title,
+    required this.cents,
+    required this.day,
+  });
+
+  final String id;
+  final String title;
+
+  /// 正数，表示这笔支出的金额。
+  final int cents;
+  final DateTime day;
+}
+
+/// 参与预算计算的一条计划实例（一条未来事件）。
+final class SpendingPlanInstance {
+  const SpendingPlanInstance({
+    required this.id,
+    required this.day,
+    required this.title,
+    required this.cents,
+    required this.baseCents,
+    required this.kind,
+    required this.isBudget,
+    required this.isDebt,
+    required this.isDraft,
+    required this.isOverridden,
+  });
+
+  final String id;
+  final DateTime day;
+  final String title;
+
+  /// 带符号：流入为正，流出为负。
+  final int cents;
+
+  /// 临时改金额之前的原始金额，带符号。
+  final int baseCents;
+  final SpendingNodeItemKind kind;
+  final bool isBudget;
+  final bool isDebt;
+  final bool isDraft;
+  final bool isOverridden;
+
+  bool get isInflow => cents > 0;
+}
+
 /// 关键时间节点：同一天的事项合并成一行。
 final class SpendingPlanNode {
   const SpendingPlanNode({
@@ -87,6 +137,8 @@ final class SpendingPlanView {
     required this.budgetOverflowCents,
     required this.hardOutflowCents,
     required this.inflowCents,
+    required this.debtRepaymentCents,
+    required this.instances,
     required this.incomeMissing,
     required this.savingHints,
     required this.nodes,
@@ -126,6 +178,20 @@ final class SpendingPlanView {
   /// 约束窗口内预计流入合计。
   final int inflowCents;
 
+  /// 约束窗口内属于还债（待还）的硬性流出合计。
+  final int debtRepaymentCents;
+
+  /// 窗口内流入减硬性流出的结余。
+  int get surplusCents => inflowCents - hardOutflowCents;
+
+  /// 收入负债比：待还流出 ÷ 预计流入；没有流入时为空。
+  double? get debtToIncomeRatio =>
+      inflowCents > 0 ? debtRepaymentCents / inflowCents : null;
+
+  /// 硬性支出占收入比：硬性流出 ÷ 预计流入；没有流入时为空。
+  double? get outflowToIncomeRatio =>
+      inflowCents > 0 ? hardOutflowCents / inflowCents : null;
+
   /// 有已承诺流出、但窗口内没有任何流入计划。
   final bool incomeMissing;
 
@@ -134,6 +200,9 @@ final class SpendingPlanView {
 
   /// 展示区间内的关键时间节点。
   final List<SpendingPlanNode> nodes;
+
+  /// 参与预算计算的计划实例（展示区间内的事件，含预算占位与想做的支出）。
+  final List<SpendingPlanInstance> instances;
 
   /// 约束窗口内的余额曲线，供计算器求「某天起最多还能花多少」。
   final List<SpendingCurvePoint> curve;

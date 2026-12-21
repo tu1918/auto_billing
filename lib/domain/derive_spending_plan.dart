@@ -31,17 +31,25 @@ final class _Ev {
     this.planId,
     this.title = '',
     this.isBudget = false,
+    this.isDebt = false,
+    this.isDraft = false,
   });
 
   final DateTime day;
   final String id;
-  final int cents;
+  int cents;
   final _Kind kind;
   final String? planId;
   final String title;
 
   /// 由预算占位生成：不进关键节点列表。
   final bool isBudget;
+
+  /// 待还（还债）流出。
+  final bool isDebt;
+
+  /// 用户在规划页写进去的「想做的支出」草稿。
+  final bool isDraft;
 
   bool get isIn => kind == _Kind.income || kind == _Kind.transferIn;
 }
@@ -67,6 +75,8 @@ SpendingPlanView deriveSpendingPlan({
   required bool accountTrackingEnabled,
   String? scopePlanId,
   required DateTime rangeStart,
+  List<SpendingPlanDraft> drafts = const [],
+  Map<String, int> amountOverrides = const {},
   required DateTime rangeEnd,
 }) {
   final today = _dayOf(now);
@@ -190,6 +200,35 @@ SpendingPlanView deriveSpendingPlan({
     );
   }
 
+  // ---- 想做的支出草稿：只在本次试算里生效，不写账本 --------------------
+  for (final draft in drafts) {
+    if (draft.cents <= 0) continue;
+    final day = _clampFrom(_dayOf(draft.day), today);
+    if (!day.isBefore(generationEnd)) continue;
+    final title = draft.title.trim();
+    events.add(
+      _Ev(
+        day,
+        'draft:${draft.id}',
+        draft.cents,
+        _Kind.expense,
+        title: title.isEmpty ? '支出' : title,
+        isDraft: true,
+      ),
+    );
+  }
+
+  // ---- 临时调整金额的原始值（用于还原与实例展示） ----------------------
+  final originalCentsById = <String, int>{};
+  for (final event in [...events, ...softBudgetEvents]) {
+    originalCentsById.putIfAbsent(event.id, () => event.cents);
+  }
+  for (final event in [...events, ...softBudgetEvents]) {
+    final override = amountOverrides[event.id];
+    if (override == null || override <= 0) continue;
+    event.cents = override;
+  }
+
   int compareEvents(_Ev a, _Ev b) {
     final byDay = a.day.compareTo(b.day);
     if (byDay != 0) return byDay;
@@ -246,6 +285,7 @@ SpendingPlanView deriveSpendingPlan({
   // ---- 合计 ----------------------------------------------------------
   var inflowCents = 0;
   var hardOutflowCents = 0;
+  var debtRepaymentCents = 0;
   var hasCommittedOut = false;
   for (final event in events) {
     if (!event.day.isBefore(horizonEnd)) continue;
@@ -254,6 +294,7 @@ SpendingPlanView deriveSpendingPlan({
       continue;
     }
     hardOutflowCents += event.cents;
+    if (event.isDebt) debtRepaymentCents += event.cents;
     if (event.kind != _Kind.transferOut) hasCommittedOut = true;
   }
   final incomeMissing = hasCommittedOut && inflowCents == 0;
@@ -305,6 +346,51 @@ SpendingPlanView deriveSpendingPlan({
     );
   }
 
+  // ---- 计划实例（展示区间，含预算占位与想做的支出） ---------------------
+  final instances = <SpendingPlanInstance>[];
+  void addInstance(_Ev event) {
+    final signed = event.isIn ? event.cents : -event.cents;
+    final baseRaw = originalCentsById[event.id] ?? event.cents;
+    final baseSigned = event.isIn ? baseRaw : -baseRaw;
+    instances.add(
+      SpendingPlanInstance(
+        id: event.id,
+        day: event.day,
+        title: event.title,
+        cents: signed,
+        baseCents: baseSigned,
+        kind: switch (event.kind) {
+          _Kind.income => SpendingNodeItemKind.income,
+          _Kind.expense ||
+          _Kind.slotOut ||
+          _Kind.budgetFloor => SpendingNodeItemKind.expense,
+          _Kind.saving => SpendingNodeItemKind.saving,
+          _Kind.transferIn ||
+          _Kind.transferOut => SpendingNodeItemKind.transfer,
+        },
+        isBudget: event.isBudget,
+        isDebt: event.isDebt,
+        isDraft: event.isDraft,
+        isOverridden: amountOverrides.containsKey(event.id),
+      ),
+    );
+  }
+  final seenInstanceIds = <String>{};
+  for (final event in [...events, ...softBudgetEvents]) {
+    if (event.day.isBefore(displayStart)) continue;
+    if (!event.day.isBefore(displayEnd)) continue;
+    if (!event.day.isBefore(horizonEnd)) continue;
+    if (!seenInstanceIds.add(event.id)) continue;
+    addInstance(event);
+  }
+  instances.sort((a, b) {
+    final byDay = a.day.compareTo(b.day);
+    if (byDay != 0) return byDay;
+    final aIn = a.isInflow ? 1 : 0;
+    final bIn = b.isInflow ? 1 : 0;
+    if (aIn != bIn) return aIn - bIn;
+    return a.id.compareTo(b.id);
+  });
   // ---- 曲线 ----------------------------------------------------------
   final curve = <SpendingCurvePoint>[
     SpendingCurvePoint(day: today, balanceCents: startingPool),
@@ -330,6 +416,8 @@ SpendingPlanView deriveSpendingPlan({
     budgetOverflowCents: overflow,
     hardOutflowCents: hardOutflowCents,
     inflowCents: inflowCents,
+    debtRepaymentCents: debtRepaymentCents,
+    instances: List.unmodifiable(instances),
     incomeMissing: anchorAvailable && incomeMissing,
     savingHints: List.unmodifiable(savingHints),
     nodes: List.unmodifiable(nodes),
@@ -364,7 +452,7 @@ void _addScopeFlows(
         if (!day.isBefore(generationEnd)) break;
         events.add(
           _Ev(day, 'flow:${spec.id}', remaining, _Kind.expense,
-              title: spec.title),
+              title: spec.title, isDebt: spec.kind == PlanKind.payable),
         );
       case PlanKind.income || PlanKind.receivable:
         final day = _clampFrom(_dayOf(lastDay), today);
@@ -409,6 +497,7 @@ void _addAccountFlows(
             accumulates ? _Kind.slotOut : _Kind.expense,
             planId: flow.planId,
             title: spec.title,
+            isDebt: spec.kind == PlanKind.payable,
           ),
         );
       case PlanKind.income || PlanKind.receivable:
@@ -537,6 +626,7 @@ void _addBudgetEvents({
             'budget:${plan.id}@${anchor.toIso8601String()}',
             floorAmount,
             _Kind.budgetFloor,
+            title: version.scope == BudgetScope.total ? '总预算' : '类目预算',
             isBudget: true,
           ),
         );
@@ -548,6 +638,7 @@ void _addBudgetEvents({
             'budget:${plan.id}@${anchor.toIso8601String()}',
             ceilingAmount,
             _Kind.budgetFloor,
+            title: version.scope == BudgetScope.total ? '总预算' : '类目预算',
             isBudget: true,
           ),
         );

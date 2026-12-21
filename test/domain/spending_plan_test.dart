@@ -250,4 +250,85 @@ void main() {
     expect(view.nodes.single.isShortfallDay, isTrue);
     expect(view.maxSpendableOn(DateTime(2026, 12, 1)), 0);
   });
+
+  test('SP-07 想做的支出草稿实时扣减可支配，并出现在计划实例里', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 1, 12));
+    await _seedPool(session, 500000);
+    final planning = PlanningUseCase(session: session);
+    await planning.addFutureFlow(
+      kind: PlanKind.expense,
+      title: '房租',
+      amountCents: 150000,
+      expectedAt: DateTime(2026, 12, 10),
+      commitment: CommitmentKind.committed,
+    );
+    await planning.addFutureFlow(
+      kind: PlanKind.income,
+      title: '工资',
+      amountCents: 500000,
+      expectedAt: DateTime(2026, 12, 15),
+      commitment: CommitmentKind.committed,
+    );
+
+    final view = session.spendingPlan(
+      rangeStart: _dec1,
+      rangeEnd: _dec31Exclusive,
+      drafts: [
+        SpendingPlanDraft(
+          id: 'd1',
+          title: '买耳机',
+          cents: 50000,
+          day: DateTime(2026, 12, 3),
+        ),
+      ],
+    );
+
+    // 起点 5000 − 房租 1500 − 想做的支出 500 = 3000。
+    expect(view.maxSpendableCents, 300000);
+    expect(view.instances.map((i) => i.id), contains('draft:d1'));
+    final draft = view.instances.firstWhere((i) => i.id == 'draft:d1');
+    expect(draft.title, '买耳机');
+    expect(draft.cents, -50000);
+    expect(draft.isDraft, isTrue);
+    expect(draft.isOverridden, isFalse);
+    // 风险指标：刚性支出 ÷ 收入、结余。
+    expect(view.outflowToIncomeRatio, closeTo(0.4, 1e-9));
+    expect(view.surplusCents, 300000);
+  });
+
+  test('SP-08 临时改金额只影响这次试算，并保留原始金额', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 1, 12));
+    await _seedPool(session, 200000);
+    await PlanningUseCase(session: session).addFutureFlow(
+      kind: PlanKind.expense,
+      title: '房租',
+      amountCents: 150000,
+      expectedAt: DateTime(2026, 12, 10),
+      commitment: CommitmentKind.committed,
+    );
+
+    final base = session.spendingPlan(
+      rangeStart: _dec1,
+      rangeEnd: _dec31Exclusive,
+    );
+    final id = base.instances.single.id;
+    final adjusted = session.spendingPlan(
+      rangeStart: _dec1,
+      rangeEnd: _dec31Exclusive,
+      amountOverrides: {id: 50000},
+    );
+    expect(base.maxSpendableCents, 50000);
+    expect(adjusted.maxSpendableCents, 150000);
+    expect(adjusted.instances.single.isOverridden, isTrue);
+    expect(adjusted.instances.single.baseCents, -150000);
+    expect(adjusted.instances.single.cents, -50000);
+
+    // 没有写回任何数据：重新按原口径派生仍是原结果。
+    final again = session.spendingPlan(
+      rangeStart: _dec1,
+      rangeEnd: _dec31Exclusive,
+    );
+    expect(again.maxSpendableCents, 50000);
+    expect(again.instances.single.isOverridden, isFalse);
+  });
 }

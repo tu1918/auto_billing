@@ -2584,6 +2584,8 @@ class _HomePageState extends State<HomePage>
         _planningKey.currentState?.openPlanEditor();
       case PageTool.smartRepayment:
         _planningKey.currentState?.openSmartRepaymentPlans();
+      case PageTool.spendingCalculator:
+        _planningKey.currentState?.openSpendingCalculator();
       case PageTool.batch:
         setState(() {
           _batchMode = !_batchMode;
@@ -2684,9 +2686,10 @@ class _HomePageState extends State<HomePage>
         pinned = const [PageTool.batch, PageTool.toggleAmounts];
         collapsed = const [];
       case ThemePageKind.planning:
-        // 智能还款计划是本页动作，收进「更多操作」玻璃菜单（规范 §3.4）。
+        // 支出规划计算器与智能还款计划是本页动作，收进「更多操作」玻璃菜单（规范 §3.4）。
         pinned = const [];
-        collapsed = const [PageTool.smartRepayment];
+        pinned = const [];
+        collapsed = const [PageTool.spendingCalculator, PageTool.smartRepayment];
       case ThemePageKind.settings:
       case ThemePageKind.plans:
       case ThemePageKind.debts:

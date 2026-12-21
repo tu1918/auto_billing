@@ -63,6 +63,7 @@ extension _PageToolVisuals on PageTool {
     PageTool.mine => '我的',
     PageTool.createPlan => '创建计划',
     PageTool.smartRepayment => '智能还款计划',
+    PageTool.spendingCalculator => '支出规划计算器',
   };
 
   IconData get icon => switch (this) {
@@ -87,6 +88,7 @@ extension _PageToolVisuals on PageTool {
     PageTool.mine => Icons.person_outline_rounded,
     PageTool.createPlan => Icons.add_rounded,
     PageTool.smartRepayment => Icons.autorenew_rounded,
+    PageTool.spendingCalculator => Icons.calculate_outlined,
   };
 }
 

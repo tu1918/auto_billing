@@ -325,6 +325,8 @@ final class LedgerSession {
     String? planId,
     required DateTime rangeStart,
     required DateTime rangeEnd,
+    List<SpendingPlanDraft> drafts = const [],
+    Map<String, int> amountOverrides = const {},
   }) => deriveSpendingPlan(
     evidence: _evidence,
     ledger: _view,
@@ -334,6 +336,8 @@ final class LedgerSession {
     scopePlanId: planId,
     rangeStart: rangeStart,
     rangeEnd: rangeEnd,
+    drafts: drafts,
+    amountOverrides: amountOverrides,
   );
 
   /// 应用默认账户变了之后重跑派生：未读流水要按新的默认账户显示。

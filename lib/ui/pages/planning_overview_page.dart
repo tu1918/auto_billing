@@ -15,6 +15,9 @@ import '../../domain/model/budget_view.dart';
 import '../../domain/model/plan.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_view.dart';
+import '../../domain/model/plan_recurrence.dart';
+import '../../domain/model/plan_semantics.dart';
+import '../../domain/model/planning.dart';
 import '../../domain/model/spending_plan_view.dart';
 import '../../domain/rules/report.dart';
 import '../adapters/budget_entry_plan_adapter.dart';
@@ -111,6 +114,9 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
   PlanningRange _localRange = PlanningRange.week;
   DateTimeRange? _localCustomRange;
   String? _scopePlanId;
+  final List<SpendingPlanDraft> _drafts = [];
+  final Map<String, int> _amountOverrides = {};
+  int _draftSeq = 0;
 
   PlanningRange get _range => widget.range ?? _localRange;
   DateTimeRange? get _customRange => widget.customRange ?? _localCustomRange;
@@ -379,6 +385,221 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
     widget.onChanged?.call();
   }
 
+  List<Plan> get _scopePlans => [
+    for (final plan in widget.session.planning.plans)
+      if (!plan.closed &&
+          plan.spec.targetCents != null &&
+          plan.spec.targetDirection == PlanTargetDirection.outflow)
+        plan,
+  ];
+
+  String? get _scopeId {
+    final id = _scopePlanId;
+    if (id == null) return null;
+    return _scopePlans.any((plan) => plan.id == id) ? id : null;
+  }
+
+  /// 右上角「更多操作」里的支出规划计算器。
+  Future<void> openSpendingCalculator() async {
+    final period = _period;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SpendingPlanCalculatorPage(
+          session: widget.session,
+          initialPlanId: _scopeId,
+          rangeStart: period.start,
+          rangeEnd: period.end,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
+  }
+
+  /// 选择规划对象：全部资金、某个支出型计划，或新建支出计划。
+  Future<void> _pickScope() async {
+    final theme = Theme.of(context);
+    final choice = await showLedgerModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('规划对象', style: theme.textTheme.titleMedium),
+            ),
+            ListTile(
+              key: const ValueKey('planning-scope-all'),
+              selected: _scopeId == null,
+              leading: const Icon(Icons.account_balance_wallet_outlined),
+              title: const Text('全部资金'),
+              subtitle: const Text('按账户自由现金池推演后面的收支'),
+              onTap: () => Navigator.of(sheetContext).pop(''),
+            ),
+            for (final plan in _scopePlans)
+              ListTile(
+                key: ValueKey('planning-scope-${plan.id}'),
+                selected: _scopeId == plan.id,
+                leading: const Icon(Icons.flag_outlined),
+                title: Text(plan.spec.title),
+                subtitle: Text('计划额度 ¥ ${Money(plan.spec.targetCents ?? 0)}'),
+                onTap: () => Navigator.of(sheetContext).pop(plan.id),
+              ),
+            ListTile(
+              key: const ValueKey('planning-scope-new'),
+              leading: const Icon(Icons.add_rounded),
+              title: const Text('新建支出计划…'),
+              subtitle: const Text('给这笔支出设个额度，就能按它的额度来规划'),
+              onTap: () => Navigator.of(sheetContext).pop(_newPlanScopeValue),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == _newPlanScopeValue) {
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => ExpensePlanEditorPage(
+            session: widget.session,
+            initialPeriod: _period,
+            onChanged: widget.onChanged,
+          ),
+        ),
+      );
+      if (!mounted) return;
+      setState(() {});
+      widget.onChanged?.call();
+      return;
+    }
+    setState(() => _scopePlanId = choice.isEmpty ? null : choice);
+  }
+
+  Future<void> _editDraft(SpendingPlanDraft? existing) async {
+    final result = await showLedgerDialog<SpendingPlanDraft>(
+      context: context,
+      builder: (_) => _DraftEditorDialog(
+        today: widget.session.now,
+        initialTitle: existing?.title,
+        initialCents: existing?.cents,
+        initialDay: existing?.day,
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      final index = existing == null
+          ? -1
+          : _drafts.indexWhere((draft) => draft.id == existing.id);
+      final draft = SpendingPlanDraft(
+        id: existing?.id ?? 'd${_draftSeq++}',
+        title: result.title,
+        cents: result.cents,
+        day: result.day,
+      );
+      if (index >= 0) {
+        _drafts[index] = draft;
+      } else {
+        _drafts.add(draft);
+      }
+    });
+  }
+
+  void _removeDraft(SpendingPlanDraft draft) {
+    setState(() => _drafts.removeWhere((item) => item.id == draft.id));
+  }
+
+  Future<void> _adjustInstance(SpendingPlanInstance instance) async {
+    final decision = await showLedgerDialog<_AmountDecision>(
+      context: context,
+      builder: (_) => _AmountOverrideDialog(
+        title: instance.title,
+        initialCents: instance.cents.abs(),
+        isInflow: instance.isInflow,
+        canReset: instance.isOverridden,
+      ),
+    );
+    if (decision == null || !mounted) return;
+    setState(() {
+      final cents = decision.cents;
+      if (cents == null) {
+        _amountOverrides.remove(instance.id);
+      } else {
+        _amountOverrides[instance.id] = cents;
+      }
+    });
+  }
+
+  void _resetInstance(SpendingPlanInstance instance) {
+    setState(() => _amountOverrides.remove(instance.id));
+  }
+
+  /// 创建支出分期计划：按月均摊，期数固定，到期自动结束。
+  Future<void> _createInstallment({
+    required String title,
+    required int totalCents,
+    required DateTime firstDay,
+  }) async {
+    final today = widget.session.now;
+    final todayDay = DateTime(today.year, today.month, today.day);
+    final input = await showLedgerDialog<_InstallmentInput>(
+      context: context,
+      builder: (_) => _InstallmentDialog(
+        title: title,
+        totalCents: totalCents,
+        firstDay: firstDay.isBefore(todayDay) ? todayDay : firstDay,
+      ),
+    );
+    if (input == null || !mounted) return;
+    final perCents = (input.totalCents / input.count).ceil();
+    try {
+      final recurrence = PlanRecurrenceUseCase(session: widget.session);
+      final ruleId = await recurrence.create(
+        CreatePlanRecurrence(
+          title: input.title,
+          direction: PlanBudgetDirection.outflow,
+          amountCents: perCents,
+          unit: PlanRecurrenceUnit.month,
+          interval: 1,
+          anchorDate: input.firstDay,
+          maxOccurrences: input.count,
+          placement: PlanRecurrencePlacement.onStartDay,
+          defaults: const PlanRecurrenceDefaults(
+            commitment: CommitmentKind.committed,
+            usage: PlanUsage.detail,
+            timingCertainty: TimingCertainty.fixed,
+          ),
+        ),
+      );
+      await recurrence.materialize(
+        MaterializePlanRecurrence(
+          ruleId: ruleId,
+          throughDay: DateTime(today.year + 1, today.month, today.day),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('创建分期失败：$error')));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '已创建支出分期：${input.title}，共 ${input.count} 期，'
+          '每期 ¥ ${Money(perCents)}',
+        ),
+      ),
+    );
+  }
+
   Future<void> _openPlanEditor() async {
     final kind = await showPlanCreateSheet(context);
     if (kind == null || !mounted) return;
@@ -643,22 +864,18 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final period = _period;
-    final scopePlans = [
-      for (final plan in widget.session.planning.plans)
-        if (!plan.closed &&
-            plan.spec.targetCents != null &&
-            plan.spec.targetDirection == PlanTargetDirection.outflow)
-          plan,
-    ];
-    final scopeId = scopePlans.any((plan) => plan.id == _scopePlanId)
-        ? _scopePlanId
-        : null;
     final view = widget.session.spendingPlan(
-      planId: scopeId,
+      planId: _scopeId,
       rangeStart: period.start,
       rangeEnd: period.end,
+      drafts: _drafts,
+      amountOverrides: _amountOverrides,
     );
     final pendingMigration = widget.session.planMigration.pending.toList();
+    final instances = [
+      for (final instance in view.instances)
+        if (!instance.isDraft) instance,
+    ];
 
     return CustomScrollView(
       slivers: [
@@ -668,18 +885,7 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
             children: [
               Center(child: _rangeSelector(period)),
               const SizedBox(height: 12),
-              _ScopeSelector(
-                plans: scopePlans,
-                selectedId: scopeId,
-                onChanged: (id) => setState(() => _scopePlanId = id),
-              ),
-              const SizedBox(height: 14),
-              _SpendableCard(
-                view: view,
-                onOpenCalculator: view.anchorAvailable
-                    ? () => _openCalculator(view)
-                    : null,
-              ),
+              _SpendableCard(view: view, onPickScope: _pickScope),
               if (pendingMigration.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 LedgerGlassCard(
@@ -696,8 +902,9 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                         Expanded(
                           child: Text(
                             '有 ${pendingMigration.length} 条旧计划无法自动转换',
-                            style: theme.textTheme.bodySmall
-                                ?.copyWith(fontWeight: FontWeight.w600),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                         TextButton(
@@ -715,13 +922,63 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: Text(
-                      '关键时间节点',
-                      style: theme.textTheme.titleMedium,
-                    ),
+                    child: Text('想做的支出', style: theme.textTheme.titleMedium),
                   ),
                   Text(
-                    '${view.nodes.length} 个',
+                    '${_drafts.length} 笔',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: const ValueKey('planning-draft-add'),
+                    onPressed: () => _editDraft(null),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('添加'),
+                  ),
+                ],
+              ),
+              Text(
+                '把想进行的支出写进去，实时算进可支配余额；只做试算，不写账本。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (_drafts.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    '还没有写进想做的支出。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                for (final draft in _drafts) ...[
+                  _DraftRow(
+                    draft: draft,
+                    onEdit: () => _editDraft(draft),
+                    onDelete: () => _removeDraft(draft),
+                    onInstallment: () => _createInstallment(
+                      title: draft.title,
+                      totalCents: draft.cents,
+                      firstDay: draft.day,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Text('计划实例', style: theme.textTheme.titleMedium),
+                  ),
+                  Text(
+                    '${instances.length} 条',
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -731,25 +988,38 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                '只列改变可支配结论的节点：收入到账、必付与还款、攒钱留存；同一天合并成一行。',
+                '参与预算计算的收支、预算与留存；点金额可临时改（不保存），支出还能直接分期。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: 10),
-              if (view.nodes.isEmpty)
+              if (instances.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 18),
                   child: Text(
-                    '这个时间段内没有关键节点。',
+                    '这个时间段内还没有参与预算计算的计划实例。',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                 )
               else
-                for (final node in view.nodes) ...[
-                  _KeyNodeRow(node: node),
+                for (final instance in instances) ...[
+                  _InstanceRow(
+                    instance: instance,
+                    onAdjust: () => _adjustInstance(instance),
+                    onReset: () => _resetInstance(instance),
+                    onInstallment:
+                        instance.kind == SpendingNodeItemKind.expense &&
+                            !instance.isBudget
+                        ? () => _createInstallment(
+                            title: instance.title,
+                            totalCents: instance.cents.abs(),
+                            firstDay: instance.day,
+                          )
+                        : null,
+                  ),
                   const SizedBox(height: 8),
                 ],
               const SizedBox(height: 14),
@@ -766,14 +1036,6 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
           ),
         ),
       ],
-    );
-  }
-
-  Future<void> _openCalculator(SpendingPlanView view) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SpendingPlanCalculatorPage(view: view),
-      ),
     );
   }
 
@@ -882,62 +1144,15 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
   }
 }
 
-/// 规划对象选择：全部资金，或某个支出型计划的额度池。
-class _ScopeSelector extends StatelessWidget {
-  const _ScopeSelector({
-    required this.plans,
-    required this.selectedId,
-    required this.onChanged,
-  });
-
-  final List<Plan> plans;
-  final String? selectedId;
-  final ValueChanged<String?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    if (plans.isEmpty) {
-      return Center(
-        child: Text(
-          '规划对象：全部资金',
-          key: const ValueKey('planning-scope-all'),
-          style: theme.textTheme.labelLarge,
-        ),
-      );
-    }
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          ChoiceChip(
-            key: const ValueKey('planning-scope-all'),
-            label: const Text('全部资金'),
-            selected: selectedId == null,
-            onSelected: (_) => onChanged(null),
-          ),
-          const SizedBox(width: 8),
-          for (final plan in plans) ...[
-            ChoiceChip(
-              key: ValueKey('planning-scope-${plan.id}'),
-              label: Text(plan.spec.title),
-              selected: selectedId == plan.id,
-              onSelected: (_) => onChanged(plan.id),
-            ),
-            const SizedBox(width: 8),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 /// 可支配卡片：最多可支出 / 缺口、最早见红日、构成与占用警告。
 class _SpendableCard extends StatelessWidget {
-  const _SpendableCard({required this.view, required this.onOpenCalculator});
+  const _SpendableCard({required this.view, required this.onPickScope});
 
   final SpendingPlanView view;
-  final VoidCallback? onOpenCalculator;
+  final VoidCallback onPickScope;
+
+  static String _percent(double? ratio) =>
+      ratio == null ? '—' : '${(ratio * 100).toStringAsFixed(0)}%';
 
   @override
   Widget build(BuildContext context) {
@@ -946,13 +1161,13 @@ class _SpendableCard extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    Widget metric(String label, int cents, {Color? color}) => Expanded(
+    Widget metric(String label, String value, {Color? color}) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label, style: muted),
           Text(
-            '¥ ${Money(cents)}',
+            value,
             style: theme.textTheme.titleSmall?.copyWith(
               color: color,
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -961,22 +1176,42 @@ class _SpendableCard extends StatelessWidget {
         ],
       ),
     );
+    String money(int cents) => '¥ ${Money(cents)}';
 
-    if (!view.anchorAvailable) {
-      return LedgerGlassCard(
-        key: const ValueKey('planning-spendable-card'),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '${view.anchorTitle} · 可支配金额',
-                style: muted,
-              ),
-              const SizedBox(height: 6),
+    final maxSpendable = view.maxSpendableCents ?? 0;
+    final shortfall = view.anchorAvailable && maxSpendable < 0;
+    final debtRatio = view.debtToIncomeRatio;
+    final outflowRatio = view.outflowToIncomeRatio;
+
+    return LedgerGlassCard(
+      key: const ValueKey('planning-spendable-card'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('${view.anchorTitle} · 可支配金额', style: muted),
+                ),
+                TextButton(
+                  key: const ValueKey('planning-scope-selector'),
+                  onPressed: onPickScope,
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('规划对象'),
+                      Icon(Icons.expand_more_rounded, size: 18),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (!view.anchorAvailable) ...[
               Text(
                 '暂时算不出可支配金额',
+                key: const ValueKey('planning-max-spendable'),
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -984,62 +1219,75 @@ class _SpendableCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 view.unavailableReason ?? '',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                key: const ValueKey('planning-unavailable-reason'),
+                style: muted,
+              ),
+            ] else ...[
+              Text('最多可支出', style: muted),
+              const SizedBox(height: 2),
+              Text(
+                money(shortfall ? -maxSpendable : maxSpendable),
+                key: const ValueKey('planning-max-spendable'),
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  color: shortfall ? error : null,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
+              const SizedBox(height: 2),
+              Text(
+                shortfall
+                    ? '按现在的安排，最早见红日会有这么多缺口。'
+                    : '在保证后面的必付、预算下限和攒钱留存都不见红的前提下，还能自由支出这么多。',
+                style: muted,
+              ),
+              if (view.shortfallAt case final at?) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '最早见红：${_dateText(at)}',
+                  key: const ValueKey('planning-shortfall-at'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ],
-          ),
-        ),
-      );
-    }
-
-    final maxSpendable = view.maxSpendableCents ?? 0;
-    final shortfall = maxSpendable < 0;
-    return LedgerGlassCard(
-      key: const ValueKey('planning-spendable-card'),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+            const SizedBox(height: 10),
             Row(
               children: [
-                Expanded(
-                  child: Text(
-                    '${view.anchorTitle} · 最多可支出',
-                    style: muted,
-                  ),
+                metric(
+                  '收入负债比',
+                  _percent(debtRatio),
+                  color: debtRatio != null && debtRatio >= 0.5 ? error : null,
                 ),
-                if (onOpenCalculator != null)
-                  TextButton(
-                    key: const ValueKey('planning-calculator'),
-                    onPressed: onOpenCalculator,
-                    child: const Text('算一算'),
-                  ),
+                const SizedBox(width: 10),
+                metric(
+                  '刚性支出 / 收入',
+                  _percent(outflowRatio),
+                  color: outflowRatio != null && outflowRatio > 1
+                      ? error
+                      : null,
+                ),
+                const SizedBox(width: 10),
+                metric('结余', money(view.surplusCents)),
               ],
             ),
-            Text(
-              '¥ ${Money(shortfall ? -maxSpendable : maxSpendable)}',
-              key: const ValueKey('planning-max-spendable'),
-              style: theme.textTheme.headlineSmall?.copyWith(
-                color: shortfall ? error : null,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              shortfall
-                  ? '按现在的安排，最早见红日会有这么多缺口。'
-                  : '在保证后面的必付、预算下限和攒钱留存都不见红的前提下，还能自由支出这么多。',
-              style: muted,
-            ),
-            if (view.shortfallAt case final at?) ...[
-              const SizedBox(height: 4),
+            if (outflowRatio != null && outflowRatio > 1) ...[
+              const SizedBox(height: 6),
               Text(
-                '最早见红：${_dateText(at)}',
-                key: const ValueKey('planning-shortfall-at'),
+                '刚性支出已经超过预计收入，先补收入计划或压缩支出。',
+                key: const ValueKey('planning-risk-warning'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: error,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ] else if (debtRatio != null && debtRatio >= 0.5) ...[
+              const SizedBox(height: 6),
+              Text(
+                '还款已经占到收入的一半以上，新增大额支出前先留出还款空间。',
+                key: const ValueKey('planning-risk-warning'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: error,
                   fontWeight: FontWeight.w600,
@@ -1049,12 +1297,15 @@ class _SpendableCard extends StatelessWidget {
             const SizedBox(height: 10),
             Row(
               children: [
-                metric('可支配起点', view.poolCents ?? 0),
+                metric('可支配起点', money(view.poolCents ?? 0)),
                 const SizedBox(width: 10),
-                metric('预计流入', view.inflowCents,
-                    color: theme.colorScheme.primary),
+                metric(
+                  '预计流入',
+                  money(view.inflowCents),
+                  color: theme.colorScheme.primary,
+                ),
                 const SizedBox(width: 10),
-                metric('硬性流出', view.hardOutflowCents, color: error),
+                metric('硬性流出', money(view.hardOutflowCents), color: error),
               ],
             ),
             if (view.budgetOverflowCents > 0) ...[
@@ -1090,86 +1341,552 @@ class _SpendableCard extends StatelessWidget {
   }
 }
 
-/// 关键时间节点的一行：同一天的事项合在一起，右侧是这天走完后的余额。
-class _KeyNodeRow extends StatelessWidget {
-  const _KeyNodeRow({required this.node});
+const _newPlanScopeValue = '__new_plan__';
 
-  final SpendingPlanNode node;
+/// 「想做的支出」一行：名称 + 日期，右侧金额；点整行编辑，可删除或转分期。
+class _DraftRow extends StatelessWidget {
+  const _DraftRow({
+    required this.draft,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onInstallment,
+  });
 
-  static const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  final SpendingPlanDraft draft;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final VoidCallback onInstallment;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final error = theme.colorScheme.error;
-    final dayKey =
-        '${node.day.year}-${node.day.month.toString().padLeft(2, '0')}-'
-        '${node.day.day.toString().padLeft(2, '0')}';
-    final balance = node.balanceAfterCents;
     return LedgerGlassCard(
-      key: ValueKey('planning-node:$dayKey'),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(
-                  '${node.day.month}月${node.day.day}日 '
-                  '${_weekdays[node.day.weekday - 1]}',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (node.isShortfallDay) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    '最早见红',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: error,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-                const Spacer(),
-                if (balance != null)
-                  Text(
-                    '剩 ¥ ${Money(balance)}',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: balance < 0 ? error : theme.colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-              ],
-            ),
-            for (final item in node.items)
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Row(
+      key: ValueKey('planning-draft-${draft.id}'),
+      child: InkWell(
+        onTap: onEdit,
+        borderRadius: context.ledgerShapes.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall,
+                    Text(
+                      draft.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
-                      '${item.cents >= 0 ? '+' : '-'}¥ ${Money(item.cents.abs())}',
+                      _dateText(draft.day),
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: item.cents >= 0
-                            ? theme.colorScheme.primary
-                            : theme.colorScheme.onSurface,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
               ),
+              Text(
+                '-¥ ${Money(draft.cents)}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              IconButton(
+                key: ValueKey('planning-draft-installment-${draft.id}'),
+                tooltip: '创建支出分期计划',
+                visualDensity: VisualDensity.compact,
+                onPressed: onInstallment,
+                icon: const Icon(Icons.view_timeline_outlined, size: 18),
+              ),
+              IconButton(
+                key: ValueKey('planning-draft-delete-${draft.id}'),
+                tooltip: '删除这笔支出',
+                visualDensity: VisualDensity.compact,
+                onPressed: onDelete,
+                icon: const Icon(Icons.close_rounded, size: 18),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 计划实例一行：参与预算计算的一条未来事件；金额可临时改（不保存）。
+class _InstanceRow extends StatelessWidget {
+  const _InstanceRow({
+    required this.instance,
+    required this.onAdjust,
+    required this.onReset,
+    required this.onInstallment,
+  });
+
+  final SpendingPlanInstance instance;
+  final VoidCallback onAdjust;
+  final VoidCallback onReset;
+  final VoidCallback? onInstallment;
+
+  String get _kindLabel => instance.isBudget
+      ? '预算'
+      : switch (instance.kind) {
+          SpendingNodeItemKind.income => '收入',
+          SpendingNodeItemKind.expense => instance.isDebt ? '待还' : '支出',
+          SpendingNodeItemKind.saving => '留存',
+          SpendingNodeItemKind.transfer => '转移',
+        };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final inflow = instance.isInflow;
+    return LedgerGlassCard(
+      key: ValueKey('planning-instance-${instance.id}'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          instance.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (instance.isOverridden) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          '临时',
+                          key: ValueKey(
+                            'planning-instance-temp-${instance.id}',
+                          ),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  Text(
+                    '${_dateText(instance.day)} · $_kindLabel',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            TextButton(
+              key: ValueKey('planning-instance-amount-${instance.id}'),
+              onPressed: onAdjust,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                '${inflow ? '+' : '-'}¥ ${Money(instance.cents.abs())}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: inflow
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurface,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            if (instance.isOverridden)
+              IconButton(
+                key: ValueKey('planning-instance-reset-${instance.id}'),
+                tooltip: '还原金额',
+                visualDensity: VisualDensity.compact,
+                onPressed: onReset,
+                icon: const Icon(Icons.undo_rounded, size: 18),
+              ),
+            if (onInstallment != null)
+              IconButton(
+                key: ValueKey('planning-instance-installment-${instance.id}'),
+                tooltip: '创建支出分期计划',
+                visualDensity: VisualDensity.compact,
+                onPressed: onInstallment,
+                icon: const Icon(Icons.view_timeline_outlined, size: 18),
+              ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 添加 / 编辑「想做的支出」：名称、金额、日期。
+class _DraftEditorDialog extends StatefulWidget {
+  const _DraftEditorDialog({
+    required this.today,
+    this.initialTitle,
+    this.initialCents,
+    this.initialDay,
+  });
+
+  final DateTime today;
+  final String? initialTitle;
+  final int? initialCents;
+  final DateTime? initialDay;
+
+  @override
+  State<_DraftEditorDialog> createState() => _DraftEditorDialogState();
+}
+
+class _DraftEditorDialogState extends State<_DraftEditorDialog> {
+  late final TextEditingController _titleController;
+  late final TextEditingController _amountController;
+  late DateTime _day;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController(text: widget.initialTitle ?? '');
+    _amountController = TextEditingController(
+      text: widget.initialCents == null
+          ? ''
+          : '${Money(widget.initialCents!)}',
+    );
+    final initial = widget.initialDay ?? widget.today;
+    _day = DateTime(initial.year, initial.month, initial.day);
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  int get _cents => Money.tryParse(_amountController.text.trim())?.cents ?? 0;
+
+  Future<void> _pickDay() async {
+    final today = DateTime(
+      widget.today.year,
+      widget.today.month,
+      widget.today.day,
+    );
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _day.isBefore(today) ? today : _day,
+      firstDate: today,
+      lastDate: DateTime(today.year + 10),
+    );
+    if (picked != null && mounted) {
+      setState(() => _day = DateTime(picked.year, picked.month, picked.day));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cents = _cents;
+    final canSave = _titleController.text.trim().isNotEmpty && cents > 0;
+    return LedgerFormDialog(
+      title: const Text('想做的支出'),
+      confirmLabel: '保存',
+      confirmKey: const ValueKey('planning-draft-save'),
+      onConfirm: canSave
+          ? () => Navigator.of(context).pop(
+              SpendingPlanDraft(
+                id: '',
+                title: _titleController.text.trim(),
+                cents: cents,
+                day: _day,
+              ),
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('planning-draft-title'),
+            controller: _titleController,
+            autofocus: true,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: '想买什么 / 想花在哪',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('planning-draft-amount'),
+            controller: _amountController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: '金额（元）',
+              prefixText: '¥ ',
+            ),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('planning-draft-day'),
+              onPressed: _pickDay,
+              icon: const Icon(Icons.event_outlined, size: 18),
+              label: Text(_dateText(_day)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 临时改金额的结果：cents 为空表示还原成原始金额。
+final class _AmountDecision {
+  const _AmountDecision(this.cents);
+
+  final int? cents;
+}
+
+/// 临时调整某条计划实例的金额（不保存，只影响这次试算）。
+class _AmountOverrideDialog extends StatefulWidget {
+  const _AmountOverrideDialog({
+    required this.title,
+    required this.initialCents,
+    required this.isInflow,
+    required this.canReset,
+  });
+
+  final String title;
+  final int initialCents;
+  final bool isInflow;
+  final bool canReset;
+
+  @override
+  State<_AmountOverrideDialog> createState() => _AmountOverrideDialogState();
+}
+
+class _AmountOverrideDialogState extends State<_AmountOverrideDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: '${Money(widget.initialCents)}');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  int get _cents => Money.tryParse(_controller.text.trim())?.cents ?? 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cents = _cents;
+    return LedgerFormDialog(
+      title: Text('临时调整「${widget.title}」'),
+      confirmLabel: '套用到试算',
+      confirmKey: const ValueKey('planning-instance-save'),
+      onConfirm: cents > 0
+          ? () => Navigator.of(context).pop(_AmountDecision(cents))
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '只影响这次试算，不会保存到计划或账本。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const ValueKey('planning-instance-amount-input'),
+            controller: _controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: widget.isInflow ? '收入金额（元）' : '支出金额（元）',
+              prefixText: '¥ ',
+            ),
+          ),
+          if (widget.canReset) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const ValueKey('planning-instance-reset-confirm'),
+                onPressed: () =>
+                    Navigator.of(context).pop(const _AmountDecision(null)),
+                child: const Text('还原成原始金额'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+final class _InstallmentInput {
+  const _InstallmentInput({
+    required this.title,
+    required this.totalCents,
+    required this.count,
+    required this.firstDay,
+  });
+
+  final String title;
+  final int totalCents;
+  final int count;
+  final DateTime firstDay;
+}
+
+/// 把一笔支出拆成按月分期：填总额、期数与首期日期。
+class _InstallmentDialog extends StatefulWidget {
+  const _InstallmentDialog({
+    required this.title,
+    required this.totalCents,
+    required this.firstDay,
+  });
+
+  final String title;
+  final int totalCents;
+  final DateTime firstDay;
+
+  @override
+  State<_InstallmentDialog> createState() => _InstallmentDialogState();
+}
+
+class _InstallmentDialogState extends State<_InstallmentDialog> {
+  late final TextEditingController _titleController;
+  late final TextEditingController _totalController;
+  late final TextEditingController _countController;
+  late DateTime _firstDay;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController(text: widget.title);
+    _totalController = TextEditingController(text: '${Money(widget.totalCents)}');
+    _countController = TextEditingController(text: '3');
+    _firstDay = widget.firstDay;
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _totalController.dispose();
+    _countController.dispose();
+    super.dispose();
+  }
+
+  int get _totalCents =>
+      Money.tryParse(_totalController.text.trim())?.cents ?? 0;
+  int get _count => int.tryParse(_countController.text.trim()) ?? 0;
+
+  Future<void> _pickFirstDay() async {
+    final today = DateTime(
+      widget.firstDay.year,
+      widget.firstDay.month,
+      widget.firstDay.day,
+    );
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _firstDay,
+      firstDate: today,
+      lastDate: DateTime(today.year + 10),
+    );
+    if (picked != null && mounted) {
+      setState(() => _firstDay = DateTime(picked.year, picked.month, picked.day));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final total = _totalCents;
+    final count = _count;
+    final perCents = count > 0 ? (total / count).ceil() : 0;
+    final canSave =
+        _titleController.text.trim().isNotEmpty && total > 0 && count >= 2;
+    return LedgerFormDialog(
+      title: const Text('创建支出分期计划'),
+      confirmLabel: '创建',
+      confirmKey: const ValueKey('planning-installment-save'),
+      onConfirm: canSave
+          ? () => Navigator.of(context).pop(
+              _InstallmentInput(
+                title: _titleController.text.trim(),
+                totalCents: total,
+                count: count,
+                firstDay: _firstDay,
+              ),
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('planning-installment-title'),
+            controller: _titleController,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: '名称'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('planning-installment-total'),
+            controller: _totalController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: '总额（元）',
+              prefixText: '¥ ',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('planning-installment-count'),
+            controller: _countController,
+            keyboardType: TextInputType.number,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: '期数（按月）'),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('planning-installment-first-day'),
+              onPressed: _pickFirstDay,
+              icon: const Icon(Icons.event_outlined, size: 18),
+              label: Text('首期 ${_dateText(_firstDay)}'),
+            ),
+          ),
+          if (total > 0 && count >= 2) ...[
+            const SizedBox(height: 4),
+            Text(
+              '每期 ¥ ${Money(perCents)}，共 $count 期。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
