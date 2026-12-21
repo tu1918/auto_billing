@@ -1397,6 +1397,12 @@ class TxnsViewState extends State<TxnsView> {
       '$count 笔 · ${filter.platformLabel} · '
       '${filter.categoryLabel(widget.view.categories)}',
     );
+    final flowLabel = filter.flowFilterLabel;
+    if (flowLabel != null) details.write(' · $flowLabel');
+    final amountLabel = filter.amountFilterLabel;
+    if (amountLabel != null) details.write(' · $amountLabel');
+    final sourcesLabel = filter.sourcesFilterLabel;
+    if (sourcesLabel != null) details.write(' · $sourcesLabel');
     if (unreadCount > 0) details.write(' · $unreadCount 笔未读');
     TextStyle? amountStyle(Color color) =>
         theme.textTheme.labelMedium?.copyWith(

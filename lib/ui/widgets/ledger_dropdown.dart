@@ -257,6 +257,131 @@ class _LedgerSelectState<T extends Object?> extends State<LedgerSelect<T>> {
   }
 }
 
+/// 统一的多选下拉：触发器沿用 [LedgerSelect] 的胶囊样式，弹层复用
+/// [GlassPopover]；点选项只切换勾选、不收起，点外部或再点触发器才收起。
+final class LedgerMultiSelect<T extends Object> extends StatelessWidget {
+  const LedgerMultiSelect({
+    super.key,
+    this.controlKey,
+    required this.items,
+    required this.selected,
+    required this.onChanged,
+    this.emptyLabel = '全部',
+    this.joiner = '、',
+    this.menuWidth,
+    this.menuMaxHeight = kLedgerMenuMaxHeight,
+  });
+
+  /// 落在触发器上的测试/无障碍标识。
+  final Key? controlKey;
+  final List<LedgerSelectItem<T>> items;
+  final Set<T> selected;
+  final ValueChanged<Set<T>> onChanged;
+
+  /// 一项都没选时触发器显示的文案。
+  final String emptyLabel;
+  final String joiner;
+  final double? menuWidth;
+  final double menuMaxHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final liquid = ledgerUsesLiquidGlass(context);
+    final chosen = [
+      for (final item in items)
+        if (selected.contains(item.value)) item,
+    ];
+    final value = chosen.isEmpty
+        ? emptyLabel
+        : chosen.map((item) => item.label).join(joiner);
+    final screenWidth = MediaQuery.sizeOf(context).width - 24;
+    final width = menuWidth == null
+        ? math.min(screenWidth, 320.0)
+        : math.min(menuWidth!, screenWidth);
+    return GlassPopover(
+      popoverWidth: width,
+      popoverBorderRadius: 28,
+      autoAdjustToScreen: true,
+      quality: ledgerGlassQualityOf(context),
+      settings: ledgerGlassSettingsOf(context, tint: colors.surfaceContainerLow),
+      glowIntensity: liquid ? 0.35 : 0,
+      triggerBuilder: (context, toggle) {
+        final textStyle = Theme.of(context).textTheme.bodyMedium;
+        return GlassButton.custom(
+          key: controlKey,
+          onTap: toggle,
+          shape: _ledgerCapsuleShape,
+          style: GlassButtonStyle.transparent,
+          surfaceStyle: ledgerGlassButtonStyleOf(context),
+          color: Colors.transparent,
+          tintColor: colors.primary,
+          stretch: 0.12,
+          interactionScale: 1.015,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: textStyle?.copyWith(
+                    color: chosen.isEmpty
+                        ? colors.onSurfaceVariant
+                        : colors.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 20,
+                color: colors.primary,
+              ),
+            ],
+          ),
+        );
+      },
+      contentBuilder: (context, close) => Material(
+        type: MaterialType.transparency,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: menuMaxHeight),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final item in items)
+                  _LedgerPopoverOption(
+                    key: ValueKey(item.value),
+                    enabled: item.enabled,
+                    selected: selected.contains(item.value),
+                    onTap: () {
+                      if (!item.enabled) return;
+                      final next = {...selected};
+                      if (!next.add(item.value)) next.remove(item.value);
+                      onChanged(next);
+                    },
+                    child: Row(
+                      children: [
+                        if (item.icon != null) ...[
+                          item.icon!,
+                          const SizedBox(width: 10),
+                        ],
+                        Expanded(child: Text(item.label)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 统一的动作菜单。
 ///
 /// 保留现有 `PopupMenuItem` 的自定义内容，但触发器和菜单表面、开合形变

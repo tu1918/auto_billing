@@ -83,7 +83,15 @@ class _TxnFilterPanelState extends State<TxnFilterPanel> {
                     menuWidth: width,
                     initialValue: _timeDraft ?? filter.preset.name,
                     items: [
-                      for (final preset in TxnRangePreset.values)
+                      // 搜索页的详细筛选另有「今年 / 去年」快捷项，这里的下拉
+                      // 保持首页原有的四档快捷区间加自定义。
+                      for (final preset in const [
+                        TxnRangePreset.all,
+                        TxnRangePreset.thisMonth,
+                        TxnRangePreset.lastMonth,
+                        TxnRangePreset.recent90,
+                        TxnRangePreset.custom,
+                      ])
                         LedgerSelectItem(
                           value: preset.name,
                           label: _presetLabel(preset, filter),
@@ -235,6 +243,8 @@ class _TxnFilterPanelState extends State<TxnFilterPanel> {
     TxnRangePreset.thisMonth => '本月',
     TxnRangePreset.lastMonth => '上月',
     TxnRangePreset.recent90 => '近 90 天',
+    TxnRangePreset.thisYear => '今年',
+    TxnRangePreset.lastYear => '去年',
     TxnRangePreset.custom => _customLabel(filter),
   };
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
@@ -7,7 +9,7 @@ import '../../domain/model/page_tool.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/txn_edit_sheets.dart';
-import '../widgets/txn_filter_panel.dart';
+import '../widgets/txn_search_filter_sheet.dart';
 import '../widgets/txns_view.dart';
 
 /// 流水搜索页：从首页右上角的搜索入口进入。
@@ -75,13 +77,15 @@ class _TxnSearchPageState extends State<TxnSearchPage> {
     if (mounted) setState(() {});
   }
 
-  Widget _filterPanel(BuildContext context, VoidCallback close) =>
-      TxnFilterPanel(
-        controller: _filter,
-        categories: widget.session.view.categories,
-        now: widget.now,
-        onClose: close,
-      );
+  Future<void> _openFilterSheet() async {
+    FocusScope.of(context).unfocus();
+    await showTxnSearchFilterSheet(
+      context,
+      controller: _filter,
+      categories: widget.session.view.categories,
+      now: widget.now,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -107,7 +111,7 @@ class _TxnSearchPageState extends State<TxnSearchPage> {
             filled: false,
             isDense: true,
             contentPadding: EdgeInsets.zero,
-            hintText: '搜索金额、商户或说明',
+            hintText: '搜索金额、分类、备注',
             suffixIcon: hasQuery
                 ? IconButton(
                     key: const ValueKey('txn-search-clear'),
@@ -123,8 +127,9 @@ class _TxnSearchPageState extends State<TxnSearchPage> {
             id: 'txn-search-toolbar',
             pinned: const [PageTool.filter],
             badgeCounts: {PageTool.filter: _filter.activeCount},
-            popoverItem: PageTool.filter,
-            popoverContentBuilder: _filterPanel,
+            onAction: (tool) {
+              if (tool == PageTool.filter) unawaited(_openFilterSheet());
+            },
           ),
         ],
       ),
