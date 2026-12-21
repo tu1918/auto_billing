@@ -37,6 +37,44 @@ void main() {
     expect(slots[2].period.end, _date(2027, 4, 29));
   });
 
+  test('规则总期数只看规则：次数上限 / 结束日 / 长期', () {
+    PlanRecurrenceRule rule({
+      int? maxOccurrences,
+      DateTime? endingOn,
+      PlanRecurrenceUnit unit = PlanRecurrenceUnit.month,
+    }) => PlanRecurrenceRule(
+      id: 'rule',
+      title: '测试',
+      direction: PlanBudgetDirection.outflow,
+      amountCents: 1000,
+      ownAmountCents: 1000,
+      unit: unit,
+      interval: 1,
+      anchorDate: _date(2026, 12, 16),
+      endingOn: endingOn,
+      maxOccurrences: maxOccurrences,
+      placement: PlanRecurrencePlacement.spread,
+      effectiveFrom: _date(2026, 12, 16),
+    );
+
+    expect(planRecurrenceTotalCount(rule()), isNull);
+    expect(planRecurrenceTotalCount(rule(maxOccurrences: 12)), 12);
+    expect(planRecurrenceTotalCount(rule(endingOn: _date(2027, 12, 16))), 13);
+    // 次数上限与结束日同时存在时取更早收口的那个。
+    expect(
+      planRecurrenceTotalCount(
+        rule(maxOccurrences: 5, endingOn: _date(2027, 12, 16)),
+      ),
+      5,
+    );
+    expect(
+      planRecurrenceTotalCount(
+        rule(endingOn: _date(2026, 12, 20), unit: PlanRecurrenceUnit.day),
+      ),
+      5,
+    );
+  });
+
   test('按需物化普通节点、附带语义，重复运行不生成第二份', () async {
     final (session, _) = await planningSession();
     final usecase = PlanRecurrenceUseCase(session: session);

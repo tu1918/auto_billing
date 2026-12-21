@@ -108,6 +108,32 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
     return _today;
   }
 
+  /// 编辑时只替换未生成的期次，保留原规则里编辑页不改的语义。
+  PlanRecurrenceDefaults _defaultsFor(PlanRecurrenceRule rule) =>
+      PlanRecurrenceDefaults(
+        categoryId: _categoryId,
+        counterpartyId: rule.defaults.counterpartyId,
+        preferredAccountId: rule.defaults.preferredAccountId,
+        commitment: rule.defaults.commitment,
+        rolloverPolicy: rule.defaults.rolloverPolicy,
+        dailyPacingEnabled: rule.defaults.dailyPacingEnabled,
+        dailyPaceCents: rule.defaults.dailyPaceCents,
+        usage: rule.defaults.usage,
+        timingCertainty: rule.defaults.timingCertainty,
+        windowDays: rule.defaults.windowDays,
+        sourceTxnId: rule.defaults.sourceTxnId,
+        savingPlan: rule.defaults.savingPlan,
+      );
+
+  /// 新规则要接着生成的期数：原上限减去 [_first] 之前已经发生的期次。
+  int? _remainingOccurrences(PlanRecurrenceRule rule) {
+    final cap = rule.maxOccurrences;
+    if (cap == null) return null;
+    final before = DateTime(_first.year, _first.month, _first.day - 1);
+    final used = planRecurrenceSlots(rule, before).length;
+    return cap - used;
+  }
+
   Future<void> _pickFirst() async {
     final picked = await showDatePicker(
       context: context,
@@ -192,6 +218,11 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
           categoryId: _categoryId,
         );
       } else {
+        final remaining = _remainingOccurrences(current);
+        if (remaining != null && remaining < 1) {
+          _error('这条周期已经没有可调整的后续期次');
+          return;
+        }
         await replaceRecurringActivity(
           session: widget.session,
           oldRuleId: current.id,
@@ -204,6 +235,8 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
           endingOn: _end,
           categoryId: _categoryId,
           savingPlan: current.defaults.savingPlan,
+          defaults: _defaultsFor(current),
+          maxOccurrences: remaining,
         );
       }
       widget.onChanged?.call();
@@ -332,12 +365,20 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
                           initialValue: _unit,
                           items: const [
                             LedgerSelectItem(
+                              value: PlanRecurrenceUnit.day,
+                              label: '每天',
+                            ),
+                            LedgerSelectItem(
                               value: PlanRecurrenceUnit.week,
                               label: '每周',
                             ),
                             LedgerSelectItem(
                               value: PlanRecurrenceUnit.month,
                               label: '每月',
+                            ),
+                            LedgerSelectItem(
+                              value: PlanRecurrenceUnit.quarter,
+                              label: '每季度',
                             ),
                             LedgerSelectItem(
                               value: PlanRecurrenceUnit.year,

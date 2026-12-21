@@ -8,6 +8,7 @@ import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/tray_page.dart';
+import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
 import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
@@ -20,6 +21,7 @@ import '../widgets/tab_swipe_physics.dart';
 import 'expense_plan_editor_page.dart';
 import 'plan_editor_page.dart';
 import 'plan_node_detail_page.dart';
+import 'recurring_event_editor_page.dart';
 
 String _planPeriodText(PlanBudgetNode node) {
   final start = node.period.start;
@@ -217,6 +219,22 @@ class _PlanManagementViewState extends State<PlanManagementView>
     return groups;
   }
 
+  Future<void> _editRule(PlanRecurrenceRule rule) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => RecurringEventEditorPage(
+          session: widget.session,
+          initialPeriod: _period,
+          ruleId: rule.id,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (changed == true) setState(() {});
+    widget.onChanged?.call();
+  }
+
   Future<void> _openNode(PlanBudgetNode node) async {
     await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
@@ -278,10 +296,17 @@ class _PlanManagementViewState extends State<PlanManagementView>
     final stopped = widget.session.planRecurrences.stoppedOn.containsKey(
       rule.id,
     );
+    // 规则本身的编辑只对收支活动规则开放；预算规则有自己的修订入口。
+    final editable = !stopped && rule.defaults.usage == PlanUsage.detail;
+    void toggle() => setState(() {
+      if (!_expandedRules.remove(rule.id)) _expandedRules.add(rule.id);
+    });
+    // 期数只看规则本身：已物化的期次数量取决于查看范围与物化窗口，不能当总期数。
+    final total = planRecurrenceTotalCount(rule);
     final meta = [
       recurrenceLabel(rule),
       if (stopped) '已停止',
-      '${group.roots.length} 期',
+      total == null ? '长期' : '共 $total 期',
     ].join(' · ');
     final childRows = [
       for (final root in group.roots) ..._subtreeRows(root, group.nodeIds),
@@ -304,16 +329,25 @@ class _PlanManagementViewState extends State<PlanManagementView>
                 ),
               ),
               const SizedBox(width: 2),
-              Icon(
-                expanded ? Icons.expand_less : Icons.expand_more,
-                size: 20,
-                color: theme.colorScheme.onSurfaceVariant,
+              IconButton(
+                key: ValueKey('plan-rule-toggle-${rule.id}'),
+                tooltip: expanded ? '收起各期' : '展开各期',
+                onPressed: toggle,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: Icon(
+                  expanded ? Icons.expand_less : Icons.expand_more,
+                  size: 20,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),
-          onTap: () => setState(() {
-            if (!_expandedRules.remove(rule.id)) _expandedRules.add(rule.id);
-          }),
+          // 点规则行是改规则（只影响未生成期次）；展开各期由右侧箭头负责。
+          onTap: editable ? () => _editRule(rule) : toggle,
         ),
         if (expanded)
           for (final (node, depth) in childRows) ...[
