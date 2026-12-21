@@ -5,6 +5,7 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/tray_page.dart';
 import '../../domain/rules/report.dart';
 import '../theme/ledger_theme.dart';
@@ -67,12 +68,16 @@ class _PlanManagementViewState extends State<PlanManagementView>
     super.dispose();
   }
 
+  /// 待收待还的排期属于往来对象，不混进收入 / 支出计划。
+  bool _isDueNode(String nodeId) =>
+      widget.session.planSemantics.of(nodeId)?.usage == PlanUsage.due;
+
   /// 同一方向的节点按父子关系排成树；孤立节点（父节点不在这份列表里）
   /// 当作根节点显示，保证一个计划都不会漏掉。
   List<(PlanBudgetNode, int)> _orderedNodes(PlanBudgetDirection direction) {
     final nodes = [
       for (final node in widget.session.planBudgetView.nodes)
-        if (node.direction == direction) node,
+        if (node.direction == direction && !_isDueNode(node.id)) node,
     ];
     final children = <String, List<PlanBudgetNode>>{};
     final byId = {for (final node in nodes) node.id: node};

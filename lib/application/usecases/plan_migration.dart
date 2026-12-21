@@ -25,6 +25,7 @@ final class PlanMigrationSummary {
     required this.pendingBudgets,
     this.migratedRules = 0,
     this.pendingRules = 0,
+    this.retiredDueCompanions = 0,
   });
 
   final int migratedPlans;
@@ -35,6 +36,9 @@ final class PlanMigrationSummary {
   final int pendingBudgets;
   final int migratedRules;
   final int pendingRules;
+
+  /// 这次封存掉的历史待收待还伴生节点数。
+  final int retiredDueCompanions;
 }
 
 /// 单条旧规则最多转换的期次数；超过只进待处理，不猜。
@@ -154,6 +158,7 @@ final class PlanMigrationUseCase {
       await _migrateRule(rule);
       migratedRules++;
     }
+    final retiredDueCompanions = await _retireDueCompanions();
     return PlanMigrationSummary(
       migratedPlans: migratedPlans,
       migratedFlows: migratedFlows,
@@ -163,7 +168,43 @@ final class PlanMigrationUseCase {
       pendingBudgets: pendingBudgets,
       migratedRules: migratedRules,
       pendingRules: pendingRules,
+      retiredDueCompanions: retiredDueCompanions,
     );
+  }
+
+  /// 封存历史上由单笔流水自动生成的待收待还伴生节点。
+  ///
+  /// 待收待还现在只在对象名下记欠条，计划由对象排期规则生成；这些按流水
+  /// 原有日期原地生成的一次性节点不再有来源，封存后不再出现在计划视图里。
+  /// 只封存，不删事件，账户余额与欠条都不受影响；已经封存的直接跳过，
+  /// 因此可以重复执行。
+  Future<int> _retireDueCompanions() async {
+    final lifecycle = session.planBudgetLifecycleOn(session.now);
+    final view = session.planBudgetView;
+    final legacy = <String>[
+      for (final policy in session.planSemantics.all)
+        if (policy.usage == PlanUsage.due &&
+            (policy.sourceTxnId ?? '').isNotEmpty &&
+            view.byId(policy.nodeId) != null &&
+            !lifecycle.closedNodeIds.contains(policy.nodeId))
+          policy.nodeId,
+    ];
+    if (legacy.isEmpty) return 0;
+    final day = planBudgetDay(session.now);
+    await session.run((tx) async {
+      for (final nodeId in legacy) {
+        tx.append(
+          (id, now) => PlanBudgetNodeClosed(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            nodeId: nodeId,
+            effectiveOn: day,
+          ),
+        );
+      }
+    });
+    return legacy.length;
   }
 
   /// 丢弃所有无法转换的旧记录。

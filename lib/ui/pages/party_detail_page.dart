@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../adapters/planning_entry_plan_adapter.dart';
+import '../adapters/party_schedule_plan_adapter.dart';
 import '../../application/usecases/advances.dart';
 import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
@@ -9,6 +10,9 @@ import '../../application/usecases/parties.dart';
 import '../../application/usecases/planning.dart';
 import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_recurrence.dart';
+import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/planning.dart';
 import '../advance_labels.dart';
 import '../widgets/add_open_item_dialog.dart';
@@ -16,6 +20,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/party_schedule_dialog.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/recoverable_estimate_dialog.dart';
 import '../widgets/settle_open_item_dialog.dart';
@@ -24,6 +29,7 @@ import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txn_edit_sheets.dart';
 import '../widgets/txn_month_section.dart';
 import '../widgets/transfer_mark_dialog.dart';
+import 'plan_node_detail_page.dart';
 
 /// 往来对象：像账户一样有自己的净头寸、记录与流水。
 /// 对象不分待收 / 待还，方向由名下欠条的净金额正负决定；
@@ -475,6 +481,92 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
     if (mounted) setState(() {});
   }
 
+  /// 对象名下这个方向的排期：一次性 / 周期规则、以及没有挂规则的一次性期次。
+  ({List<PlanBudgetNode> nodes, List<PlanRecurrenceRule> rules, Set<String> ruleNodeIds})
+  _partySchedules(String? partyId) {
+    if (partyId == null) {
+      return (
+        nodes: const <PlanBudgetNode>[],
+        rules: const <PlanRecurrenceRule>[],
+        ruleNodeIds: const <String>{},
+      );
+    }
+    final view = widget.session.planBudgetView;
+    final lifecycle = widget.session.planBudgetLifecycleOn(widget.session.now);
+    final nodes = <PlanBudgetNode>[];
+    for (final node in view.nodes) {
+      final policy = widget.session.planSemantics.of(node.id);
+      if (policy?.usage != PlanUsage.due) continue;
+      if (policy?.counterpartyId != partyId) continue;
+      if (!lifecycle.isActive(view, node.id)) continue;
+      nodes.add(node);
+    }
+    nodes.sort((a, b) {
+      final byStart = a.period.start.compareTo(b.period.start);
+      return byStart != 0 ? byStart : a.id.compareTo(b.id);
+    });
+    final recurrence = widget.session.planRecurrences;
+    final rules = [
+      for (final rule in recurrence.current.values)
+        if (rule.defaults.usage == PlanUsage.due &&
+            rule.defaults.counterpartyId == partyId &&
+            !recurrence.stoppedOn.containsKey(rule.id))
+          rule,
+    ];
+    final ruleNodeIds = <String>{
+      for (final rule in rules)
+        for (final occurrence in recurrence.occurrencesOf(rule.id))
+          occurrence.nodeId,
+    };
+    return (nodes: nodes, rules: rules, ruleNodeIds: ruleNodeIds);
+  }
+
+  Future<void> _addSchedule({required bool receivable}) async {
+    final party = widget.session.view.parties.byName(widget.partyName);
+    if (party == null) {
+      _showMessage('往来对象不存在，先记一笔往来再设排期');
+      return;
+    }
+    final draft = await showPartyScheduleDialog(
+      context,
+      receivable: receivable,
+      today: widget.session.now,
+    );
+    if (draft == null || !mounted) return;
+    if (draft.start == null) {
+      _showMessage('未排期：没有日期，只记在对象名下，不生成计划');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await createPartySchedule(
+        session: widget.session,
+        partyId: party.id,
+        receivable: receivable,
+        draft: draft,
+      );
+      _refresh();
+      _showMessage(receivable ? '已添加收款排期' : '已添加还款排期');
+    } catch (error) {
+      if (mounted) _showMessage('添加排期失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openPlanNode(String nodeId) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PlanNodeDetailPage(
+          session: widget.session,
+          nodeId: nodeId,
+          onChanged: _refresh,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   /// 当前净头寸：正数对方欠我（待收），负数我欠对方（待还）。
   int _netCentsOf(LedgerView view) {
     var net = 0;
@@ -509,6 +601,41 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
         .where((borrow) => !borrow.isPayable)
         .fold(0, (sum, borrow) => sum + borrow.recoverableCents);
     final net = receivableTotal - payableTotal;
+    // 排期方向跟着净头寸走：对方欠我 → 收款排期；我欠对方 → 还款排期。
+    final scheduleReceivable = net >= 0;
+    final schedules = _partySchedules(party?.id);
+    final scheduleDirection = scheduleReceivable
+        ? PlanBudgetDirection.inflow
+        : PlanBudgetDirection.outflow;
+    var scheduledOpen = 0;
+    for (final node in schedules.nodes) {
+      if (node.direction != scheduleDirection) continue;
+      final settled = scheduleDirection == PlanBudgetDirection.outflow
+          ? widget.session.planFunding.actualPaidByNode(node.id)
+          : widget.session.planFunding.actualReceivedByNode(node.id);
+      final open = node.amountCents - settled;
+      if (open > 0) scheduledOpen += open;
+    }
+    // 规则还没物化的后续期次同样算已排期。
+    for (final rule in schedules.rules) {
+      if (rule.direction != scheduleDirection) continue;
+      final cap = rule.maxOccurrences;
+      if (cap == null) continue;
+      final made = widget.session.planRecurrences
+          .occurrencesOf(rule.id)
+          .length;
+      final remaining = cap - made;
+      if (remaining > 0) scheduledOpen += rule.amountCents * remaining;
+    }
+    final netMagnitude = net.abs();
+    final unscheduled = netMagnitude - scheduledOpen < 0
+        ? 0
+        : netMagnitude - scheduledOpen;
+    // 周期规则的期次归在规则行下面，不再单独占一条。
+    final displayNodes = [
+      for (final node in schedules.nodes)
+        if (!schedules.ruleNodeIds.contains(node.id)) node,
+    ];
     final txns = _partyTxns(view, borrows);
     final months = groupTxnsByMonth(txns);
     final accountNames = {
@@ -539,6 +666,19 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
                     recoverableCents: recoverableTotal,
                     note: party?.note ?? '',
                     openCount: outstanding.length,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: _PartySchedules(
+                    receivable: scheduleReceivable,
+                    nodes: displayNodes,
+                    rules: schedules.rules,
+                    unscheduledCents: unscheduled,
+                    onAdd: _busy
+                        ? null
+                        : () => _addSchedule(receivable: scheduleReceivable),
+                    onOpenNode: _openPlanNode,
                   ),
                 ),
                 if (outstanding.isNotEmpty)
@@ -829,6 +969,159 @@ class _AdvanceRecords extends StatelessWidget {
               ),
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// 对象名下的收款 / 还款排期：由对象规则生成计划期次，没日期的部分算未排期。
+class _PartySchedules extends StatelessWidget {
+  const _PartySchedules({
+    required this.receivable,
+    required this.nodes,
+    required this.rules,
+    required this.unscheduledCents,
+    required this.onAdd,
+    required this.onOpenNode,
+  });
+
+  final bool receivable;
+  final List<PlanBudgetNode> nodes;
+  final List<PlanRecurrenceRule> rules;
+  final int unscheduledCents;
+  final VoidCallback? onAdd;
+  final ValueChanged<String> onOpenNode;
+
+  String _day(DateTime value) =>
+      '${value.year}-${value.month.toString().padLeft(2, '0')}-'
+      '${value.day.toString().padLeft(2, '0')}';
+
+  String _periodText(PlanBudgetNode node) {
+    final start = _day(node.period.start);
+    final end = node.period.end;
+    if (end == null) return '$start 起';
+    return start == _day(end) ? start : '$start ~ ${_day(end)}';
+  }
+
+  String _ruleText(PlanRecurrenceRule rule) {
+    final every = rule.interval < 1 ? 1 : rule.interval;
+    final unit = switch (rule.unit) {
+      PlanRecurrenceUnit.day => every == 1 ? '每天' : '每 $every 天',
+      PlanRecurrenceUnit.week => every == 1 ? '每周' : '每 $every 周',
+      PlanRecurrenceUnit.month => every == 1 ? '每月' : '每 $every 个月',
+      PlanRecurrenceUnit.quarter => every == 1 ? '每季度' : '每 $every 季度',
+      PlanRecurrenceUnit.year => every == 1 ? '每年' : '每 $every 年',
+    };
+    final first = '${_day(rule.anchorDate)} 起';
+    final cap = rule.maxOccurrences == null ? '' : ' · ${rule.maxOccurrences} 期';
+    return '$unit · $first$cap';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final title = receivable ? '收款排期' : '还款排期';
+    final empty = nodes.isEmpty && rules.isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(title, style: theme.textTheme.titleMedium),
+            const Spacer(),
+            TextButton.icon(
+              key: const ValueKey('party-schedule-add'),
+              onPressed: onAdd,
+              icon: const Icon(Icons.event_repeat, size: 18),
+              label: Text(receivable ? '添加收款排期' : '添加还款排期'),
+            ),
+          ],
+        ),
+        if (unscheduledCents > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 2, bottom: 4),
+            child: Text(
+              '未排期 ¥ ${Money(unscheduledCents)}',
+              key: const ValueKey('party-schedule-unscheduled'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          )
+        else
+          const SizedBox(height: 4),
+        LedgerGlassCard(
+          child: empty
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    '还没有排期：记在对象名下的往来不自动生成计划，'
+                    '要排期就给它加一条规则，没日期就是未排期。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (final (index, node) in nodes.indexed) ...[
+                      if (index > 0)
+                        Divider(
+                          height: 1,
+                          indent: 18,
+                          endIndent: 14,
+                          color: theme.colorScheme.outlineVariant.withValues(
+                            alpha: 0.4,
+                          ),
+                        ),
+                      LedgerListTile(
+                        key: ValueKey('party-schedule-node-${node.id}'),
+                        contentPadding:
+                            const EdgeInsets.only(left: 16, right: 8),
+                        title: Text(node.title),
+                        subtitle: Text(_periodText(node)),
+                        trailing: Text(
+                          '¥ ${Money(node.amountCents)}',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
+                        ),
+                        onTap: () => onOpenNode(node.id),
+                      ),
+                    ],
+                    for (final rule in rules) ...[
+                      if (nodes.isNotEmpty)
+                        Divider(
+                          height: 1,
+                          indent: 18,
+                          endIndent: 14,
+                          color: theme.colorScheme.outlineVariant.withValues(
+                            alpha: 0.4,
+                          ),
+                        ),
+                      LedgerListTile(
+                        key: ValueKey('party-schedule-rule-${rule.id}'),
+                        contentPadding:
+                            const EdgeInsets.only(left: 16, right: 8),
+                        title: Text(rule.title),
+                        subtitle: Text(_ruleText(rule)),
+                        trailing: Text(
+                          '¥ ${Money(rule.amountCents)}',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+        ),
       ],
     );
   }

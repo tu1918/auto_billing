@@ -3,12 +3,9 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_semantics.dart';
-import '../../domain/model/planning.dart';
 import '../session/ledger_session.dart';
 import 'parties.dart';
-import 'plan_budget.dart';
 import 'plan_funding.dart';
-import 'plan_semantics.dart';
 
 /// 垫付 / 应收：外部报销与内部需补回共用生命周期。
 /// 可报销不能由机器判断，标记动作只从这里进入。
@@ -150,16 +147,7 @@ final class AdvanceUseCase {
         );
       });
     });
-    final originTxnId = manualId == null ? null : 'manual:$manualId';
-    if (originTxnId != null) {
-      await _createCompanion(
-        sourceTxnId: originTxnId,
-        receivable: !payable,
-        amountCents: amountCents,
-        party: party,
-        expectedOn: dueAt ?? occurredAt,
-      );
-    }
+    await _ensureParty(party);
     return borrowId;
   }
 
@@ -205,13 +193,7 @@ final class AdvanceUseCase {
         );
       });
     });
-    await _createCompanion(
-      sourceTxnId: txn.id,
-      receivable: true,
-      amountCents: txn.amountCents,
-      party: party,
-      expectedOn: due ?? txn.occurredAt,
-    );
+    await _ensureParty(party);
     return created;
   }
 
@@ -259,106 +241,100 @@ final class AdvanceUseCase {
         );
       });
     });
-    await _createCompanion(
-      sourceTxnId: txn.id,
-      receivable: false,
-      amountCents: txn.amountCents,
-      party: party,
-      expectedOn: due ?? txn.occurredAt,
-    );
+    await _ensureParty(party);
     return created;
   }
 
-  /// 伴生计划：由哪条真实流水标记而来。
-  ///
-  /// 计划层只记「预计有一笔外部流入 / 流出」，不挂欠条；两边各自记下自己来自
-  /// 哪条流水，编排时按这条流水对上，不互相引用。
-  String? _companionNodeOf(Borrow borrow) {
-    final sourceTxnId = borrow.originTxnId;
-    if (sourceTxnId == null || sourceTxnId.isEmpty) return null;
-    for (final policy in session.planSemantics.all) {
-      if (policy.usage == PlanUsage.due && policy.sourceTxnId == sourceTxnId) {
-        return policy.nodeId;
-      }
+  /// 往来对象只用于选择与展示；记一笔待收 / 待还时保证对象已经存在，
+  /// 但不再因此生成任何计划。
+  Future<void> _ensureParty(String party) async {
+    if (session.view.parties.byName(party) != null) return;
+    try {
+      await PartyUseCase(session: session).add(party);
+    } on Object {
+      // 对象名超长或并发新增时忽略：欠条本身已经按名称记下了。
     }
-    return null;
   }
 
-  Future<void> _createCompanion({
-    required String sourceTxnId,
-    required bool receivable,
-    required int amountCents,
-    required String party,
-    required DateTime expectedOn,
-  }) async {
-    final partyId =
-        session.view.parties.byName(party)?.id ??
-        await PartyUseCase(session: session).add(party);
-    final day = planBudgetDay(expectedOn);
-    final ref = await PlanBudgetUseCase(session: session).create(
-      CreatePlanBudget(
-        title: '${receivable ? '待收' : '待还'} · $party',
-        direction: receivable
-            ? PlanBudgetDirection.inflow
-            : PlanBudgetDirection.outflow,
-        amountCents: amountCents,
-        period: PlanBudgetPeriod(start: day, end: day),
-        projection: PlanBudgetByDayProjection(
-          entries: [PlanBudgetAmountOnDay(day: day, amountCents: amountCents)],
-        ),
-      ),
-    );
-    await PlanSemanticsUseCase(session: session).configure(
-      ConfigurePlanSemantics(
-        nodeId: ref.id,
-        counterpartyId: partyId,
-        commitment: CommitmentKind.committed,
-        usage: PlanUsage.due,
-        sourceTxnId: sourceTxnId,
-      ),
-    );
-  }
-
-  /// 收回 / 还款时给伴生计划记结算。计划层与账户层各自记账，这里只做编排；
-  /// 流水对不上时不动计划，留给用户手动结算。
-  Future<void> _settleCompanion(
+  /// 收回 / 还款时按对象名下的排期期次记结算。
+  ///
+  /// 排期是对象规则生成的 `PlanUsage.due` 期次，和欠条互不引用：这里按对象
+  /// 与方向找到未结期次，从最早一期开始把本次金额依次落到期次上。对象没有
+  /// 排期、或者流水口径对不上时不动计划层，留给用户在对象页自己处理。
+  Future<void> _settleSchedule(
     Borrow borrow,
     int amountCents,
     String? txnId,
   ) async {
-    final nodeId = _companionNodeOf(borrow);
     final linked = txnId?.trim();
-    if (nodeId == null || linked == null || linked.isEmpty) return;
+    if (linked == null || linked.isEmpty) return;
+    final partyName = borrow.externalParty?.trim() ?? '';
+    if (partyName.isEmpty) return;
+    final party = session.view.parties.byName(partyName);
+    if (party == null) return;
+    final payable = borrow.isPayable;
+    final direction = payable
+        ? PlanBudgetDirection.outflow
+        : PlanBudgetDirection.inflow;
     final funding = PlanFundingUseCase(session: session);
+    var remaining = amountCents;
     try {
-      if (borrow.isPayable) {
-        await funding.linkExistingExpense(
-          nodeId: nodeId,
-          txnId: linked,
-          amountCents: amountCents,
-        );
-      } else {
-        await funding.linkExistingIncome(
-          nodeId: nodeId,
-          txnId: linked,
-          amountCents: amountCents,
-        );
+      while (remaining > 0) {
+        final node = _nextOpenDueNode(party.id, direction);
+        if (node == null) break;
+        final settled = payable
+            ? session.planFunding.actualPaidByNode(node.id)
+            : session.planFunding.actualReceivedByNode(node.id);
+        final open = node.amountCents - settled;
+        if (open <= 0) break;
+        final take = open < remaining ? open : remaining;
+        if (payable) {
+          await funding.linkExistingExpense(
+            nodeId: node.id,
+            txnId: linked,
+            amountCents: take,
+          );
+        } else {
+          await funding.linkExistingIncome(
+            nodeId: node.id,
+            txnId: linked,
+            amountCents: take,
+          );
+        }
+        remaining -= take;
       }
     } on Object {
-      // 计划层独立：流水方向或口径对不上时，不拦账户层的还款。
+      // 计划层独立：流水方向或口径对不上时，不拦账户层的收回 / 还款。
     }
   }
 
-  Future<void> _closeCompanion(Borrow borrow) async {
-    final nodeId = _companionNodeOf(borrow);
-    if (nodeId == null) return;
-    try {
-      await PlanBudgetUseCase(session: session).seal(
-        SealPlanBudget(nodeId: nodeId, effectiveOn: planBudgetDay(session.now)),
-      );
-    } on Object {
-      // 计划已经封存或不存在时不必再拦账户层。
+  /// 对象名下这个方向最早的一笔还有余额的排期期次。
+  PlanBudgetNode? _nextOpenDueNode(
+    String partyId,
+    PlanBudgetDirection direction,
+  ) {
+    final view = session.planBudgetView;
+    final lifecycle = session.planBudgetLifecycleOn(session.now);
+    final nodes = <PlanBudgetNode>[];
+    for (final node in view.nodes) {
+      if (node.direction != direction) continue;
+      final policy = session.planSemantics.of(node.id);
+      if (policy?.usage != PlanUsage.due) continue;
+      if (policy?.counterpartyId != partyId) continue;
+      if (!lifecycle.isActive(view, node.id)) continue;
+      nodes.add(node);
     }
+    nodes.sort((a, b) {
+      final byStart = a.period.start.compareTo(b.period.start);
+      return byStart != 0 ? byStart : a.id.compareTo(b.id);
+    });
+    for (final node in nodes) {
+      final settled = direction == PlanBudgetDirection.outflow
+          ? session.planFunding.actualPaidByNode(node.id)
+          : session.planFunding.actualReceivedByNode(node.id);
+      if (node.amountCents - settled > 0) return node;
+    }
+    return null;
   }
 
   /// 记录一笔收回或还款。`txnId` 为空时由派生层补一条资金腿。
@@ -426,7 +402,7 @@ final class AdvanceUseCase {
         ),
       );
     });
-    await _settleCompanion(borrow, amountCents, linked);
+    await _settleSchedule(borrow, amountCents, linked);
   }
 
   /// 更新对外应收的预计损失。名义未结金额不改，预计可收回金额由它
@@ -481,7 +457,6 @@ final class AdvanceUseCase {
           ),
         );
       });
-      await _closeCompanion(borrow);
       return;
     }
     await session.run((tx) async {
@@ -497,7 +472,6 @@ final class AdvanceUseCase {
         ),
       );
     });
-    await _closeCompanion(borrow);
   }
 
   /// 批量按每笔未收金额记收回，只处理对外往来。
@@ -584,6 +558,5 @@ final class AdvanceUseCase {
         ),
       );
     });
-    await _closeCompanion(borrow);
   }
 }
