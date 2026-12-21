@@ -842,10 +842,10 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-more-actions')));
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await tester.pumpAndSettle();
     await tester.tap(
-      find.byKey(const ValueKey('planning-menu-smart-repayment')),
+      find.byKey(const ValueKey('page-tool-item-smartRepayment')),
     );
     await tester.pumpAndSettle();
 
@@ -1204,7 +1204,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
     expect(find.byKey(const ValueKey('plan-add')), findsNothing);
-    expect(find.byKey(const ValueKey('appbar-create-plan')), findsOneWidget);
+    expect(find.byKey(const ValueKey('page-tool-createPlan')), findsOneWidget);
     expect(find.byKey(const ValueKey('plan-add-budget')), findsNothing);
   });
 
@@ -1965,7 +1965,7 @@ void main() {
     await openMyPage(tester);
     await tester.tap(find.byKey(const ValueKey('my-accounts')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('更多操作'));
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('加入托盘'));
     await tester.pumpAndSettle();
@@ -3750,7 +3750,7 @@ void main() {
     expect(find.text('还没有支出计划。'), findsOneWidget);
 
     // 页面右上角更多操作可以把这一页加入托盘。
-    await tester.tap(find.byTooltip('更多操作'));
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('加入托盘'));
     await tester.pumpAndSettle();
@@ -3783,7 +3783,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('recurring-add')), findsOneWidget);
     expect(find.textContaining('还没有周期事件'), findsOneWidget);
-    await tester.tap(find.byTooltip('更多操作'));
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('recurring-monthly-overview')),

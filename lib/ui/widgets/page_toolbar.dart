@@ -14,6 +14,33 @@ typedef PageToolPopoverContentBuilder = Widget Function(
   VoidCallback close,
 );
 
+/// 「更多操作」玻璃菜单里的一项本页动作。
+///
+/// 用于不属于 [PageTool] 枚举的页面级动作（管理页的「本月周期性收支」、
+/// 规划页的「智能还款计划」）以及「加入 / 移出托盘」这类带勾选状态的项。
+/// 它和三工具药丸的收起项共用同一颗触发按钮、同一种玻璃菜单动效。
+final class PageToolMenuItem {
+  const PageToolMenuItem({
+    required this.key,
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.checked,
+    this.enabled = true,
+    this.badge = 0,
+  });
+
+  final Key key;
+  final String label;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  /// 是否显示勾选状态；null 表示这一项不可勾选。
+  final bool? checked;
+  final bool enabled;
+  final int badge;
+}
+
 extension _PageToolVisuals on PageTool {
   String get label => switch (this) {
     PageTool.openSettings => '设置',
@@ -35,6 +62,8 @@ extension _PageToolVisuals on PageTool {
     PageTool.txnSearch => '搜索流水',
     PageTool.report => '报表',
     PageTool.mine => '我的',
+    PageTool.createPlan => '创建计划',
+    PageTool.smartRepayment => '智能还款计划',
   };
 
   IconData get icon => switch (this) {
@@ -57,6 +86,8 @@ extension _PageToolVisuals on PageTool {
     PageTool.txnSearch => Icons.search,
     PageTool.report => Icons.bar_chart_outlined,
     PageTool.mine => Icons.person_outline_rounded,
+    PageTool.createPlan => Icons.add_rounded,
+    PageTool.smartRepayment => Icons.autorenew_rounded,
   };
 }
 
@@ -81,6 +112,7 @@ final class PageToolbar extends StatelessWidget {
     this.singleGroup = false,
     this.popoverItem,
     this.popoverContentBuilder,
+    this.menuActions = const [],
     this.popoverWidth = 336,
     this.popoverLabel,
     this.extraItem,
@@ -91,6 +123,9 @@ final class PageToolbar extends StatelessWidget {
   final List<PageTool> collapsed;
   final Map<PageTool, int> badgeCounts;
 
+
+  /// 收进「更多操作」的本页动作；排在 [collapsed] 工具之后，顺序即菜单顺序。
+  final List<PageToolMenuItem> menuActions;
   /// 当前动作不可用的工具；批量态未选择流水时用于保持玻璃层形状稳定。
   final Set<PageTool> disabledItems;
   final ValueChanged<PageTool>? onAction;
@@ -233,6 +268,8 @@ final class PageToolbar extends StatelessWidget {
     );
   }
 
+  bool get _hasMoreMenu => collapsed.isNotEmpty || menuActions.isNotEmpty;
+
   List<Widget> _menuItems(BuildContext context) => [
     for (final item in collapsed)
       GlassMenuItem(
@@ -251,13 +288,39 @@ final class PageToolbar extends StatelessWidget {
             : null,
         onTap: () => onAction?.call(item),
       ),
+    for (final action in menuActions)
+      GlassMenuItem(
+        key: action.key,
+        title: action.label,
+        icon: action.icon == null ? null : Icon(action.icon, size: 20),
+        enabled: action.enabled,
+        isSelected: action.checked ?? false,
+        semanticsChecked: action.checked,
+        trailing: action.badge > 0
+            ? Badge(
+                isLabelVisible: true,
+                label: Text(action.badge > 99 ? '99+' : '${action.badge}'),
+              )
+            : (action.checked == true
+                  ? const Icon(Icons.check_rounded, size: 18)
+                  : null),
+        onTap: action.onTap,
+      ),
   ];
+
+  /// 「更多操作」触发钮上的角标：收起工具与本页动作的角标之和。
+  int get _moreMenuBadge =>
+      collapsed.fold<int>(
+        0,
+        (sum, item) => sum + (badgeCounts[item] ?? 0),
+      ) +
+      menuActions.fold<int>(0, (sum, action) => sum + action.badge);
 
   @override
   Widget build(BuildContext context) {
     if (!singleGroup &&
         pinned.isEmpty &&
-        collapsed.isEmpty &&
+        !_hasMoreMenu &&
         !showScrollToTop) {
       return const SizedBox.shrink();
     }
@@ -292,18 +355,11 @@ final class PageToolbar extends StatelessWidget {
             popoverToggle: popoverToggle,
           ),
         ),
-      if (collapsed.isNotEmpty)
+      if (_hasMoreMenu)
         (
           null,
           GlassButtonGroupItem.menu(
-            icon: _triggerIcon(
-              context,
-              iconSize,
-              badge: collapsed.fold<int>(
-                0,
-                (sum, item) => sum + (badgeCounts[item] ?? 0),
-              ),
-            ),
+            icon: _triggerIcon(context, iconSize, badge: _moreMenuBadge),
             label: '更多操作',
             menuAlignment: GlassMenuAlignment.topRight,
             menuItems: _menuItems(context),

@@ -7,11 +7,13 @@ import '../../core/money.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/tray_page.dart';
 import '../../domain/rules/report.dart';
-import '../widgets/ledger_app_bar.dart';
+import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
-import '../widgets/tab_swipe_physics.dart';
+import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_more_menu.dart';
+import '../widgets/page_toolbar.dart';
+import '../widgets/tab_swipe_physics.dart';
 import 'expense_plan_editor_page.dart';
 import 'plan_editor_page.dart';
 import 'plan_node_detail_page.dart';
@@ -31,11 +33,15 @@ final class PlanManagementView extends StatefulWidget {
     super.key,
     required this.session,
     this.contentTopInset = 0,
+    this.bottomInset = 96,
     this.onChanged,
   });
 
   final LedgerSession session;
   final double contentTopInset;
+
+  /// 列表末尾留白：托盘页取 96（底部托盘 + 呼吸位），独立页取安全区 + 32。
+  final double bottomInset;
   final VoidCallback? onChanged;
 
   @override
@@ -149,7 +155,12 @@ class _PlanManagementViewState extends State<PlanManagementView>
     final nodes = _orderedNodes(direction);
     final income = direction == PlanBudgetDirection.inflow;
     return ListView(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 96 + widget.contentTopInset),
+      padding: EdgeInsets.fromLTRB(
+        context.ledgerSpacing.pagePadding,
+        12,
+        context.ledgerSpacing.pagePadding,
+        widget.bottomInset,
+      ),
       children: [
         Row(
           children: [
@@ -263,20 +274,22 @@ final class PlanManagementPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: LedgerAppBar(
-        title: const Text('计划管理'),
-        actions: [
-          PageMoreMenuButton(
-            page: TrayPage.plans,
-            prefs: prefs,
-            onChanged: onChanged,
-          ),
-        ],
+    return LedgerPageShell(
+      title: '计划管理',
+      toolbar: PageToolbar(
+        id: 'page-toolbar-plans',
+        pinned: const [],
+        menuActions: pageMoreMenuItems(
+          page: TrayPage.plans,
+          prefs: prefs,
+          onChanged: onChanged,
+        ),
       ),
-      body: SafeArea(
-        top: false,
-        child: PlanManagementView(session: session, onChanged: onChanged),
+      body: (context, contentTopInset) => PlanManagementView(
+        session: session,
+        contentTopInset: contentTopInset,
+        bottomInset: LedgerPageShell.bottomInsetOf(context),
+        onChanged: onChanged,
       ),
     );
   }

@@ -58,8 +58,7 @@
 
 硬性规则：
 
-- **统一外壳**：所有页面共用同一套页面外壳（当前主壳逻辑在
-  `lib/ui/pages/home_page.dart`，落地时抽成一个共用外壳组件）；页面只声明标题、
+- **统一外壳**：所有页面共用同一套页面外壳 `LedgerPageShell`（`lib/ui/widgets/ledger_page_shell.dart`，主壳在 `lib/ui/pages/home_page.dart` 复用它）；页面只声明标题、
   页面级操作、内容与（根页面的）底部导航，不各自拼 Scaffold 骨架。
 - **统一顶栏**：一律 `LedgerAppBar`。标题水平居中（`centerTitle: true`），左侧为返回
   或页面入口，右侧为页面工具；不使用 Material `AppBar` 另起一套，也不使用包内
@@ -99,13 +98,13 @@
 
 | 位置 | 现状 | 目标 |
 | --- | --- | --- |
-| 页面外壳 | 主壳在 `home_page.dart`，其余 40 余个页面各自 `Scaffold`（多数直接配 `LedgerAppBar`） | 抽出并统一使用同一个页面外壳组件 |
-| 独立管理页 | `PartyManagementPage` / `PlanManagementPage` / `RecurringManagementPage` 用 `PageMoreMenuButton`（Material `PopupMenuButton`） | 顶部操作迁到操作层 `PageToolbar`（与首页一致，见 3.4） |
-| 规划页更多操作 | `home_page.dart` 中 `planning-more-actions` 用 Material `PopupMenuButton` | 同上，改用 `GlassButtonGroupItem.menu` |
-| 子页面操作按钮 | 预算页、类别页等直接用 Material `IconButton`、`FloatingActionButton.extended` 等 | 页面级操作收进 L2，用首页同款玻璃组件与几何 |
-| 选择页外壳 | `LedgerSelectionPage` 用包内 `GlassScaffold` + `GlassAppBar.pinned` | 接入统一外壳 `LedgerAppBar` + 同一操作层；内容仍用 solid 列表 |
-| 内容边距/顶底留白 | 各页硬编码 16/20、底部 24/32/40/96/112 混用；`contentTopInset` 逐页传参、默认 0 | 统一 `pagePadding`、`contentTopInset` 与底部留白约定 |
-| 页级背景 | 页面背景只在主壳 `_PageTheme` / `LedgerBackdrop` 生效，子页面没有独立页级背景层 | 所有页面经过统一 L0 背景层 |
+| 页面外壳 | 主壳、3 个独立管理页（计划 / 债务往来 / 周期管理）、账户管理 / 设置独立路由与选择页已接入共用外壳 `LedgerPageShell`（`lib/ui/widgets/ledger_page_shell.dart`）；其余 30 余个页面仍各自 `Scaffold` | 其余页面继续迁到同一个外壳组件 |
+| 独立管理页 | 已迁到操作层 `PageToolbar` + `pageMoreMenuItems`（玻璃药丸触发 + `GlassMenuItem` 菜单，「加入 / 移出托盘」带勾选） | 保持，不再回退到 Material 菜单 |
+| 规划页更多操作 | 已改用 `PageToolbar` 的 `collapsed` + `PageTool.smartRepayment`；「创建计划」也住进右侧玻璃药丸（`PageTool.createPlan`） | 保持 |
+| 子页面操作按钮 | 预算页、类别页等仍直接用 Material `IconButton`、`FloatingActionButton.extended` 等 | 页面级操作收进 L2，用首页同款玻璃组件与几何 |
+| 选择页外壳 | 已接入 `LedgerPageShell` + `LedgerAppBar`，内容仍用 solid 列表 | 保持 |
+| 内容边距/顶底留白 | 管理页视图已统一 `pagePadding` 与 `bottomInset`（托盘 96 / 独立页安全区 + 32）；其余页面仍混用 16/20、底部 24/32/40/96/112 | 其余页面继续统一到 `pagePadding`、`contentTopInset` 与底部留白约定 |
+| 页级背景 | 统一由 `LedgerPageShell` 的 L0 层（`LedgerBackdrop` + 主题编辑长按层）渲染 | 其余页面接入同一外壳后自动获得 |
 
 ---
 
@@ -243,7 +242,7 @@
 - 支付结果页识别适配（不同含义的「页面」）：[`docs/page-adaptation.md`](page-adaptation.md)
 - 信息架构背景：[`docs/superpowers/specs/2026-12-11-home-planning-ia-design.md`](superpowers/specs/2026-12-11-home-planning-ia-design.md)
 - 主题 token：[`theme_tokens.dart`](../lib/domain/theme/theme_tokens.dart)、[`ledger_theme.dart`](../lib/ui/theme/ledger_theme.dart)
-- 页面外壳与操作层：`lib/ui/pages/home_page.dart`（`_buildAppBar`、`_buildTray`、
+- 页面外壳与操作层：`lib/ui/widgets/ledger_page_shell.dart`、`lib/ui/pages/home_page.dart`（`_buildAppBar`、`_buildTray`、
   `_buildBottomBar`）、`lib/ui/widgets/ledger_app_bar.dart`、
   `lib/ui/widgets/page_toolbar.dart`、`lib/ui/widgets/page_more_menu.dart`、
   `lib/ui/widgets/ledger_glass_adaptation.dart`、`lib/ui/widgets/ledger_backdrop.dart`

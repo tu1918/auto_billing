@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../theme/ledger_theme.dart';
+import 'ledger_page_shell.dart';
 
 /// 选择页的单个选项。
 final class LedgerSelectionOption<T extends Object> {
@@ -21,12 +22,12 @@ final class LedgerSelectionOption<T extends Object> {
   final bool enabled;
 }
 
-/// 独立选择页（规范 §7 / §15.4），设置页与主体页面的取值交互统一入口。
+/// 独立选择页（规范 §1.3 / §7.15）。
 ///
-/// 结构固定为 `GlassScaffold` + `GlassAppBar.pinned` +
-/// `GlassGroupedSection(surfaceStyle: solid)`：内容列表是不透明普通卡片，
-/// 只在标题栏保留页面级玻璃外壳。选项超过 20 个时顶部出现普通搜索框
-/// （规范 §7.6），不用大面积液态玻璃。
+/// 结构固定为统一页面外壳 [LedgerPageShell]（`LedgerAppBar` 顶栏，标题居中、
+/// 左侧返回圆钮）+ `GlassGroupedSection(surfaceStyle: solid)`：内容列表是
+/// 不透明普通卡片，只在顶栏保留页面级玻璃外壳。选项超过 20 个时顶部出现
+/// 普通搜索框（规范 §7.6），不用大面积液态玻璃。
 ///
 /// 单选行为（规范 §7.4）：
 /// 1. 点击选项后等待 [onSelected] 返回是否保存成功；
@@ -88,37 +89,39 @@ class _LedgerSelectionPageState<T extends Object>
     final theme = Theme.of(context);
     final query = _query.trim().toLowerCase();
     final searchable = widget.options.length > _searchThreshold;
-    // 让滚动视口延伸到 pinned GlassAppBar 下方；首屏通过 padding 起始于
-    // 导航栏下方。滚动后 GlassAppBar 的 automatic/fullBlur surface 会在
-    // 内容重叠时出现模糊和底部 hairline，静止时渐隐。
-    final topPadding = MediaQuery.paddingOf(context).top + kToolbarHeight;
+    // 内容从统一外壳给出的 contentTopInset 起始，滚动时穿过顶栏模糊材质；
+    // 左右边距与底部留白统一取外壳 token（规范 §1.2）。
+    final pagePadding = context.ledgerSpacing.pagePadding;
     final visible = query.isEmpty
         ? widget.options
         : widget.options
               .where((option) => _matches(option, query))
               .toList(growable: false);
-    return GlassScaffold(
-      appBar: GlassAppBar.pinned(title: Text(widget.title)),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: EdgeInsets.only(top: topPadding + 8, bottom: 24),
-          children: [
-            if (searchable)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: TextField(
-                    key: const ValueKey('ledger-selection-search'),
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: '搜索',
-                    ),
-                    onChanged: (value) => setState(() => _query = value),
+    return LedgerPageShell(
+      title: widget.title,
+      body: (context, contentTopInset) => ListView(
+        padding: EdgeInsets.fromLTRB(
+          pagePadding,
+          contentTopInset + 8,
+          pagePadding,
+          LedgerPageShell.bottomInsetOf(context),
+        ),
+        children: [
+          if (searchable)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Material(
+                type: MaterialType.transparency,
+                child: TextField(
+                  key: const ValueKey('ledger-selection-search'),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: '搜索',
                   ),
+                  onChanged: (value) => setState(() => _query = value),
                 ),
               ),
+            ),
             if (visible.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(32),
@@ -131,6 +134,7 @@ class _LedgerSelectionPageState<T extends Object>
             else
               GlassGroupedSection(
                 surfaceStyle: GlassSurfaceStyle.solid,
+                margin: EdgeInsets.zero,
                 children: [
                   for (final option in visible)
                     GlassListTile(
@@ -153,8 +157,7 @@ class _LedgerSelectionPageState<T extends Object>
                     ),
                 ],
               ),
-          ],
-        ),
+        ],
       ),
     );
   }

@@ -9,11 +9,13 @@ import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/tray_page.dart';
 import '../../domain/rules/report.dart';
 import '../adapters/recurring_event_plan_adapter.dart';
-import '../widgets/ledger_app_bar.dart';
+import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_page_shell.dart';
 import '../widgets/monthly_recurring_sheet.dart';
 import '../widgets/page_more_menu.dart';
+import '../widgets/page_toolbar.dart';
 import 'recurring_event_editor_page.dart';
 
 String _periodUnitLabel(PlanRecurrenceUnit unit) => switch (unit) {
@@ -49,11 +51,15 @@ final class RecurringManagementView extends StatefulWidget {
     super.key,
     required this.session,
     this.contentTopInset = 0,
+    this.bottomInset = 96,
     this.onChanged,
   });
 
   final LedgerSession session;
   final double contentTopInset;
+
+  /// 列表末尾留白：托盘页取 96（底部托盘 + 呼吸位），独立页取安全区 + 32。
+  final double bottomInset;
   final VoidCallback? onChanged;
 
   @override
@@ -90,7 +96,12 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
       return byDirection != 0 ? byDirection : a.title.compareTo(b.title);
     });
     return ListView(
-      padding: EdgeInsets.fromLTRB(20, 20 + widget.contentTopInset, 20, 96),
+      padding: EdgeInsets.fromLTRB(
+        context.ledgerSpacing.pagePadding,
+        20 + widget.contentTopInset,
+        context.ledgerSpacing.pagePadding,
+        widget.bottomInset,
+      ),
       children: [
         Row(
           children: [
@@ -177,28 +188,30 @@ final class RecurringManagementPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: LedgerAppBar(
-        title: const Text('周期管理'),
-        actions: [
-          PageMoreMenuButton(
-            page: TrayPage.recurring,
-            prefs: prefs,
-            onChanged: onChanged,
-            actions: [
-              PageMoreAction(
-                key: const ValueKey('recurring-monthly-overview'),
-                label: '本月周期性收支',
-                onSelected: () =>
-                    showMonthlyRecurringSheet(context, session: session),
-              ),
-            ],
-          ),
-        ],
+    return LedgerPageShell(
+      title: '周期管理',
+      toolbar: PageToolbar(
+        id: 'page-toolbar-recurring',
+        pinned: const [],
+        menuActions: pageMoreMenuItems(
+          page: TrayPage.recurring,
+          prefs: prefs,
+          onChanged: onChanged,
+          actions: [
+            PageMoreAction(
+              key: const ValueKey('recurring-monthly-overview'),
+              label: '本月周期性收支',
+              onSelected: () =>
+                  showMonthlyRecurringSheet(context, session: session),
+            ),
+          ],
+        ),
       ),
-      body: SafeArea(
-        top: false,
-        child: RecurringManagementView(session: session, onChanged: onChanged),
+      body: (context, contentTopInset) => RecurringManagementView(
+        session: session,
+        contentTopInset: contentTopInset,
+        bottomInset: LedgerPageShell.bottomInsetOf(context),
+        onChanged: onChanged,
       ),
     );
   }

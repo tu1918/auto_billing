@@ -1,8 +1,9 @@
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../domain/model/tray_page.dart';
+import 'page_toolbar.dart';
 
 /// 「更多操作」里的一项本页动作。
 final class PageMoreAction {
@@ -17,62 +18,41 @@ final class PageMoreAction {
   final VoidCallback onSelected;
 }
 
-/// 页面右上角的「更多操作」：只放当前页面自己的动作。
+/// 把页面右上角「更多操作」的内容转成液态玻璃操作层的菜单项（规范 §3.4）。
 ///
-/// 管理页的「加入 / 移出托盘」也是对这一页的操作，固定排在最后；
-/// 页面入口与全局设置不放进这个菜单。
-final class PageMoreMenuButton extends StatelessWidget {
-  const PageMoreMenuButton({
-    super.key,
-    required this.page,
-    required this.prefs,
-    this.onChanged,
-    this.actions = const [],
-  });
+/// 菜单只放当前页面自己的动作；管理页的「加入 / 移出托盘」固定排在最后，
+/// 用勾选状态表达当前是否已在托盘里，标签仍然写清点下去会发生什么。
+/// 触发按钮由 [PageToolbar] 在收起项或菜单项非空时自动生成，这里不再
+/// 另起 Material 菜单，保证展开 / 收起与首页是同一套玻璃动效。
+List<PageToolMenuItem> pageMoreMenuItems({
+  required TrayPage page,
+  UiPrefsUseCase? prefs,
+  VoidCallback? onChanged,
+  List<PageMoreAction> actions = const [],
+}) {
+  final pinned = prefs?.trayPages.contains(page) ?? false;
+  return [
+    for (final action in actions)
+      PageToolMenuItem(
+        key: action.key,
+        label: action.label,
+        onTap: action.onSelected,
+      ),
+    if (prefs != null)
+      PageToolMenuItem(
+        key: ValueKey('page-tray-toggle-${page.name}'),
+        label: pinned ? '移出托盘' : '加入托盘',
+        checked: pinned,
+        onTap: () => unawaited(_toggleTray(page, prefs, onChanged)),
+      ),
+  ];
+}
 
-  final TrayPage page;
-  final UiPrefsUseCase? prefs;
-  final VoidCallback? onChanged;
-  final List<PageMoreAction> actions;
-
-  Future<void> _togglePin() async {
-    final prefs = this.prefs;
-    if (prefs == null) return;
-    await prefs.toggleTrayPage(page);
-    onChanged?.call();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final pinned = prefs?.trayPages.contains(page) ?? false;
-    final actions = this.actions;
-    return PopupMenuButton<String>(
-      key: ValueKey('page-more-actions-${page.name}'),
-      tooltip: '更多操作',
-      onSelected: (value) {
-        if (value == 'tray') {
-          _togglePin();
-          return;
-        }
-        final index = int.tryParse(value.replaceFirst('action:', ''));
-        if (index == null || index < 0 || index >= actions.length) return;
-        actions[index].onSelected();
-      },
-      itemBuilder: (context) => [
-        for (var index = 0; index < actions.length; index++)
-          PopupMenuItem<String>(
-            key: actions[index].key,
-            value: 'action:$index',
-            child: Text(actions[index].label),
-          ),
-        if (actions.isNotEmpty) const PopupMenuDivider(),
-        CheckedPopupMenuItem<String>(
-          key: ValueKey('page-tray-toggle-${page.name}'),
-          value: 'tray',
-          checked: pinned,
-          child: Text(pinned ? '移出托盘' : '加入托盘'),
-        ),
-      ],
-    );
-  }
+Future<void> _toggleTray(
+  TrayPage page,
+  UiPrefsUseCase prefs,
+  VoidCallback? onChanged,
+) async {
+  await prefs.toggleTrayPage(page);
+  onChanged?.call();
 }

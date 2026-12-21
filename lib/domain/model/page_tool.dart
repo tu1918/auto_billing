@@ -22,4 +22,6 @@ enum PageTool {
   txnSearch,
   report,
   mine,
+  createPlan,
+  smartRepayment,
 }

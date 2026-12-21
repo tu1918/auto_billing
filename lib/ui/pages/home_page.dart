@@ -98,6 +98,7 @@ import '../account_tracking_scope.dart';
 import '../widgets/glass_effect.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/page_more_menu.dart';
+import '../widgets/ledger_page_shell.dart';
 import '../widgets/ledger_form_dialog.dart';
 
 /// 托盘页面 → 页面主题段。
@@ -1995,18 +1996,19 @@ class _HomePageState extends State<HomePage>
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: LedgerAppBar(
-            title: const Text('设置'),
-            actions: [
-              PageMoreMenuButton(
-                page: TrayPage.settings,
-                prefs: widget.uiPrefs,
-                onChanged: _onManagementChanged,
-              ),
-            ],
+        builder: (_) => LedgerPageShell(
+          title: '设置',
+          toolbar: PageToolbar(
+            id: 'page-toolbar-settings',
+            pinned: const [],
+            menuActions: pageMoreMenuItems(
+              page: TrayPage.settings,
+              prefs: widget.uiPrefs,
+              onChanged: _onManagementChanged,
+            ),
           ),
-          body: _settingsView(contentTopInset: 0),
+          body: (context, contentTopInset) =>
+              _settingsView(contentTopInset: contentTopInset),
         ),
       ),
     );
@@ -2092,22 +2094,23 @@ class _HomePageState extends State<HomePage>
   Future<void> _pushAccountsManagement() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: LedgerAppBar(
-            title: const Text('账户管理'),
-            actions: [
-              PageMoreMenuButton(
-                page: TrayPage.accounts,
-                prefs: widget.uiPrefs,
-                onChanged: _onManagementChanged,
-              ),
-            ],
+        builder: (_) => LedgerPageShell(
+          title: '账户管理',
+          toolbar: PageToolbar(
+            id: 'page-toolbar-accounts-management',
+            pinned: const [],
+            menuActions: pageMoreMenuItems(
+              page: TrayPage.accounts,
+              prefs: widget.uiPrefs,
+              onChanged: _onManagementChanged,
+            ),
           ),
-          body: AccountsView(
+          body: (context, contentTopInset) => AccountsView(
             session: widget.session,
             claim: widget.claim,
             accountPrefs: widget.accountPrefs,
             merge: widget.merge,
+            contentTopInset: contentTopInset,
             onChanged: _refresh,
             onImport: widget.onImport,
             header: _AssetsCard(
@@ -2205,8 +2208,6 @@ class _HomePageState extends State<HomePage>
       end: DateTime(now.year, now.month, now.day + strips.upcomingDays),
     );
     final appBar = _buildAppBar(context, unreadTodos);
-    final contentTopInset =
-        MediaQuery.paddingOf(context).top + (appBar?.preferredSize.height ?? 0);
 
     final homeHeader = Padding(
       padding: EdgeInsets.fromLTRB(
@@ -2281,7 +2282,7 @@ class _HomePageState extends State<HomePage>
       ),
     );
 
-    Widget pageFor(TrayPage page) => switch (page) {
+    Widget pageFor(TrayPage page, double contentTopInset) => switch (page) {
       // 首页：顶部卡片 + 流水；列表拉到最底上拉松手加载更早的流水。
       TrayPage.home => TxnsView(
         key: _txnsKey,
@@ -2364,8 +2365,6 @@ class _HomePageState extends State<HomePage>
       TrayPage.settings => _settingsView(contentTopInset: contentTopInset),
     };
 
-    final tabPages = [for (final page in _trayPages) pageFor(page)];
-
     final edit = editSession;
     final editing = edit != null;
     // 背景编辑只预览：页面不再响应点击与长按，换页仍由外层 TabBarView 处理。
@@ -2384,45 +2383,12 @@ class _HomePageState extends State<HomePage>
             trayEffects.navigationSurfaceOpacity < 1 ||
             trayEffects.hasNavigationBlur);
     final bottomBar = _buildBottomBar(context);
-    final scaffold = Scaffold(
+    // 统一页面外壳（规范 §1）：L0 背景 / L1 内容 / L2 液态玻璃操作层。
+    final scaffold = LedgerPageShell(
+      hideAppBar: _captureReviewChromeHidden,
+      appBar: appBar,
       extendBody: glassOn,
-      extendBodyBehindAppBar: appBar != null,
-      appBar: _captureReviewChromeHidden ? null : appBar,
-      body: ThemeEditBackground(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return NotificationListener<ScrollNotification>(
-              onNotification: (notification) {
-                _trayMinimize.handleNotification(notification);
-                _handleChromeScroll(notification);
-                return false;
-              },
-              child: _withBackdrop(
-                context,
-                KeyedSubtree(
-                  child: TabBarView(
-                    controller: _tabs,
-                    physics: ledgerTabSwipePhysics,
-                    children: [
-                      for (var i = 0; i < tabPages.length; i++)
-                        _withPageScroll(
-                          i,
-                          _themedPage(
-                            i,
-                            backgroundOnly
-                                ? IgnorePointer(child: tabPages[i])
-                                : tabPages[i],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-      bottomNavigationBar: _captureReviewChromeHidden || bottomBar == null
+      bottomBar: _captureReviewChromeHidden || bottomBar == null
           ? null
           : AnimatedBuilder(
               animation: _captureReviewBar,
@@ -2435,6 +2401,40 @@ class _HomePageState extends State<HomePage>
                 ),
               ),
             ),
+      body: (context, contentTopInset) {
+        final tabPages = [
+          for (final page in _trayPages) pageFor(page, contentTopInset),
+        ];
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            return NotificationListener<ScrollNotification>(
+              onNotification: (notification) {
+                _trayMinimize.handleNotification(notification);
+                _handleChromeScroll(notification);
+                return false;
+              },
+              child: KeyedSubtree(
+                child: TabBarView(
+                  controller: _tabs,
+                  physics: ledgerTabSwipePhysics,
+                  children: [
+                    for (var i = 0; i < tabPages.length; i++)
+                      _withPageScroll(
+                        i,
+                        _themedPage(
+                          i,
+                          backgroundOnly
+                              ? IgnorePointer(child: tabPages[i])
+                              : tabPages[i],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
 
     final screenHeight = MediaQuery.sizeOf(context).height;
@@ -2580,6 +2580,10 @@ class _HomePageState extends State<HomePage>
         unawaited(_openReportPage());
       case PageTool.mine:
         unawaited(_openMyPage());
+      case PageTool.createPlan:
+        _planningKey.currentState?.openPlanEditor();
+      case PageTool.smartRepayment:
+        _planningKey.currentState?.openSmartRepaymentPlans();
       case PageTool.batch:
         setState(() {
           _batchMode = !_batchMode;
@@ -2609,15 +2613,6 @@ class _HomePageState extends State<HomePage>
     HapticFeedback.mediumImpact();
     start(_tabPageKinds[_tabs.index], kind);
   }
-
-  /// 当前页签可视区域在屏幕上的矩形；页面背景的取景框按它定位。
-  Widget _withBackdrop(BuildContext context, Widget child) =>
-      context.ledgerMotif.hasImage
-      ? child
-      : LedgerBackdrop(
-          editSession: ThemeEditScope.maybeOf(context),
-          child: child,
-        );
 
   /// 主页签内容按页面合并主题渲染；页面声明了自己的背景时在页面
   /// Theme 内画自己的背景层，没声明沿用 app 层的全局背景，不叠画。
@@ -2689,6 +2684,9 @@ class _HomePageState extends State<HomePage>
         pinned = const [PageTool.batch, PageTool.toggleAmounts];
         collapsed = const [];
       case ThemePageKind.planning:
+        // 智能还款计划是本页动作，收进「更多操作」玻璃菜单（规范 §3.4）。
+        pinned = const [];
+        collapsed = const [PageTool.smartRepayment];
       case ThemePageKind.settings:
       case ThemePageKind.plans:
       case ThemePageKind.debts:
@@ -2765,47 +2763,10 @@ class _HomePageState extends State<HomePage>
         extraProgress: planningRangeProgress,
       );
     }
-    final trailingToolbar = trailingPinned.isEmpty && collapsed.isEmpty
-        ? null
-        : PageToolbar(
-            pinned: trailingPinned,
-            collapsed: collapsed,
-            badgeCounts: badgeCounts,
-            disabledItems: _batchToolbarDisabledItems,
-            onAction: _handlePageTool,
-          );
-    final scale = context.ledgerSpacing.scale;
-    // 左侧槽位宽度必须等于 PageToolbar 真正渲染出的宽度：常用工具与
-    // 回顶键同在一颗药丸里，没有额外的分桶间距。
-    final toolbarItemWidth = PageToolbar.itemExtentOf(context);
-
-    final actions = <Widget>[
-      if (page == ThemePageKind.planning)
-        PopupMenuButton<String>(
-          key: const ValueKey('planning-more-actions'),
-          tooltip: '更多操作',
-          onSelected: (value) {
-            if (value == 'smart-repayment') {
-              _planningKey.currentState?.openSmartRepaymentPlans();
-            }
-          },
-          itemBuilder: (context) => const [
-            PopupMenuItem<String>(
-              value: 'smart-repayment',
-              key: ValueKey('planning-menu-smart-repayment'),
-              child: Text('智能还款计划'),
-            ),
-          ],
-        ),
-      if (showPlanningCreate)
-        IconButton(
-          key: const ValueKey('appbar-create-plan'),
-          tooltip: '创建计划',
-          onPressed: () => _planningKey.currentState?.openPlanEditor(),
-          icon: const Icon(Icons.add),
-        ),
+    // 管理页的「加入 / 移出托盘」与本页动作住在同一颗「更多操作」玻璃菜单里。
+    final pageMoreActions = <PageToolMenuItem>[
       if (showTrayPin)
-        PageMoreMenuButton(
+        ...pageMoreMenuItems(
           page: trayPage,
           prefs: widget.uiPrefs,
           onChanged: _onManagementChanged,
@@ -2824,8 +2785,33 @@ class _HomePageState extends State<HomePage>
                 ]
               : const [],
         ),
-      ?trailingToolbar,
     ];
+
+    final trailingToolbar =
+        trailingPinned.isEmpty &&
+            !showPlanningCreate &&
+            collapsed.isEmpty &&
+            pageMoreActions.isEmpty
+        ? null
+        : PageToolbar(
+            pinned: [
+              ...trailingPinned,
+              if (showPlanningCreate) PageTool.createPlan,
+            ],
+            collapsed: collapsed,
+            menuActions: pageMoreActions,
+            badgeCounts: badgeCounts,
+            disabledItems: _batchToolbarDisabledItems,
+            onAction: _handlePageTool,
+          );
+    final scale = context.ledgerSpacing.scale;
+    // 左侧槽位宽度必须等于 PageToolbar 真正渲染出的宽度：常用工具与
+    // 回顶键同在一颗药丸里，没有额外的分桶间距。
+    final toolbarItemWidth = PageToolbar.itemExtentOf(context);
+
+    // 页面级操作全部住在顶栏右侧的玻璃药丸里（规范 §3.4）：创建计划、
+    // 更多操作与本页动作共用同一套组件与菜单动效，不再另起 Material 控件。
+    final actions = <Widget>[?trailingToolbar];
 
     final title = Text(
       page == ThemePageKind.home && _batchMode

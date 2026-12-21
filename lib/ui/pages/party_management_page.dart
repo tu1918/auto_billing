@@ -8,14 +8,16 @@ import '../../core/money.dart';
 import '../../domain/derive_party_positions.dart';
 import '../../domain/model/party.dart';
 import '../../domain/model/tray_page.dart';
-import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
-import '../widgets/tab_swipe_physics.dart';
-import '../theme/page_themes.dart';
+import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_more_menu.dart';
+import '../widgets/page_toolbar.dart';
+import '../widgets/tab_swipe_physics.dart';
+import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import 'party_detail_page.dart';
 
 /// 债务往来：管理往来对象（此前叫待收待还对象）。
@@ -27,11 +29,15 @@ final class PartyManagementView extends StatefulWidget {
     super.key,
     required this.session,
     this.contentTopInset = 0,
+    this.bottomInset = 96,
     this.onChanged,
   });
 
   final LedgerSession session;
   final double contentTopInset;
+
+  /// 列表末尾留白：托盘页取 96（底部托盘 + 呼吸位），独立页取安全区 + 32。
+  final double bottomInset;
   final VoidCallback? onChanged;
 
   @override
@@ -266,7 +272,12 @@ class _PartyManagementViewState extends State<PartyManagementView>
           ]
         : const <Party>[];
     return ListView(
-      padding: EdgeInsets.fromLTRB(20, 12, 20, 96 + widget.contentTopInset),
+      padding: EdgeInsets.fromLTRB(
+        context.ledgerSpacing.pagePadding,
+        12,
+        context.ledgerSpacing.pagePadding,
+        widget.bottomInset,
+      ),
       children: [
         if (_busy) const LinearProgressIndicator(),
         Row(
@@ -390,20 +401,22 @@ final class PartyManagementPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: LedgerAppBar(
-        title: const Text('债务往来'),
-        actions: [
-          PageMoreMenuButton(
-            page: TrayPage.debts,
-            prefs: prefs,
-            onChanged: onChanged,
-          ),
-        ],
+    return LedgerPageShell(
+      title: '债务往来',
+      toolbar: PageToolbar(
+        id: 'page-toolbar-debts',
+        pinned: const [],
+        menuActions: pageMoreMenuItems(
+          page: TrayPage.debts,
+          prefs: prefs,
+          onChanged: onChanged,
+        ),
       ),
-      body: SafeArea(
-        top: false,
-        child: PartyManagementView(session: session, onChanged: onChanged),
+      body: (context, contentTopInset) => PartyManagementView(
+        session: session,
+        contentTopInset: contentTopInset,
+        bottomInset: LedgerPageShell.bottomInsetOf(context),
+        onChanged: onChanged,
       ),
     );
   }
