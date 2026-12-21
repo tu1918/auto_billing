@@ -6,6 +6,7 @@ import '../../application/usecases/ui_prefs.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_recurrence.dart';
+import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/tray_page.dart';
 import '../../domain/rules/report.dart';
 import '../planning/recurrence_labels.dart';
@@ -23,9 +24,11 @@ import 'plan_node_detail_page.dart';
 String _planPeriodText(PlanBudgetNode node) {
   final start = node.period.start;
   final end = node.period.end;
-  final startText = '${start.year}-${start.month.toString().padLeft(2, '0')}-${start.day.toString().padLeft(2, '0')}';
+  final startText =
+      '${start.year}-${start.month.toString().padLeft(2, '0')}-${start.day.toString().padLeft(2, '0')}';
   if (end == null) return '$startText 起 · 长期';
-  final endText = '${end.year}-${end.month.toString().padLeft(2, '0')}-${end.day.toString().padLeft(2, '0')}';
+  final endText =
+      '${end.year}-${end.month.toString().padLeft(2, '0')}-${end.day.toString().padLeft(2, '0')}';
   return '$startText ~ $endText';
 }
 
@@ -108,6 +111,10 @@ class _PlanManagementViewState extends State<PlanManagementView>
     super.dispose();
   }
 
+  /// 待收待还的排期属于往来对象，不混进收入 / 支出计划。
+  bool _isDueNode(String nodeId) =>
+      widget.session.planSemantics.of(nodeId)?.usage == PlanUsage.due;
+
   /// 节点连同它下面的整棵子树。
   Set<String> _subtreeIds(PlanBudgetNode root) {
     final view = widget.session.planBudgetView;
@@ -155,7 +162,10 @@ class _PlanManagementViewState extends State<PlanManagementView>
   ) {
     final nodes = [
       for (final node in widget.session.planBudgetView.nodes)
-        if (node.direction == direction && !excludedIds.contains(node.id)) node,
+        if (node.direction == direction &&
+            !excludedIds.contains(node.id) &&
+            !_isDueNode(node.id))
+          node,
     ];
     final allowedIds = {for (final node in nodes) node.id};
     final roots = [
@@ -186,19 +196,19 @@ class _PlanManagementViewState extends State<PlanManagementView>
     final groups = <_RecurrenceGroup>[];
     for (final rule in recurrence.current.values) {
       if (rule.direction != direction) continue;
+      // 对象排期（周期 / 分期）的期次都是待收待还，只在对象页出现。
+      if (rule.defaults.usage == PlanUsage.due) continue;
       final roots = <PlanBudgetNode>[];
       final nodeIds = <String>{};
       for (final occurrence in recurrence.occurrencesOf(rule.id)) {
         final node = view.byId(occurrence.nodeId);
-        if (node == null) continue;
+        if (node == null || _isDueNode(node.id)) continue;
         roots.add(node);
         nodeIds.addAll(_subtreeIds(node));
       }
       if (roots.isEmpty) continue;
       roots.sort(_byStartThenTitle);
-      groups.add(
-        _RecurrenceGroup(rule: rule, roots: roots, nodeIds: nodeIds),
-      );
+      groups.add(_RecurrenceGroup(rule: rule, roots: roots, nodeIds: nodeIds));
     }
     groups.sort((a, b) {
       final byStart = a.rule.anchorDate.compareTo(b.rule.anchorDate);
@@ -323,9 +333,7 @@ class _PlanManagementViewState extends State<PlanManagementView>
     final theme = Theme.of(context);
     final income = direction == PlanBudgetDirection.inflow;
     final groups = _recurrenceGroups(direction);
-    final groupedIds = {
-      for (final group in groups) ...group.nodeIds,
-    };
+    final groupedIds = {for (final group in groups) ...group.nodeIds};
     final nodeRows = _orderedNodes(direction, groupedIds);
     final entries = <_PlanListEntry>[];
     for (final group in groups) {

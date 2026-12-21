@@ -1,5 +1,7 @@
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/plan.dart';
+import 'package:flowledger/application/usecases/plan_budget.dart';
+import 'package:flowledger/application/usecases/plan_semantics.dart';
 import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/plan_migration.dart';
 import 'package:flowledger/application/usecases/planning.dart';
@@ -8,6 +10,7 @@ import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_migration.dart';
+import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/draft.dart';
@@ -330,5 +333,40 @@ void main() {
       session.budgetNow.envelopes.single.rolloverPolicy,
       BudgetRolloverPolicy.carryBalance,
     );
+  });
+
+  test('启动迁移封存历史待收待还伴生节点，且可以重复执行', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    final day = DateTime(2026, 12, 16);
+    final ref = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '待收 · minimax',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 4800,
+        period: PlanBudgetPeriod(start: day, end: day),
+        projection: PlanBudgetByDayProjection(
+          entries: [PlanBudgetAmountOnDay(day: day, amountCents: 4800)],
+        ),
+      ),
+    );
+    await PlanSemanticsUseCase(session: session).configure(
+      ConfigurePlanSemantics(
+        nodeId: ref.id,
+        counterpartyId: null,
+        commitment: CommitmentKind.committed,
+        usage: PlanUsage.due,
+        sourceTxnId: 'txn:raw:legacy:0',
+      ),
+    );
+
+    final first = await PlanMigrationUseCase(session: session).migrate();
+    expect(first.retiredDueCompanions, 1);
+    expect(
+      session.planBudgetLifecycleOn(session.now).closedNodeIds,
+      contains(ref.id),
+    );
+
+    final second = await PlanMigrationUseCase(session: session).migrate();
+    expect(second.retiredDueCompanions, 0);
   });
 }

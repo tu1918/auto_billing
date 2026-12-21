@@ -1,16 +1,15 @@
 // ignore_for_file: deprecated_member_use
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/advances.dart';
-import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
-import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/rules/report.dart';
+import 'package:flowledger/ui/adapters/party_schedule_plan_adapter.dart';
 import 'package:flowledger/ui/planning/planning_ledger.dart';
 
 import '../support/planning_test_support.dart';
@@ -23,7 +22,7 @@ PlanningLedger _december(LedgerSession session) => buildPlanningLedger(
   ),
 );
 
-// 往来对象的净头寸色带也是待收待还标签；这个文件只关心伴生计划。
+// 往来对象的净头寸色带也是待收待还标签；这个文件只看对象排期生成的计划。
 List<PlanningEntry> _due(PlanningLedger ledger) => [
   for (final entry in ledger.entries)
     if (entry.tag == PlanningEntryTag.due &&
@@ -31,12 +30,14 @@ List<PlanningEntry> _due(PlanningLedger ledger) => [
       entry,
 ];
 
-String? _companionNode(LedgerSession session) {
-  for (final policy in session.planSemantics.all) {
-    if (policy.usage == PlanUsage.due) return policy.nodeId;
-  }
-  return null;
-}
+/// 对象名下的到期排期期次（`PlanUsage.due`）。
+List<PlanBudgetNode> _scheduleNodes(LedgerSession session) => [
+  for (final node in session.planBudgetView.nodes)
+    if (session.planSemantics.of(node.id)?.usage == PlanUsage.due) node,
+];
+
+String _partyId(LedgerSession session, String name) =>
+    session.view.parties.byName(name)!.id;
 
 /// 记一笔支出并标记为垫付，返回欠条 id。
 Future<String> _advance(
@@ -64,38 +65,35 @@ Future<String> _advance(
   return session.view.borrows.last.id;
 }
 
+Future<String> _income(
+  LedgerSession session, {
+  int amountCents = 4800,
+  DateTime? at,
+}) async {
+  await AddTxnUseCase(session: session).call(
+    accountHint: '零钱',
+    amountCents: amountCents,
+    flow: FlowKind.income,
+    direction: Direction.inflow,
+    occurredAt: at ?? DateTime(2026, 12, 20, 9),
+    description: '报销到账',
+  );
+  return session.view.txnsOf().last.id;
+}
+
 void main() {
-  test('标记为待收的流水生成一条伴生收入计划', () async {
+  test('标记为待收的流水只记在对象名下，不生成计划节点', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
     await _advance(session, amountCents: 4800);
 
-    final entry = _due(_december(session)).single;
-    expect(entry.title, '待收 · minimax');
-    expect(entry.inflow, isTrue);
-    expect(entry.amountCents, 4800);
-    expect(entry.start, DateTime(2026, 12, 16));
-    expect(entry.source, isA<FlowEntrySource>());
+    expect(session.planBudgetView.nodes, isEmpty);
+    expect(session.planSemantics.all, isEmpty);
+    expect(_due(_december(session)), isEmpty);
+    expect(session.view.borrows.single.outstandingCents, 4800);
+    expect(session.view.parties.byName('minimax'), isNotNull);
   });
 
-  test('每笔各占一条：计划层不按对象聚合', () async {
-    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
-    await _advance(session, amountCents: 4800);
-    await _advance(session, amountCents: 2000, at: DateTime(2026, 12, 16, 16));
-
-    expect(
-      _due(_december(session)).map((entry) => entry.amountCents),
-      [4800, 2000],
-    );
-  });
-
-  test('约定归还日的伴生计划落在那一天', () async {
-    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
-    await _advance(session, dueAt: DateTime(2026, 12, 31, 12));
-
-    expect(_due(_december(session)).single.start, DateTime(2026, 12, 31));
-  });
-
-  test('标记为待还的流水生成一条伴生支出计划', () async {
+  test('标记为待还的流水也不生成计划节点', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
     await AddTxnUseCase(session: session).call(
       accountHint: '零钱',
@@ -111,13 +109,12 @@ void main() {
       dueAt: DateTime(2026, 12, 20),
     );
 
-    final entry = _due(_december(session)).single;
-    expect(entry.title, '待还 · 小李');
-    expect(entry.inflow, isFalse);
-    expect(entry.start, DateTime(2026, 12, 20));
+    expect(session.planBudgetView.nodes, isEmpty);
+    expect(_due(_december(session)), isEmpty);
+    expect(session.view.borrows.single.isPayable, isTrue);
   });
 
-  test('账户间欠条是账户层事实，不生成伴生计划', () async {
+  test('账户间欠条是账户层事实，不生成计划', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
     await AddTxnUseCase(session: session).call(
       accountHint: '零钱',
@@ -132,68 +129,167 @@ void main() {
     );
 
     expect(session.view.borrows, isNotEmpty);
-    expect(_due(_december(session)), isEmpty);
+    expect(session.planBudgetView.nodes, isEmpty);
   });
 
-  test('旧的归还期次属于不符合转换条件的旧记录，不再出现在待收待还', () async {
+  test('一次性排期：有日期才生成一条待收计划', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
-    final borrowId = await _advance(session);
-    await PlanningUseCase(session: session).createRecurring(
-      kind: PlanKind.receivable,
-      title: 'minimax',
-      amountCents: 4800,
-      firstDueAt: DateTime(2026, 12, 20),
-      recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
-      endDate: DateTime(2027, 2, 20),
-      advanceId: borrowId,
+    await _advance(session, amountCents: 4800);
+
+    final nodeId = await createPartySchedule(
+      session: session,
+      partyId: _partyId(session, 'minimax'),
+      receivable: true,
+      draft: PartyScheduleDraft(
+        amountCents: 4800,
+        start: DateTime(2026, 12, 20),
+        frequency: PartyScheduleFrequency.once,
+      ),
     );
 
-    // 只有标记流水时生成的那一条伴生计划。
+    expect(nodeId, isNotNull);
+    final node = session.planBudgetView.byId(nodeId!)!;
+    expect(node.title, '待收 · minimax');
+    expect(node.direction, PlanBudgetDirection.inflow);
+    expect(node.period.start, DateTime(2026, 12, 20));
+    expect(node.period.end, DateTime(2026, 12, 20));
+    final policy = session.planSemantics.of(node.id)!;
+    expect(policy.usage, PlanUsage.due);
+    expect(policy.counterpartyId, _partyId(session, 'minimax'));
+
+    final entry = _due(_december(session)).single;
+    expect(entry.title, '待收 · minimax');
+    expect(entry.amountCents, 4800);
+    expect(entry.start, DateTime(2026, 12, 20));
+  });
+
+  test('没有开始日就是未排期：不写任何计划', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    await _advance(session, amountCents: 4800);
+
+    final nodeId = await createPartySchedule(
+      session: session,
+      partyId: _partyId(session, 'minimax'),
+      receivable: true,
+      draft: const PartyScheduleDraft(
+        amountCents: 4800,
+        start: null,
+        frequency: PartyScheduleFrequency.once,
+      ),
+    );
+
+    expect(nodeId, isNull);
+    expect(session.planBudgetView.nodes, isEmpty);
+    expect(session.planRecurrences.current, isEmpty);
+  });
+
+  test('每月排期由对象规则生成 due 期次', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    await _advance(session, amountCents: 130000);
+
+    final ruleId = await createPartySchedule(
+      session: session,
+      partyId: _partyId(session, 'minimax'),
+      receivable: true,
+      draft: PartyScheduleDraft(
+        amountCents: 10000,
+        start: DateTime(2026, 12, 16),
+        frequency: PartyScheduleFrequency.monthly,
+        occurrences: 13,
+      ),
+    );
+
+    expect(ruleId, isNotNull);
+    final rule = session.planRecurrences.byId(ruleId!)!;
+    expect(rule.defaults.usage, PlanUsage.due);
+    expect(rule.defaults.counterpartyId, _partyId(session, 'minimax'));
+    expect(rule.maxOccurrences, 13);
+    expect(rule.title, '待收 · minimax');
+
+    final occurrence = session.planRecurrences.occurrencesOf(ruleId);
+    expect(occurrence, hasLength(1));
+    final node = session.planBudgetView.byId(occurrence.single.nodeId)!;
+    expect(node.period.start, DateTime(2026, 12, 16));
+    expect(node.amountCents, 10000);
+    expect(session.planSemantics.of(node.id)?.usage, PlanUsage.due);
     expect(_due(_december(session)), hasLength(1));
-    expect(_due(_december(session)).single.title, '待收 · minimax');
   });
 
-  test('收回关联真实流水时伴生计划跟着结算', () async {
+  test('收回关联真实流水时按对象排期期次结算', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
-    final borrowId = await _advance(session);
-    await AddTxnUseCase(session: session).call(
-      accountHint: '零钱',
-      amountCents: 4800,
-      flow: FlowKind.income,
-      direction: Direction.inflow,
-      occurredAt: DateTime(2026, 12, 20, 9),
-      description: '报销到账',
-    );
-    final nodeId = _companionNode(session)!;
+    final borrowId = await _advance(session, amountCents: 4800);
+    final nodeId = (await createPartySchedule(
+      session: session,
+      partyId: _partyId(session, 'minimax'),
+      receivable: true,
+      draft: PartyScheduleDraft(
+        amountCents: 4800,
+        start: DateTime(2026, 12, 20),
+        frequency: PartyScheduleFrequency.once,
+      ),
+    ))!;
+    final txnId = await _income(session, amountCents: 4800);
 
     await AdvanceUseCase(session: session).settle(
       borrowId: borrowId,
       amountCents: 4800,
-      txnId: session.view.txnsOf().last.id,
+      txnId: txnId,
     );
 
     expect(session.planFunding.actualReceivedByNode(nodeId), 4800);
     expect(_due(_december(session)).single.status, PlanningEntryStatus.completed);
   });
 
-  test('结束垫付时伴生计划封存，不再是待发生的计划', () async {
+  test('对象没有排期时收回只动账户层', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
-    final borrowId = await _advance(session);
-    final nodeId = _companionNode(session)!;
+    final borrowId = await _advance(session, amountCents: 4800);
+    final txnId = await _income(session, amountCents: 4800);
+
+    await AdvanceUseCase(session: session).settle(
+      borrowId: borrowId,
+      amountCents: 4800,
+      txnId: txnId,
+    );
+
+    expect(session.view.borrows.single.outstandingCents, 0);
+    expect(session.planBudgetView.nodes, isEmpty);
+  });
+
+  test('结束垫付不碰计划层，排期由对象规则自己管', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    final borrowId = await _advance(session, amountCents: 4800);
+    final nodeId = (await createPartySchedule(
+      session: session,
+      partyId: _partyId(session, 'minimax'),
+      receivable: true,
+      draft: PartyScheduleDraft(
+        amountCents: 4800,
+        start: DateTime(2026, 12, 20),
+        frequency: PartyScheduleFrequency.once,
+      ),
+    ))!;
 
     await AdvanceUseCase(session: session).close(borrowId);
 
-    expect(
-      session.planBudgetLifecycleOn(session.now).closedNodeIds,
-      contains(nodeId),
-    );
-    expect(_due(_december(session)), isEmpty);
+    expect(session.view.borrows.single.outstandingCents, 0);
+    expect(session.planBudgetLifecycleOn(session.now).closedNodeIds,
+        isNot(contains(nodeId)));
+    expect(_scheduleNodes(session), hasLength(1));
   });
 
-  test('计划状态不读欠条余额：欠条单独变化不影响伴生计划', () async {
+  test('计划状态不读欠条余额：欠条单独变化不影响排期', () async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
-    final borrowId = await _advance(session);
-    final nodeId = _companionNode(session)!;
+    final borrowId = await _advance(session, amountCents: 4800);
+    final nodeId = (await createPartySchedule(
+      session: session,
+      partyId: _partyId(session, 'minimax'),
+      receivable: true,
+      draft: PartyScheduleDraft(
+        amountCents: 4800,
+        start: DateTime(2026, 12, 20),
+        frequency: PartyScheduleFrequency.once,
+      ),
+    ))!;
 
     // 直接在账户层记一笔收回，不经过计划层的编排。
     await session.run((tx) async {
@@ -212,6 +308,6 @@ void main() {
     expect(session.view.borrows.single.outstandingCents, 0);
     expect(session.planFunding.actualReceivedByNode(nodeId), 0);
     expect(_due(_december(session)), hasLength(1));
-    expect(_due(_december(session)).single.status, PlanningEntryStatus.active);
+    expect(_due(_december(session)).single.status, PlanningEntryStatus.upcoming);
   });
 }
