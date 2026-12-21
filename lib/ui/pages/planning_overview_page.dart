@@ -119,10 +119,10 @@ final class PlanningOverviewPage extends StatefulWidget {
   final Future<void> Function(PlanningRange range, DateTimeRange? customRange)?
   onRangeChanged;
 
-  /// 收起进度：0 是页面顶上的完整药丸，1 是顶栏药丸接管。
+  /// 收起进度：0 是页面顶上的完整药丸，1 是已滚出顶栏。
   ///
-  /// 顶栏首页按滚动位置喂这个值；药丸与顶栏按钮都跟着它走，
-  /// 收起过程才是连续的，而不是两处控件硬换。
+  /// 顶层首页按滚动位置喂这个值；内容区这颗药丸跟着进度淡出。顶栏里的
+  /// 日历按钮改为越过滚动阈值后与首页回顶键同一节奏展开。
   final ValueListenable<double>? collapseProgress;
 
   @override
@@ -158,8 +158,8 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
 
   /// 页面顶上的时间范围药丸。
   ///
-  /// 收起时药丸跟着滚动进度淡出：它滑到顶栏底下时化掉，
-  /// 顶栏那颗日历按钮同时亮起，两处交接是连续的。
+  /// 收起时药丸跟着滚动进度淡出：它滑到顶栏底下时化掉；
+  /// 越过阈值后由顶栏那颗日历按钮按同一套 220ms 过渡接管。
   Widget _rangeSelector(ReportPeriod period) {
     final selector = PlanningRangeSelector(
       selected: _range,
