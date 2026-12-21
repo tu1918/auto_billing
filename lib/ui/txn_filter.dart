@@ -1,14 +1,24 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 
 import '../domain/model/category.dart';
 import '../domain/model/ledger_view.dart';
 import '../domain/rules/report.dart';
+import 'widgets/source_badge.dart' show sourceLabel;
 import 'widgets/txn_day_section.dart' show txnPlatformLabel;
 
 /// 流水页的时间快捷区间；顶栏筛选弹窗与两套形态共用。
-enum TxnRangePreset { all, thisMonth, lastMonth, recent90, custom }
+enum TxnRangePreset {
+  all,
+  thisMonth,
+  lastMonth,
+  recent90,
+  thisYear,
+  lastYear,
+  custom,
+}
 
-/// 流水页的一份筛选条件：时间、平台、类目。
+/// 流水页的一份筛选条件：时间、平台、类目、收支类型、金额区间与账单来源。
 ///
 /// 明细和汇总只是同一组数据的两种表示，筛选条件由宿主持有一次，
 /// 不允许各形态各存一份，否则切换视图时会出现“筛选跟着丢”的问题。
@@ -19,6 +29,10 @@ final class TxnFilter {
     this.platform,
     this.categoryId,
     this.query = '',
+    this.flows = const {},
+    this.minAmountCents,
+    this.maxAmountCents,
+    this.sources = const {},
   });
 
   /// 未分类流水在筛选里使用的哨兵 id，避免和真实类目 id 冲突。
@@ -31,6 +45,27 @@ final class TxnFilter {
 
   /// 流水搜索词；与筛选一起保存，明细、汇总和批量全选看到的是同一批结果。
   final String query;
+
+  /// 收支类型口径；空集表示不限类型。
+  final Set<FlowKind> flows;
+
+  /// 金额区间（分，按绝对值比较）；为空表示该侧不设限。
+  final int? minAmountCents;
+  final int? maxAmountCents;
+
+  /// 账单来源口径；空集表示不限来源。
+  final Set<TxnSource> sources;
+
+  /// 是否设置了金额区间。
+  bool get hasAmountRange => minAmountCents != null || maxAmountCents != null;
+
+  /// 除搜索词与时间以外是否还有额外的细筛条件。
+  bool get hasDetailConditions =>
+      flows.isNotEmpty ||
+      hasAmountRange ||
+      sources.isNotEmpty ||
+      platform != null ||
+      categoryId != null;
 
   /// 时间区间；[TxnRangePreset.all] 返回 null 表示全部时间。
   DateTimeRange? rangeAt(DateTime now) => switch (preset) {
@@ -50,6 +85,14 @@ final class TxnFilter {
         now.day,
       ).subtract(const Duration(days: 89)),
       end: DateTime(now.year, now.month, now.day, 23, 59, 59, 999),
+    ),
+    TxnRangePreset.thisYear => DateTimeRange(
+      start: DateTime(now.year, 1, 1),
+      end: DateTime(now.year, 12, 31, 23, 59, 59, 999),
+    ),
+    TxnRangePreset.lastYear => DateTimeRange(
+      start: DateTime(now.year - 1, 1, 1),
+      end: DateTime(now.year - 1, 12, 31, 23, 59, 59, 999),
     ),
     TxnRangePreset.custom => customRange,
   };
@@ -112,6 +155,17 @@ final class TxnFilter {
       return false;
     }
     if (!_matchesQuery(txn, categories)) return false;
+    if (flows.isNotEmpty && !flows.contains(txn.flow)) return false;
+    if (hasAmountRange) {
+      final cents = txn.amountCents.abs();
+      final minCents = minAmountCents;
+      final maxCents = maxAmountCents;
+      if (minCents != null && cents < minCents) return false;
+      if (maxCents != null && cents > maxCents) return false;
+    }
+    if (sources.isNotEmpty && txn.sources.intersection(sources).isEmpty) {
+      return false;
+    }
     if (!applyCategory) return true;
     final selectedCategory = categoryId;
     if (selectedCategory == null) return true;
@@ -174,6 +228,43 @@ final class TxnFilter {
     return path == null ? '未分类' : path.replaceAll(' / ', '·');
   }
 
+  /// 收支类型口径的展示文案；未选时为 null。
+  String? get flowFilterLabel {
+    if (flows.isEmpty) return null;
+    final labels = [
+      for (final kind in FlowKind.values)
+        if (flows.contains(kind)) txnFlowKindLabel(kind),
+    ];
+    return labels.isEmpty ? null : labels.join('/');
+  }
+
+  /// 金额区间口径的展示文案；未设置时为 null。
+  String? get amountFilterLabel {
+    final minCents = minAmountCents;
+    final maxCents = maxAmountCents;
+    if (minCents == null && maxCents == null) return null;
+    String yuan(int cents) {
+      final text = (cents / 100).toStringAsFixed(2);
+      return text.replaceFirst(RegExp(r'\.00$'), '');
+    }
+
+    if (minCents != null && maxCents != null) {
+      return '¥${yuan(minCents)}-¥${yuan(maxCents)}';
+    }
+    if (minCents != null) return '≥ ¥${yuan(minCents)}';
+    return '≤ ¥${yuan(maxCents!)}';
+  }
+
+  /// 账单来源口径的展示文案；未选时为 null。
+  String? get sourcesFilterLabel {
+    if (sources.isEmpty) return null;
+    final labels = [
+      for (final source in kTxnFilterSourceOrder)
+        if (sources.contains(source)) sourceLabel(source),
+    ];
+    return labels.isEmpty ? null : labels.join('/');
+  }
+
   /// 类目筛选里展示的选项；父类目在前，子类目用「父·子」路径。
   List<TxnFilterCategoryOption> categoryOptions(CategoryTree categories) {
     final options = <TxnFilterCategoryOption>[];
@@ -206,12 +297,48 @@ final class TxnFilter {
       other.customRange == customRange &&
       other.platform == platform &&
       other.categoryId == categoryId &&
-      other.query == query;
+      other.query == query &&
+      setEquals(other.flows, flows) &&
+      other.minAmountCents == minAmountCents &&
+      other.maxAmountCents == maxAmountCents &&
+      setEquals(other.sources, sources);
 
   @override
-  int get hashCode =>
-      Object.hash(preset, customRange, platform, categoryId, query);
+  int get hashCode => Object.hash(
+    preset,
+    customRange,
+    platform,
+    categoryId,
+    query,
+    Object.hashAllUnordered(flows),
+    minAmountCents,
+    maxAmountCents,
+    Object.hashAllUnordered(sources),
+  );
 }
+
+/// 账单来源筛选里选项的展示顺序：自动记账在前，手动记账在最后。
+const kTxnFilterSourceOrder = <TxnSource>[
+  TxnSource.page,
+  TxnSource.notify,
+  TxnSource.sms,
+  TxnSource.csv,
+  TxnSource.pouch,
+  TxnSource.marketplace,
+  TxnSource.manual,
+];
+
+/// 收支类型筛选用的文案。
+String txnFlowKindLabel(FlowKind flow) => switch (flow) {
+  FlowKind.expense => '支出',
+  FlowKind.income => '收入',
+  FlowKind.transfer => '资金转移',
+  FlowKind.investmentIn => '投资转入',
+  FlowKind.investmentOut => '投资转出',
+  FlowKind.yieldIncome => '收益',
+  FlowKind.adjustment => '调整',
+  FlowKind.excluded => '不计入',
+};
 
 /// 流水页筛选条件的唯一状态源。
 ///
@@ -230,69 +357,83 @@ final class TxnFilterController extends ChangeNotifier {
       (filter.preset == TxnRangePreset.all ? 0 : 1) +
       (filter.platform == null ? 0 : 1) +
       (filter.categoryId == null ? 0 : 1) +
-      (filter.query.trim().isEmpty ? 0 : 1);
+      (filter.query.trim().isEmpty ? 0 : 1) +
+      (filter.flows.isEmpty ? 0 : 1) +
+      (filter.hasAmountRange ? 1 : 0) +
+      (filter.sources.isEmpty ? 0 : 1);
 
   bool get hasActiveFilter => activeCount > 0;
 
+  static const _keep = Object();
+
+  TxnFilter _next({
+    Object? preset = _keep,
+    Object? customRange = _keep,
+    Object? platform = _keep,
+    Object? categoryId = _keep,
+    Object? query = _keep,
+    Object? flows = _keep,
+    Object? minAmountCents = _keep,
+    Object? maxAmountCents = _keep,
+    Object? sources = _keep,
+  }) {
+    final f = _filter;
+    return TxnFilter(
+      preset: identical(preset, _keep) ? f.preset : preset as TxnRangePreset,
+      customRange: identical(customRange, _keep)
+          ? f.customRange
+          : customRange as DateTimeRange?,
+      platform: identical(platform, _keep)
+          ? f.platform
+          : platform as TxnPlatform?,
+      categoryId: identical(categoryId, _keep)
+          ? f.categoryId
+          : categoryId as String?,
+      query: identical(query, _keep) ? f.query : query as String,
+      flows: identical(flows, _keep) ? f.flows : flows as Set<FlowKind>,
+      minAmountCents: identical(minAmountCents, _keep)
+          ? f.minAmountCents
+          : minAmountCents as int?,
+      maxAmountCents: identical(maxAmountCents, _keep)
+          ? f.maxAmountCents
+          : maxAmountCents as int?,
+      sources: identical(sources, _keep)
+          ? f.sources
+          : sources as Set<TxnSource>,
+    );
+  }
+
   void setPreset(TxnRangePreset preset) {
     if (preset == TxnRangePreset.custom) return;
-    _replace(
-      TxnFilter(
-        preset: preset,
-        customRange: _filter.customRange,
-        platform: _filter.platform,
-        categoryId: _filter.categoryId,
-        query: _filter.query,
-      ),
-    );
+    _replace(_next(preset: preset));
   }
 
   void setCustomRange(DateTimeRange range) {
-    _replace(
-      TxnFilter(
-        preset: TxnRangePreset.custom,
-        customRange: range,
-        platform: _filter.platform,
-        categoryId: _filter.categoryId,
-        query: _filter.query,
-      ),
-    );
+    _replace(_next(preset: TxnRangePreset.custom, customRange: range));
   }
 
   void setPlatform(TxnPlatform? platform) {
-    _replace(
-      TxnFilter(
-        preset: _filter.preset,
-        customRange: _filter.customRange,
-        platform: platform,
-        categoryId: _filter.categoryId,
-        query: _filter.query,
-      ),
-    );
+    _replace(_next(platform: platform));
   }
 
   void setCategoryId(String? categoryId) {
-    _replace(
-      TxnFilter(
-        preset: _filter.preset,
-        customRange: _filter.customRange,
-        platform: _filter.platform,
-        categoryId: categoryId,
-        query: _filter.query,
-      ),
-    );
+    _replace(_next(categoryId: categoryId));
   }
 
   void setQuery(String query) {
-    _replace(
-      TxnFilter(
-        preset: _filter.preset,
-        customRange: _filter.customRange,
-        platform: _filter.platform,
-        categoryId: _filter.categoryId,
-        query: query,
-      ),
-    );
+    _replace(_next(query: query));
+  }
+
+  void setFlows(Set<FlowKind> flows) {
+    _replace(_next(flows: Set<FlowKind>.unmodifiable(flows)));
+  }
+
+  void setAmountRange({int? minCents, int? maxCents}) {
+    _replace(_next(minAmountCents: minCents, maxAmountCents: maxCents));
+  }
+
+  void setSources(Set<TxnSource> sources) {
+    _replace(_next(sources: Set<TxnSource>.unmodifiable(sources)));
   }
 
   void reset() => _replace(const TxnFilter());

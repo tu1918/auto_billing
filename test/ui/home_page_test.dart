@@ -564,7 +564,7 @@ String _selectValue(WidgetTester tester, String key) => tester
     .join();
 
 void main() {
-  testWidgets('筛选的三个维度都是下拉，菜单里挑一项', (tester) async {
+  testWidgets('搜索页时间筛选点开日期选择器，取消后仍保持未设置', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
@@ -573,58 +573,27 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
     await tester.pumpAndSettle();
 
-    // 时间下拉展开后是一层菜单，不再把所有选项铺成排片。
-    await tester.tap(find.byKey(const ValueKey('txn-filter-time')));
-    await tester.pumpAndSettle();
-    expect(find.text('近 90 天'), findsOneWidget);
-    await tester.tap(find.text('近 90 天').last);
-    await tester.pumpAndSettle();
-    expect(_selectValue(tester, 'txn-filter-time'), '近 90 天');
-
-    // 平台下拉同样展开菜单，选中后弹窗仍然开着，方便继续调其他维度。
-    await tester.tap(find.byKey(const ValueKey('txn-filter-platform')));
-    await tester.pumpAndSettle();
-    expect(find.text('美团'), findsOneWidget);
-    await tester.tap(find.text('美团').last);
-    await tester.pumpAndSettle();
-    expect(_selectValue(tester, 'txn-filter-platform'), '美团');
-    expect(find.byKey(const ValueKey('txn-filter-panel')), findsOneWidget);
-
-    // 类目下拉至少给“全部 / 未分类”两个选项。
-    await tester.tap(find.byKey(const ValueKey('txn-filter-category')));
-    await tester.pumpAndSettle();
-    expect(find.text('未分类'), findsOneWidget);
-    await tester.tap(find.text('未分类').last);
-    await tester.pumpAndSettle();
-    expect(_selectValue(tester, 'txn-filter-category'), '未分类');
-
-    await tester.tap(find.byKey(const ValueKey('txn-filter-done')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('txn-filter-panel')), findsNothing);
-  });
-
-  testWidgets('时间下拉选自定义时弹出日期范围，取消后退回原条件', (tester) async {
-    final session = await sessionWith(sampleOps());
-    await pumpHome(tester, session);
-
-    await tester.tap(find.byKey(const ValueKey('page-tool-txnSearch')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey('txn-filter-time')));
+    // 时间下拉选「自定义」后才展开起止日期。
+    await tester.tap(find.byKey(const ValueKey('txn-search-filter-time')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('自定义').last);
     await tester.pumpAndSettle();
 
-    // 日期范围选择器盖在筛选弹窗上面。
-    expect(find.text('选择流水时间范围'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.close).first);
+    final startField = find.byKey(const ValueKey('txn-search-filter-start'));
+    await tester.ensureVisible(startField);
+    await tester.pumpAndSettle();
+    await tester.tap(startField);
+    await tester.pumpAndSettle();
+    expect(find.text('选择起始日期'), findsOneWidget);
+    await tester.tap(find.text('取消').last);
     await tester.pumpAndSettle();
 
-    // 没选成区间，时间仍然是“全部”。
-    expect(_selectValue(tester, 'txn-filter-time'), '全部');
-    expect(find.byKey(const ValueKey('txn-filter-panel')), findsOneWidget);
+    // 取消后日期仍为空，面板保持打开。
+    expect(find.text('起始日期'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('txn-search-filter-sheet')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('规划页顶上的时间范围选择器控制整个区间', (tester) async {
@@ -997,6 +966,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('txn-search-page')), findsNothing);
     expect(find.byKey(const ValueKey('tray-tab-home')), findsWidgets);
+  });
+
+  testWidgets('搜索页筛选按钮打开详细筛选面板，确认后按条件过滤', (tester) async {
+    usePhoneHeight(tester);
+    final session = await sessionWith(scrollableOps());
+    await pumpHome(tester, session);
+
+    await tester.tap(find.byKey(const ValueKey('page-tool-txnSearch')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('txn-search-page')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('txn-search-filter-sheet')),
+      findsOneWidget,
+    );
+    // 搜索页不再用顶栏小弹窗那套下拉筛选。
+    expect(find.byKey(const ValueKey('txn-filter-panel')), findsNothing);
+
+    // 去年没有流水：确认后列表清空。
+    await tester.tap(find.byKey(const ValueKey('txn-search-filter-time')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('去年').last);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('txn-search-filter-confirm')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('txn-search-filter-sheet')),
+      findsNothing,
+    );
+    expect(find.textContaining('0 笔'), findsOneWidget);
+    expect(find.text('没有符合条件的流水'), findsOneWidget);
+
+    // 重新打开面板重置条件，回到全部流水。
+    await tester.tap(find.byKey(const ValueKey('page-tool-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('txn-search-filter-reset')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('txn-search-filter-confirm')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('41 笔 · 全部平台 · 全部类目'), findsOneWidget);
   });
 
   testWidgets('报表从首页右上角进入，独立页持有自己的筛选', (tester) async {
