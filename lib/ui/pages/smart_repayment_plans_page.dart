@@ -10,9 +10,11 @@ import '../../domain/model/smart_repayment_plan.dart';
 import '../account_tracking_scope.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
-import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../widgets/ledger_glass_button.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_page_shell.dart';
+import '../widgets/page_toolbar.dart';
 import 'smart_repayment_occurrence_page.dart';
 
 /// 规划页里的智能还款计划入口。
@@ -318,47 +320,66 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
   @override
   Widget build(BuildContext context) {
     final view = widget.session.smartRepaymentPlans;
-    final profiles = view.profiles
-        .where((profile) => !profile.archived)
-        .toList();
-    return Scaffold(
-      appBar: LedgerAppBar(
-        title: const Text('智能还款计划'),
-        actions: [
-          IconButton(
-            key: const ValueKey('smart-repayment-add'),
-            tooltip: '新建智能还款计划',
-            onPressed: _busy ? null : () => _editProfile(),
-            icon: const Icon(Icons.add),
-          ),
-        ],
-      ),
-      body: profiles.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.event_repeat_outlined,
-                      size: 40,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(height: 12),
-                    const Text('还没有还款计划'),
+    final active = view.profiles.where((profile) => !profile.archived).toList();
+    final focusedId = widget.initialProfileId;
+    final profiles = focusedId == null
+        ? active
+        : active.where((profile) => profile.id == focusedId).toList();
+    final single = focusedId != null && profiles.length == 1
+        ? profiles.first
+        : null;
+    final theme = Theme.of(context);
+    final pagePadding = context.ledgerSpacing.pagePadding;
+    return LedgerPageShell(
+      title: single?.title ?? '智能还款计划',
+      toolbar: focusedId != null
+          ? null
+          : LedgerGlassButton(
+              key: const ValueKey('smart-repayment-add'),
+              width: PageToolbar.itemExtentOf(context),
+              height: PageToolbar.itemExtentOf(context),
+              tooltip: '新建智能还款计划',
+              semanticLabel: '新建智能还款计划',
+              onPressed: _busy ? null : () => _editProfile(),
+              child: const Icon(Icons.add),
+            ),
+      body: (context, contentTopInset) => profiles.isEmpty
+          ? Padding(
+              padding: EdgeInsets.fromLTRB(
+                pagePadding,
+                contentTopInset + 24,
+                pagePadding,
+                LedgerPageShell.bottomInsetOf(context),
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    focusedId == null
+                        ? Icons.event_repeat_outlined
+                        : Icons.search_off_rounded,
+                    size: 40,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(focusedId == null ? '还没有还款计划' : '找不到这个还款计划'),
+                  if (focusedId == null) ...[
                     const SizedBox(height: 6),
                     Text(
                       '先创建计划并设置账期；可以关联不同信用卡，分别归集消费和记录还款。',
                       textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall,
+                      style: theme.textTheme.bodySmall,
                     ),
                   ],
-                ),
+                ],
               ),
             )
           : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
+              padding: EdgeInsets.fromLTRB(
+                pagePadding,
+                contentTopInset + 12,
+                pagePadding,
+                LedgerPageShell.bottomInsetOf(context),
+              ),
               itemCount: profiles.length,
               separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (context, index) {

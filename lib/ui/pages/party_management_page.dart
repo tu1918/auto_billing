@@ -7,6 +7,7 @@ import '../../application/usecases/ui_prefs.dart';
 import '../../core/money.dart';
 import '../../domain/derive_party_positions.dart';
 import '../../domain/model/party.dart';
+import '../../domain/model/smart_repayment_plan.dart';
 import '../../domain/model/tray_page.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
@@ -19,6 +20,8 @@ import '../widgets/tab_swipe_physics.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'party_detail_page.dart';
+import 'party_create_page.dart';
+import 'smart_repayment_plans_page.dart';
 
 /// 债务往来：管理往来对象（此前叫待收待还对象）。
 ///
@@ -124,12 +127,15 @@ class _PartyManagementViewState extends State<PartyManagementView>
   }
 
   Future<void> _addParty() async {
-    final input = await _askName(title: '新增往来对象');
-    if (input == null || input.$1.isEmpty || !mounted) return;
-    await _run(
-      () => _parties.add(input.$1, note: input.$2),
-      '已新增对象「${input.$1}」',
+    final created = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => PartyCreatePage(session: widget.session),
+      ),
     );
+    if (!mounted || created == null) return;
+    setState(() {});
+    widget.onChanged?.call();
+    _message('已新增对象「$created」');
   }
 
   Future<void> _rename(Party party) async {
@@ -180,6 +186,21 @@ class _PartyManagementViewState extends State<PartyManagementView>
     widget.onChanged?.call();
   }
 
+  Future<void> _openPlan(SmartRepaymentPlanProfile profile) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SmartRepaymentPlansPage(
+          session: widget.session,
+          initialProfileId: profile.id,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
+  }
+
   List<PartyPosition> _positionsBy(PartyDirection direction) => [
     for (final position in derivePartyPositions(widget.session.view))
       if (position.direction == direction) position,
@@ -196,6 +217,50 @@ class _PartyManagementViewState extends State<PartyManagementView>
     PartyDirection.payable => '还没有债务对象。',
     PartyDirection.settled => '没有两清或无往来的对象。',
   };
+
+  Widget _planTile(SmartRepaymentPlanProfile profile) {
+    final theme = Theme.of(context);
+    final occurrences = widget.session.smartRepaymentPlans
+        .occurrencesOf(profile.id)
+        .toList();
+    final remaining = occurrences.fold<int>(
+      0,
+      (sum, item) => sum + (item.isSettled ? 0 : item.remainingCents),
+    );
+    final openCount = occurrences.where((item) => !item.isSettled).length;
+    final details = [
+      _planScheduleText(profile),
+      if (openCount > 0) '$openCount 期待还' else '暂无待还',
+    ];
+    return LedgerListTile(
+      key: ValueKey('debt-plan-${profile.id}'),
+      title: Text(profile.title),
+      subtitle: Text(details.join(' · ')),
+      leading: Icon(
+        Icons.credit_card_rounded,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '¥ ${Money(remaining)}',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 2),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ],
+      ),
+      onTap: () => _openPlan(profile),
+    );
+  }
 
   Widget _partyTile(PartyPosition position) {
     final theme = Theme.of(context);
@@ -265,6 +330,11 @@ class _PartyManagementViewState extends State<PartyManagementView>
   Widget _tabBody(PartyDirection direction) {
     final theme = Theme.of(context);
     final positions = _positionsBy(direction);
+    final plans = direction == PartyDirection.payable
+        ? widget.session.smartRepaymentPlans.profiles
+              .where((profile) => !profile.archived)
+              .toList()
+        : const <SmartRepaymentPlanProfile>[];
     final archivedParties = direction == PartyDirection.settled
         ? [
             for (final party in widget.session.view.parties.parties)
@@ -299,7 +369,7 @@ class _PartyManagementViewState extends State<PartyManagementView>
           ],
         ),
         const SizedBox(height: 4),
-        if (positions.isEmpty)
+        if (positions.isEmpty && plans.isEmpty)
           LedgerGlassCard(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -315,8 +385,20 @@ class _PartyManagementViewState extends State<PartyManagementView>
           LedgerGlassCard(
             child: Column(
               children: [
-                for (final (index, position) in positions.indexed) ...[
+                for (final (index, profile) in plans.indexed) ...[
                   if (index > 0)
+                    Divider(
+                      height: 1,
+                      indent: 18,
+                      endIndent: 14,
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.4,
+                      ),
+                    ),
+                  _planTile(profile),
+                ],
+                for (final (index, position) in positions.indexed) ...[
+                  if (index > 0 || plans.isNotEmpty)
                     Divider(
                       height: 1,
                       indent: 18,
@@ -420,4 +502,12 @@ final class PartyManagementPage extends StatelessWidget {
       ),
     );
   }
+}
+
+String _planScheduleText(SmartRepaymentPlanProfile profile) {
+  final statement = profile.statementDay == null
+      ? '出账日未设置'
+      : '每月 ${profile.statementDay} 日出账';
+  final due = profile.dueDay == null ? '还款日未设置' : '每月 ${profile.dueDay} 日还款';
+  return '$statement · $due';
 }
