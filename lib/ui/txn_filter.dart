@@ -57,7 +57,7 @@ final class TxnFilter {
   /// 汇总视图使用的报表区间。
   ///
   /// 汇总与明细必须套同一段时间：这里把快捷区间换算成左闭右开的
-  /// [ReportPeriod]；趋势的分桶单位按区间长短选择，最长回看 6 期。
+  /// [ReportPeriod]。报表单位先只用「月」，趋势按自然月分桶。
   ReportPeriod reportPeriodAt(DateTime now, {DateTime? earliest}) {
     final range = rangeAt(now);
     final DateTime start;
@@ -78,18 +78,11 @@ final class TxnFilter {
         range.end.day,
       ).add(const Duration(days: 1));
     }
-    final days = end.difference(start).inDays;
-    final unit = days <= 14
-        ? ReportPeriodUnit.day
-        : days <= 60
-        ? ReportPeriodUnit.week
-        : ReportPeriodUnit.month;
-    return ReportPeriod(unit: unit, start: start, end: end);
+    return ReportPeriod(unit: ReportPeriodUnit.month, start: start, end: end);
   }
 
-  /// 趋势图回看期数；日粒度多看一天，其余统一 6 期。
-  int trendPointsFor(ReportPeriod period) =>
-      period.unit == ReportPeriodUnit.day ? 7 : 6;
+  /// 趋势图回看期数：报表单位固定为月，统一看最近 6 个月。
+  int trendPointsFor(ReportPeriod period) => 6;
 
   /// 一条流水是否落在当前筛选里。
   ///

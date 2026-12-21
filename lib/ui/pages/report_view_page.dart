@@ -31,7 +31,13 @@ final class ReportViewPage extends StatefulWidget {
 }
 
 class _ReportViewPageState extends State<ReportViewPage> {
-  final _filter = TxnFilterController();
+  /// 报表单位固定为月：进入报表页默认先看本月，仍可在筛选里换时间范围。
+  final _filter = TxnFilterController(
+    initialFilter: const TxnFilter(preset: TxnRangePreset.thisMonth),
+  );
+
+  /// 展示内容（趋势 / 类目占比 / 账户占比），由顶栏更多菜单切换。
+  ReportSections _sections = const ReportSections();
 
   @override
   void initState() {
@@ -69,6 +75,39 @@ class _ReportViewPageState extends State<ReportViewPage> {
             id: 'report-toolbar',
             pinned: const [PageTool.filter],
             badgeCounts: {PageTool.filter: _filter.activeCount},
+            menuActions: [
+              PageToolMenuItem(
+                key: const ValueKey('report-section-trend'),
+                label: '趋势折线图',
+                icon: Icons.show_chart_rounded,
+                checked: _sections.trend,
+                onTap: () => setState(
+                  () => _sections = _sections.copyWith(trend: !_sections.trend),
+                ),
+              ),
+              PageToolMenuItem(
+                key: const ValueKey('report-section-category'),
+                label: '类目占比',
+                icon: Icons.pie_chart_outline_rounded,
+                checked: _sections.categoryPie,
+                onTap: () => setState(
+                  () => _sections = _sections.copyWith(
+                    categoryPie: !_sections.categoryPie,
+                  ),
+                ),
+              ),
+              PageToolMenuItem(
+                key: const ValueKey('report-section-account'),
+                label: '账户占比',
+                icon: Icons.account_balance_wallet_outlined,
+                checked: _sections.accountPie,
+                onTap: () => setState(
+                  () => _sections = _sections.copyWith(
+                    accountPie: !_sections.accountPie,
+                  ),
+                ),
+              ),
+            ],
             popoverItem: PageTool.filter,
             popoverContentBuilder: _filterPanel,
           ),
@@ -83,6 +122,7 @@ class _ReportViewPageState extends State<ReportViewPage> {
           child: ReportPage(
             session: widget.session,
             editTxn: widget.editTxn,
+            sections: _sections,
           ),
         ),
       ),

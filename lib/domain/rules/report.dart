@@ -146,6 +146,7 @@ final class LedgerReport {
     required this.yieldCents,
     required this.txnCount,
     required this.categoryShares,
+    required this.incomeCategoryShares,
     required this.accountShares,
     required this.trend,
   });
@@ -155,7 +156,13 @@ final class LedgerReport {
   final int expenseCents;
   final int yieldCents;
   final int txnCount;
+
+  /// 支出按类目汇总，按金额从高到低排序。
   final List<ReportCategoryShare> categoryShares;
+
+  /// 收入按类目汇总，按金额从高到低排序。
+  final List<ReportCategoryShare> incomeCategoryShares;
+
   final List<ReportAccountShare> accountShares;
   final List<ReportTrendPoint> trend;
 
@@ -179,13 +186,22 @@ LedgerReport buildLedgerReport(
   var yield = 0;
   var counted = 0;
   final byCategory = <String?, int>{};
+  final byIncomeCategory = <String?, int>{};
   final byAccount = <String, int>{};
   for (final txn in inPeriod) {
     final effects = txn.effects;
     if (effects.economicIncomeCents != 0 || effects.economicExpenseCents != 0) {
       counted++;
     }
-    income += effects.incomeUnder(StatsBasis.economic);
+    final incomeCents = effects.incomeUnder(StatsBasis.economic);
+    income += incomeCents;
+    if (incomeCents != 0) {
+      byIncomeCategory.update(
+        txn.categoryId,
+        (value) => value + incomeCents,
+        ifAbsent: () => incomeCents,
+      );
+    }
     if (txn.flow == FlowKind.yieldIncome && txn.isEffective) {
       yield += txn.amountCents;
     }
@@ -228,6 +244,14 @@ LedgerReport buildLedgerReport(
       ),
   ]..sort((a, b) => b.cents.compareTo(a.cents));
 
+  final incomeCategoryShares = [
+    for (final entry in byIncomeCategory.entries)
+      ReportCategoryShare(
+        categoryId: entry.key,
+        label: view.categories.pathOf(entry.key) ?? '未分类',
+        cents: entry.value,
+      ),
+  ]..sort((a, b) => b.cents.compareTo(a.cents));
   final accountNames = {
     for (final account in view.accounts) account.id: account.displayName,
   };
@@ -276,6 +300,7 @@ LedgerReport buildLedgerReport(
     yieldCents: yield,
     txnCount: counted,
     categoryShares: categoryShares,
+    incomeCategoryShares: incomeCategoryShares,
     accountShares: accountShares,
     trend: trend,
   );

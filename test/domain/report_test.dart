@@ -222,4 +222,18 @@ void main() {
     expect(week.contains(DateTime(2026, 11, 16)), isFalse);
     expect(week.shifted(-1).start, DateTime(2026, 11, 2));
   });
+
+  test('RP-06 收入也按类目汇总并对齐收入合计', () {
+    final view = sampleView();
+    final report = buildLedgerReport(
+      view,
+      ReportPeriod.covering(DateTime(2026, 11), ReportPeriodUnit.month),
+    );
+    expect(report.incomeCategoryShares, isNotEmpty);
+    expect(
+      report.incomeCategoryShares.fold<int>(0, (sum, item) => sum + item.cents),
+      report.incomeCents,
+    );
+    expect(report.incomeCategoryShares.first.cents, report.incomeCents);
+  });
 }
