@@ -17,6 +17,37 @@ import '../widgets/ledger_selection_page.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/report_charts.dart';
 
+/// 报表页展示哪些区块；由顶栏「更多操作 → 展示内容」切换。
+final class ReportSections {
+  const ReportSections({
+    this.trend = false,
+    this.categoryPie = true,
+    this.accountPie = true,
+  });
+
+  /// 趋势折线图：默认不占首屏，需要时从更多菜单打开。
+  final bool trend;
+  final bool categoryPie;
+  final bool accountPie;
+
+  ReportSections copyWith({bool? trend, bool? categoryPie, bool? accountPie}) =>
+      ReportSections(
+        trend: trend ?? this.trend,
+        categoryPie: categoryPie ?? this.categoryPie,
+        accountPie: accountPie ?? this.accountPie,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReportSections &&
+      other.trend == trend &&
+      other.categoryPie == categoryPie &&
+      other.accountPie == accountPie;
+
+  @override
+  int get hashCode => Object.hash(trend, categoryPie, accountPie);
+}
+
 /// 报表页：统计图表与收支归类共用一页。
 final class ReportPage extends StatefulWidget {
   const ReportPage({
@@ -25,6 +56,7 @@ final class ReportPage extends StatefulWidget {
     this.editTxn,
     this.batchMode = false,
     this.contentTopInset = 0,
+    this.sections = const ReportSections(),
   });
 
   final LedgerSession session;
@@ -35,6 +67,9 @@ final class ReportPage extends StatefulWidget {
 
   /// 顶栏改为透明浮层后，内容需要额外让出的高度。
   final double contentTopInset;
+
+  /// 由宿主报表页顶栏的「展示内容」菜单决定展示哪些区块。
+  final ReportSections sections;
 
   @override
   State<ReportPage> createState() => ReportViewState();
@@ -49,6 +84,9 @@ class ReportViewState extends State<ReportPage> {
   int? _selectedCategory;
   int? _selectedAccount;
 
+  /// 类目饼图口径：默认支出 + 大类，可在饼图右上角切换。
+  bool _categoryIncome = false;
+  bool _categoryDetailed = false;
   CategoryKind _classifyKind = CategoryKind.expense;
   final Set<String> _classifySelected = {};
 
@@ -139,20 +177,33 @@ class ReportViewState extends State<ReportPage> {
     final scope = TxnFilterScope.maybeOf(context);
     final filter = scope?.filter ?? const TxnFilter();
     final now = scope?.now ?? _now;
-    // 汇总与明细共用顶栏玻璃弹窗里的筛选条件；报表不再自带日 / 周 / 月 /
-    // 季 / 年切换，也不在内容区重复放筛选入口。
+    // 汇总与明细共用顶栏玻璃弹窗里的筛选条件；报表单位固定为月，
+    // 不再自带日 / 周 / 月 / 季 / 年切换，也不在内容区重复放筛选入口。
     final accountTrackingEnabled = AccountTrackingScope.enabledOf(
       context,
       fallback: widget.session.config.accountTrackingEnabled,
     );
     final period = filter.reportPeriodAt(now, earliest: _earliestTxn);
+    bool includes(Txn txn) => filter.matches(txn, view.categories, now: now);
     final report = buildLedgerReport(
       view,
       period,
       trendPoints: filter.trendPointsFor(period),
-      include: (txn) => filter.matches(txn, view.categories, now: now),
+      include: includes,
     );
     final theme = Theme.of(context);
+    final sections = widget.sections;
+    final categoryShares = _categoryPieShares(view, report);
+    final selectedShare =
+        _selectedCategory != null && _selectedCategory! < categoryShares.length
+        ? categoryShares[_selectedCategory!]
+        : null;
+    final rankEntries = _rankEntries(
+      view,
+      period,
+      includes,
+      selectedShare: selectedShare,
+    );
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
@@ -196,7 +247,8 @@ class ReportViewState extends State<ReportPage> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    '计入 ${report.txnCount} 笔 · 理财收益 ¥ ${Money(report.yieldCents)}'
+                    '${_periodLabel(report.period)} · 计入 ${report.txnCount} 笔 · '
+                    '理财收益 ¥ ${Money(report.yieldCents)}'
                     '\n资金转移与不计收支不计入合计',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
@@ -207,67 +259,129 @@ class ReportViewState extends State<ReportPage> {
             ),
           ),
         ),
-        const SizedBox(height: 20),
-        _ReportSectionTitle(
-          title: '趋势',
-          subtitle: '最近 ${report.trend.length} 期',
-        ),
-        const SizedBox(height: 8),
-        LedgerGlassCard(
-          kind: ThemeComponentKind.reportCard,
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-            child: Column(
+        if (sections.trend) ...[
+          const SizedBox(height: 20),
+          _ReportSectionTitle(
+            title: '趋势',
+            subtitle: '最近 ${report.trend.length} 个月',
+          ),
+          const SizedBox(height: 8),
+          LedgerGlassCard(
+            kind: ThemeComponentKind.reportCard,
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+              child: Column(
+                children: [
+                  ReportTrendLineChart(
+                    key: const ValueKey('report-trend-line-chart'),
+                    points: report.trend,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 6,
+                    children: [
+                      _TrendLegendDot(
+                        label: '收入',
+                        cents: report.trend.lastOrNull?.incomeCents ?? 0,
+                        color: theme.colorScheme.primary,
+                      ),
+                      _TrendLegendDot(
+                        label: '支出',
+                        cents: report.trend.lastOrNull?.expenseCents ?? 0,
+                        color: theme.colorScheme.error,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (sections.categoryPie) ...[
+          const SizedBox(height: 20),
+          _ReportSectionTitle(
+            title: '类目占比',
+            subtitle:
+                '${_categoryIncome ? '收入' : '支出'} ¥ '
+                '${Money(_categoryIncome ? report.incomeCents : report.expenseCents)}',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                ReportTrendLineChart(
-                  key: const ValueKey('report-trend-line-chart'),
-                  points: report.trend,
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 6,
-                  children: [
-                    _TrendLegendDot(
-                      label: '收入',
-                      cents: report.trend.lastOrNull?.incomeCents ?? 0,
-                      color: theme.colorScheme.primary,
-                    ),
-                    _TrendLegendDot(
+                _ToggleGroup(
+                  keyPrefix: 'report-category-kind',
+                  options: [
+                    _ToggleOption(
+                      key: 'expense',
                       label: '支出',
-                      cents: report.trend.lastOrNull?.expenseCents ?? 0,
-                      color: theme.colorScheme.error,
+                      selected: !_categoryIncome,
+                    ),
+                    _ToggleOption(
+                      key: 'income',
+                      label: '收入',
+                      selected: _categoryIncome,
                     ),
                   ],
+                  onChanged: (key) => setState(() {
+                    _categoryIncome = key == 'income';
+                    _selectedCategory = null;
+                  }),
+                ),
+                const SizedBox(width: 6),
+                _ToggleGroup(
+                  keyPrefix: 'report-category-granularity',
+                  options: [
+                    _ToggleOption(
+                      key: 'group',
+                      label: '大类',
+                      selected: !_categoryDetailed,
+                    ),
+                    _ToggleOption(
+                      key: 'detail',
+                      label: '详细',
+                      selected: _categoryDetailed,
+                    ),
+                  ],
+                  onChanged: (key) => setState(() {
+                    _categoryDetailed = key == 'detail';
+                    _selectedCategory = null;
+                  }),
                 ),
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 20),
-        _ReportSectionTitle(
-          title: '类目占比',
-          subtitle: '支出 ¥ ${Money(report.expenseCents)}',
-        ),
-        const SizedBox(height: 8),
-        _PieReportCard(
-          empty: '这个周期没有支出',
-          child: report.categoryShares.isEmpty
-              ? null
-              : ReportPieChart(
-                  key: const ValueKey('report-category-pie-chart'),
-                  keyPrefix: 'report-category',
-                  data: [
-                    for (final item in report.categoryShares)
-                      ReportPieDatum(label: item.label, cents: item.cents),
-                  ],
-                  selectedIndex: _selectedCategory,
-                  onSelected: (index) =>
-                      setState(() => _selectedCategory = index),
-                ),
-        ),
-        if (accountTrackingEnabled) ...[
+          const SizedBox(height: 8),
+          _PieReportCard(
+            empty: _categoryIncome ? '这个周期没有收入' : '这个周期没有支出',
+            child: categoryShares.isEmpty
+                ? null
+                : ReportPieChart(
+                    key: const ValueKey('report-category-pie-chart'),
+                    keyPrefix: 'report-category',
+                    data: [
+                      for (final item in categoryShares)
+                        ReportPieDatum(label: item.label, cents: item.cents),
+                    ],
+                    selectedIndex: _selectedCategory,
+                    onSelected: (index) => setState(
+                      () => _selectedCategory = _selectedCategory == index
+                          ? null
+                          : index,
+                    ),
+                  ),
+          ),
+          const SizedBox(height: 8),
+          _ReportRankCard(
+            title: selectedShare == null
+                ? '全部${_categoryIncome ? '收入' : '支出'}排行'
+                : '${selectedShare.label} · 排行',
+            totalCount: rankEntries.length,
+            entries: rankEntries,
+            showCategory: selectedShare == null,
+          ),
+        ],
+        if (accountTrackingEnabled && sections.accountPie) ...[
           const SizedBox(height: 20),
           const _ReportSectionTitle(title: '账户占比', subtitle: '资金去向'),
           const SizedBox(height: 8),
@@ -283,13 +397,101 @@ class ReportViewState extends State<ReportPage> {
                         ReportPieDatum(label: item.name, cents: item.cents),
                     ],
                     selectedIndex: _selectedAccount,
-                    onSelected: (index) =>
-                        setState(() => _selectedAccount = index),
+                    onSelected: (index) => setState(
+                      () => _selectedAccount = _selectedAccount == index
+                          ? null
+                          : index,
+                    ),
                   ),
           ),
         ],
       ],
     );
+  }
+
+  /// 饼图数据：收入 / 支出 × 大类 / 详细，统一按金额从高到低排序。
+  List<ReportCategoryShare> _categoryPieShares(
+    LedgerView view,
+    LedgerReport report,
+  ) {
+    final source = _categoryIncome
+        ? report.incomeCategoryShares
+        : report.categoryShares;
+    if (_categoryDetailed) {
+      return [...source]..sort((a, b) => b.cents.compareTo(a.cents));
+    }
+    final totals = <String?, int>{};
+    final labels = <String?, String>{};
+    for (final share in source) {
+      final key = _categoryGroupKey(view.categories, share.categoryId);
+      totals.update(
+        key,
+        (value) => value + share.cents,
+        ifAbsent: () => share.cents,
+      );
+      labels[key] = key == null
+          ? '未分类'
+          : (view.categories.byId(key)?.name ?? share.label);
+    }
+    return [
+      for (final entry in totals.entries)
+        ReportCategoryShare(
+          categoryId: entry.key,
+          label: labels[entry.key] ?? '未分类',
+          cents: entry.value,
+        ),
+    ]..sort((a, b) => b.cents.compareTo(a.cents));
+  }
+
+  /// 大类归并到根类目；详细保留流水自己的类目 id。
+  String? _categoryGroupKey(CategoryTree categories, String? categoryId) {
+    if (categoryId == null) return null;
+    if (_categoryDetailed) return categoryId;
+    var node = categories.byId(categoryId);
+    final seen = <String>{};
+    while (node != null && node.parentId != null) {
+      if (!seen.add(node.id)) break;
+      final parent = categories.byId(node.parentId);
+      if (parent == null) break;
+      node = parent;
+    }
+    return node?.id ?? categoryId;
+  }
+
+  /// 金额排行：选中类目时只看该类目，收起时看范围内全部流水。
+  List<_RankEntry> _rankEntries(
+    LedgerView view,
+    ReportPeriod period,
+    bool Function(Txn txn) includes, {
+    required ReportCategoryShare? selectedShare,
+  }) {
+    final entries = <_RankEntry>[];
+    for (final txn in view.txnsOf()) {
+      if (!period.contains(txn.occurredAt) || !includes(txn)) continue;
+      final cents = _categoryIncome
+          ? txn.effects.incomeUnder(StatsBasis.economic)
+          : txn.effects.expenseUnder(StatsBasis.economic);
+      if (cents <= 0) continue;
+      if (selectedShare != null &&
+          _categoryGroupKey(view.categories, txn.categoryId) !=
+              selectedShare.categoryId) {
+        continue;
+      }
+      entries.add(
+        _RankEntry(
+          id: txn.id,
+          title: txn.displayTitle,
+          date: txn.occurredAt,
+          categoryLabel: view.categories.pathOf(txn.categoryId) ?? '未分类',
+          cents: cents,
+        ),
+      );
+    }
+    entries.sort((a, b) {
+      final byCents = b.cents.compareTo(a.cents);
+      return byCents != 0 ? byCents : b.date.compareTo(a.date);
+    });
+    return entries;
   }
 
   // ------------------------------------------------------------ 收支类型
@@ -593,27 +795,266 @@ class _SectionBar extends StatelessWidget {
 }
 
 class _ReportSectionTitle extends StatelessWidget {
-  const _ReportSectionTitle({required this.title, this.subtitle});
+  const _ReportSectionTitle({
+    required this.title,
+    this.subtitle,
+    this.trailing,
+  });
 
   final String title;
   final String? subtitle;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Row(
       children: [
-        Text(title, style: theme.textTheme.titleSmall),
-        if (subtitle != null) ...[
-          const SizedBox(width: 8),
-          Text(
-            subtitle!,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+        Expanded(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(title, style: theme.textTheme.titleSmall),
+              if (subtitle != null)
+                Text(
+                  subtitle!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
           ),
-        ],
+        ),
+        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
       ],
+    );
+  }
+}
+
+/// 饼图右上角的一枚分段切换（例如 支出/收入、大类/详细）。
+final class _ToggleOption {
+  const _ToggleOption({
+    required this.key,
+    required this.label,
+    required this.selected,
+  });
+
+  final String key;
+  final String label;
+  final bool selected;
+}
+
+class _ToggleGroup extends StatelessWidget {
+  const _ToggleGroup({
+    required this.keyPrefix,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final String keyPrefix;
+  final List<_ToggleOption> options;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: ShapeDecoration(
+        color: colors.surfaceContainerHigh,
+        shape: const StadiumBorder(),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final option in options)
+            Semantics(
+              button: true,
+              selected: option.selected,
+              label: option.label,
+              child: Material(
+                color: option.selected
+                    ? colors.primary.withValues(alpha: 0.18)
+                    : Colors.transparent,
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  key: ValueKey('$keyPrefix-${option.key}'),
+                  customBorder: const StadiumBorder(),
+                  onTap: () => onChanged(option.key),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Text(
+                          option.label,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: option.selected
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                            fontWeight: option.selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+final class _RankEntry {
+  const _RankEntry({
+    required this.id,
+    required this.title,
+    required this.date,
+    required this.categoryLabel,
+    required this.cents,
+  });
+
+  final String id;
+  final String title;
+  final DateTime date;
+  final String categoryLabel;
+  final int cents;
+}
+
+/// 类目详情的金额排行：选中类目时是该类目下的流水，收起时是范围内全部流水。
+class _ReportRankCard extends StatelessWidget {
+  const _ReportRankCard({
+    required this.title,
+    required this.totalCount,
+    required this.entries,
+    required this.showCategory,
+  });
+
+  /// 单页最多渲染的行数，避免全部时间 + 大量流水时一次建出上千行。
+  static const int maxRows = 50;
+
+  final String title;
+  final int totalCount;
+  final List<_RankEntry> entries;
+  final bool showCategory;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final visible = entries.take(maxRows).toList();
+    final truncated = totalCount > visible.length;
+    return LedgerGlassCard(
+      kind: ThemeComponentKind.reportCard,
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    key: const ValueKey('report-rank-title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  truncated
+                      ? '共 $totalCount 笔 · 前 ${visible.length} 笔'
+                      : '$totalCount 笔',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            if (visible.isEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                '范围内没有可排行的流水',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ] else ...[
+              const SizedBox(height: 6),
+              for (var index = 0; index < visible.length; index++)
+                Padding(
+                  key: ValueKey('report-rank-row-$index'),
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 22,
+                        child: Text(
+                          '${index + 1}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              visible[index].title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              [
+                                _shortDate(visible[index].date),
+                                if (showCategory) visible[index].categoryLabel,
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '¥ ${Money(visible[index].cents)}',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -762,3 +1203,27 @@ String _shortDate(DateTime at) =>
     '${at.year}-${_two(at.month)}-${_two(at.day)}';
 
 String _two(int value) => value.toString().padLeft(2, '0');
+
+/// 报表周期的展示文案；报表单位固定为月，整月区间写成「2026年11月」，
+/// 没有对齐整月的筛选区间仍按具体日期写清楚。
+String _periodLabel(ReportPeriod period) {
+  final start = period.start;
+  final end = period.end;
+  final lastDay = end.subtract(const Duration(days: 1));
+  final wholeMonths =
+      start.day == 1 &&
+      end.day == 1 &&
+      end.hour == 0 &&
+      end.minute == 0 &&
+      end.second == 0 &&
+      end.millisecond == 0 &&
+      end.microsecond == 0;
+  if (wholeMonths) {
+    if (start.year == lastDay.year && start.month == lastDay.month) {
+      return '${start.year}年${start.month}月';
+    }
+    return '${start.year}年${start.month}月 - ${lastDay.year}年${lastDay.month}月';
+  }
+  return '${start.year}-${_two(start.month)}-${_two(start.day)} 至 '
+      '${lastDay.year}-${_two(lastDay.month)}-${_two(lastDay.day)}';
+}

@@ -9,6 +9,7 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/pages/report_page.dart';
+import 'package:flowledger/ui/pages/report_view_page.dart';
 
 final t0 = DateTime(2026, 11, 10, 12);
 
@@ -155,6 +156,64 @@ List<Op> sampleOps() => [
   ),
 ];
 
+List<Op> categorizedOps() => [
+  TxnAdded(
+    id: 'e1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    accountHint: '零钱',
+    occurredAt: DateTime(2026, 11, 5, 12),
+    amountCents: 5000,
+    direction: Direction.outflow,
+    flow: FlowKind.expense,
+    counterparty: '午饭商户',
+    description: '',
+    categoryId: 'cat:expense.food.lunch',
+  ),
+  TxnAdded(
+    id: 'e2',
+    deviceId: 'dev',
+    recordedAt: t0,
+    accountHint: '零钱',
+    occurredAt: DateTime(2026, 11, 6, 12),
+    amountCents: 3000,
+    direction: Direction.outflow,
+    flow: FlowKind.expense,
+    counterparty: '晚饭商户',
+    description: '',
+    categoryId: 'cat:expense.food.dinner',
+  ),
+  TxnAdded(
+    id: 'e3',
+    deviceId: 'dev',
+    recordedAt: t0,
+    accountHint: '零钱',
+    occurredAt: DateTime(2026, 11, 7, 12),
+    amountCents: 2000,
+    direction: Direction.outflow,
+    flow: FlowKind.expense,
+    counterparty: '出行商户',
+    description: '',
+    categoryId: 'cat:expense.transport.taxi',
+  ),
+  TxnAdded(
+    id: 'i1',
+    deviceId: 'dev',
+    recordedAt: t0,
+    accountHint: '零钱',
+    occurredAt: DateTime(2026, 11, 8, 12),
+    amountCents: 10000,
+    direction: Direction.inflow,
+    flow: FlowKind.income,
+    counterparty: '发薪公司',
+    description: '',
+    categoryId: 'cat:income.salary.wage',
+  ),
+];
+
+Widget reportViewPage(LedgerSession session) =>
+    MaterialApp(home: ReportViewPage(session: session));
+
 Widget page(LedgerSession session, {bool batchMode = false}) => MaterialApp(
   home: Scaffold(
     body: ReportPage(
@@ -166,7 +225,7 @@ Widget page(LedgerSession session, {bool batchMode = false}) => MaterialApp(
 );
 
 void main() {
-  testWidgets('报表页默认显示图表报表且不再提供表格', (tester) async {
+  testWidgets('报表页默认按月展示占比，趋势图默认收起', (tester) async {
     await tester.binding.setSurfaceSize(const Size(420, 860));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final session = await sessionWith(sampleOps());
@@ -178,38 +237,188 @@ void main() {
       find.byKey(const ValueKey('report-section-summary')),
       findsOneWidget,
     );
-    expect(find.text('收入'), findsOneWidget);
-    expect(find.text('支出'), findsOneWidget);
+    expect(find.text('收入'), findsWidgets);
+    expect(find.text('支出'), findsWidgets);
     expect(find.textContaining('200.00'), findsWidgets);
+    // 报表单位只用月：周期文案按月写出。
+    expect(find.textContaining('2026年10月 - 2026年11月'), findsOneWidget);
+    // 趋势折线图默认不占首屏。
+    expect(find.byKey(const ValueKey('report-trend-line-chart')), findsNothing);
     expect(
-      find.byKey(const ValueKey('report-trend-line-chart')),
+      find.byKey(const ValueKey('report-account-pie-chart')),
       findsOneWidget,
     );
     expect(
       find.byKey(const ValueKey('report-category-pie-chart')),
       findsOneWidget,
     );
+    expect(find.text('全部支出排行'), findsOneWidget);
 
     // 时间口径由流水页顶栏筛选弹窗提供，报表不再自带周期切换。
     expect(find.byKey(const ValueKey('report-unit-day')), findsNothing);
     expect(find.byKey(const ValueKey('report-period-prev')), findsNothing);
 
-    await tester.drag(find.byType(ListView), const Offset(0, -320));
-    await tester.pumpAndSettle();
     final categoryLabel = find.byKey(const ValueKey('report-category-label-0'));
+    await tester.ensureVisible(categoryLabel);
+    await tester.pumpAndSettle();
     await tester.tap(categoryLabel);
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('report-category-selection')),
       findsOneWidget,
     );
-
-    await tester.drag(find.byType(ListView), const Offset(0, -900));
+    // 再点一次同一类收起。
+    await tester.tap(categoryLabel);
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('report-account-pie-chart')),
+      find.byKey(const ValueKey('report-category-selection')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('报表更多菜单可切换展示趋势图、类目占比与账户占比', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final session = await sessionWith(sampleOps());
+    await tester.pumpWidget(reportViewPage(session));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('report-trend-line-chart')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('report-category-pie-chart')),
       findsOneWidget,
     );
+
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report-section-trend')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('report-trend-line-chart')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('report-section-category')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('report-category-pie-chart')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('report-category-kind-expense')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('类目饼图切换大类/详细与收入/支出，排行跟随选中类目', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final session = await sessionWith(categorizedOps());
+    await tester.pumpWidget(page(session));
+    await tester.pumpAndSettle();
+
+    // 默认：支出 + 大类；收起状态列出范围内全部支出排行（从高到低）。
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-category-label-0')),
+        matching: find.text('餐饮'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('全部支出排行'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-rank-row-0')),
+        matching: find.text('午饭商户'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-rank-row-2')),
+        matching: find.text('出行商户'),
+      ),
+      findsOneWidget,
+    );
+
+    // 点第一类展开类目详情与类目下排行，再点一次收起。
+    final foodLabel = find.byKey(const ValueKey('report-category-label-0'));
+    await tester.ensureVisible(foodLabel);
+    await tester.pumpAndSettle();
+    await tester.tap(foodLabel);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('report-category-selection')),
+      findsOneWidget,
+    );
+    expect(find.text('餐饮 · 排行'), findsOneWidget);
+    expect(find.byKey(const ValueKey('report-rank-row-2')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-rank-row-1')),
+        matching: find.text('晚饭商户'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(foodLabel);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('report-category-selection')),
+      findsNothing,
+    );
+    expect(find.text('全部支出排行'), findsOneWidget);
+    expect(find.byKey(const ValueKey('report-rank-row-2')), findsOneWidget);
+
+    // 切到详细：按小类拆分饼图。
+    final detailToggle = find.byKey(
+      const ValueKey('report-category-granularity-detail'),
+    );
+    await tester.ensureVisible(detailToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(detailToggle);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-category-label-0')),
+        matching: find.text('餐饮 / 午餐'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-category-label-2')),
+        matching: find.text('交通 / 打车'),
+      ),
+      findsOneWidget,
+    );
+
+    // 切到收入：饼图和排行都换成收入口径。
+    final incomeToggle = find.byKey(
+      const ValueKey('report-category-kind-income'),
+    );
+    await tester.ensureVisible(incomeToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(incomeToggle);
+    await tester.pumpAndSettle();
+    expect(find.text('全部收入排行'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-category-label-0')),
+        matching: find.text('工资 / 工资'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-rank-row-0')),
+        matching: find.text('发薪公司'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('report-rank-row-1')), findsNothing);
   });
 
   testWidgets('收支类型可以批量归类未分类流水', (tester) async {
@@ -233,7 +442,9 @@ void main() {
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
 
-    final updated = session.view.txnsOf().firstWhere((txn) => txn.id == 'txn:r1:4');
+    final updated = session.view.txnsOf().firstWhere(
+      (txn) => txn.id == 'txn:r1:4',
+    );
     expect(updated.categoryId, 'cat:expense.food');
     expect(find.text('已归类 1 笔'), findsOneWidget);
   });
@@ -258,7 +469,9 @@ void main() {
     await tester.tap(find.text('餐饮').last, warnIfMissed: false);
     await tester.pumpAndSettle();
 
-    final txn = session.view.txnsOf().firstWhere((item) => item.id == 'txn:r1:4');
+    final txn = session.view.txnsOf().firstWhere(
+      (item) => item.id == 'txn:r1:4',
+    );
     expect(txn.categoryId, 'cat:expense.food');
     expect(txn.amountCents, 1000);
     expect(txn.accountId, 'acct:零钱');
