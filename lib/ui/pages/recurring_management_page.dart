@@ -5,10 +5,10 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan_budget.dart';
-import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/tray_page.dart';
 import '../../domain/rules/report.dart';
 import '../adapters/recurring_event_plan_adapter.dart';
+import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
@@ -17,33 +17,6 @@ import '../widgets/monthly_recurring_sheet.dart';
 import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
 import 'recurring_event_editor_page.dart';
-
-String _periodUnitLabel(PlanRecurrenceUnit unit) => switch (unit) {
-  PlanRecurrenceUnit.day => '天',
-  PlanRecurrenceUnit.week => '周',
-  PlanRecurrenceUnit.month => '个月',
-  PlanRecurrenceUnit.quarter => '个季度',
-  PlanRecurrenceUnit.year => '年',
-};
-
-String _recurrenceText(PlanRecurrenceRule rule) {
-  final unit = rule.unit;
-  final single = switch (unit) {
-    PlanRecurrenceUnit.day => '每天',
-    PlanRecurrenceUnit.week => '每周',
-    PlanRecurrenceUnit.month => '每月',
-    PlanRecurrenceUnit.quarter => '每季度',
-    PlanRecurrenceUnit.year => '每年',
-  };
-  final base = rule.interval == 1
-      ? single
-      : '每 ${rule.interval} ${_periodUnitLabel(unit)}';
-  final date =
-      '${rule.anchorDate.month} 月 ${rule.anchorDate.day} 日';
-  return rule.endingOn == null
-      ? '$base · $date'
-      : '$base · $date 起 · ${rule.endingOn!.year}-${rule.endingOn!.month}-${rule.endingOn!.day} 止';
-}
 
 /// 周期管理：工资、房租、订阅等重复收支的规则列表。
 final class RecurringManagementView extends StatefulWidget {
@@ -153,7 +126,7 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
                     title: Text(rule.title),
                     subtitle: Text(
                       '${rule.direction == PlanBudgetDirection.inflow ? '收入' : '支出'}'
-                      ' · ${_recurrenceText(rule)}',
+                      ' · ${recurrenceLabel(rule)}',
                     ),
                     trailing: Text(
                       '${rule.direction == PlanBudgetDirection.inflow ? '+' : '-'}¥ ${Money(rule.amountCents)}',

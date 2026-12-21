@@ -5,8 +5,10 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/tray_page.dart';
 import '../../domain/rules/report.dart';
+import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
@@ -27,7 +29,43 @@ String _planPeriodText(PlanBudgetNode node) {
   return '$startText ~ $endText';
 }
 
-/// 计划管理：收入计划与支出计划分开两页签，节点就是计划预算树里的计划。
+int _byStartThenTitle(PlanBudgetNode a, PlanBudgetNode b) {
+  final byStart = a.period.start.compareTo(b.period.start);
+  return byStart != 0 ? byStart : a.title.compareTo(b.title);
+}
+
+/// 一个周期计划：规则一行，下面挂着它已经物化出来的各期节点。
+final class _RecurrenceGroup {
+  const _RecurrenceGroup({
+    required this.rule,
+    required this.roots,
+    required this.nodeIds,
+  });
+
+  final PlanRecurrenceRule rule;
+
+  /// 已物化的期次节点，按期间起点排序。
+  final List<PlanBudgetNode> roots;
+
+  /// 期次节点连同挂在期次下面的子节点 / 明细。
+  final Set<String> nodeIds;
+}
+
+/// 列表里的一条顶层项目：一个独立计划（含子节点）或一个周期计划。
+final class _PlanListEntry {
+  const _PlanListEntry({
+    required this.start,
+    required this.title,
+    required this.tile,
+  });
+
+  final DateTime start;
+  final String title;
+  final Widget tile;
+}
+
+/// 计划管理：收入计划与支出计划分开两页签。周期计划按规则收成一行，
+/// 默认收起，点开才列出已物化的各期，避免同名期次把列表刷成一长串。
 final class PlanManagementView extends StatefulWidget {
   const PlanManagementView({
     super.key,
@@ -52,6 +90,9 @@ class _PlanManagementViewState extends State<PlanManagementView>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 2, vsync: this);
 
+  /// 展开着的周期计划（ruleId）；默认全部收起。
+  final Set<String> _expandedRules = {};
+
   ReportPeriod get _period =>
       ReportPeriod.covering(widget.session.now, ReportPeriodUnit.month);
 
@@ -67,51 +108,103 @@ class _PlanManagementViewState extends State<PlanManagementView>
     super.dispose();
   }
 
-  /// 同一方向的节点按父子关系排成树；孤立节点（父节点不在这份列表里）
-  /// 当作根节点显示，保证一个计划都不会漏掉。
-  List<(PlanBudgetNode, int)> _orderedNodes(PlanBudgetDirection direction) {
-    final nodes = [
-      for (final node in widget.session.planBudgetView.nodes)
-        if (node.direction == direction) node,
-    ];
-    final children = <String, List<PlanBudgetNode>>{};
-    final byId = {for (final node in nodes) node.id: node};
-    for (final node in nodes) {
-      final parent = node.parentId;
-      if (parent != null && byId.containsKey(parent)) {
-        children.putIfAbsent(parent, () => []).add(node);
+  /// 节点连同它下面的整棵子树。
+  Set<String> _subtreeIds(PlanBudgetNode root) {
+    final view = widget.session.planBudgetView;
+    final ids = <String>{};
+    void visit(PlanBudgetNode node) {
+      if (!ids.add(node.id)) return;
+      for (final child in view.childrenOf(node.id)) {
+        visit(child);
       }
     }
-    for (final list in children.values) {
-      list.sort((a, b) {
-        final byStart = a.period.start.compareTo(b.period.start);
-        return byStart != 0 ? byStart : a.title.compareTo(b.title);
-      });
-    }
-    final roots = [
-      for (final node in nodes)
-        if (node.parentId == null || !byId.containsKey(node.parentId)) node,
-    ]..sort((a, b) {
-      final byStart = a.period.start.compareTo(b.period.start);
-      return byStart != 0 ? byStart : a.title.compareTo(b.title);
-    });
+
+    visit(root);
+    return ids;
+  }
+
+  /// 按父子关系排出一棵子树；[allowedIds] 之外的节点不参与。
+  List<(PlanBudgetNode, int)> _subtreeRows(
+    PlanBudgetNode root,
+    Set<String> allowedIds,
+  ) {
+    final view = widget.session.planBudgetView;
     final result = <(PlanBudgetNode, int)>[];
     final seen = <String>{};
     void visit(PlanBudgetNode node, int depth) {
-      if (!seen.add(node.id)) return;
+      if (!allowedIds.contains(node.id) || !seen.add(node.id)) return;
       result.add((node, depth));
-      for (final child in children[node.id] ?? const <PlanBudgetNode>[]) {
+      final children = [
+        for (final child in view.childrenOf(node.id))
+          if (allowedIds.contains(child.id)) child,
+      ]..sort(_byStartThenTitle);
+      for (final child in children) {
         visit(child, depth + 1);
       }
     }
 
+    visit(root, 0);
+    return result;
+  }
+
+  /// 同一方向的节点按父子关系排成树；孤立节点（父节点不在这份列表里）
+  /// 当作根节点显示，保证一个计划都不会漏掉。
+  List<(PlanBudgetNode, int)> _orderedNodes(
+    PlanBudgetDirection direction,
+    Set<String> excludedIds,
+  ) {
+    final nodes = [
+      for (final node in widget.session.planBudgetView.nodes)
+        if (node.direction == direction && !excludedIds.contains(node.id)) node,
+    ];
+    final allowedIds = {for (final node in nodes) node.id};
+    final roots = [
+      for (final node in nodes)
+        if (node.parentId == null || !allowedIds.contains(node.parentId)) node,
+    ]..sort(_byStartThenTitle);
+    final result = <(PlanBudgetNode, int)>[];
+    final seen = <String>{};
     for (final root in roots) {
-      visit(root, 0);
+      for (final (node, depth) in _subtreeRows(root, allowedIds)) {
+        if (seen.add(node.id)) result.add((node, depth));
+      }
     }
+    // 成环等异常情况兜底：还没排进去的节点提到根层。
     for (final node in nodes) {
-      if (!seen.contains(node.id)) visit(node, 0);
+      if (seen.contains(node.id)) continue;
+      for (final (child, depth) in _subtreeRows(node, allowedIds)) {
+        if (seen.add(child.id)) result.add((child, depth));
+      }
     }
     return result;
+  }
+
+  /// 该方向的周期计划：一条规则一行，带上它已物化的各期。
+  List<_RecurrenceGroup> _recurrenceGroups(PlanBudgetDirection direction) {
+    final recurrence = widget.session.planRecurrences;
+    final view = widget.session.planBudgetView;
+    final groups = <_RecurrenceGroup>[];
+    for (final rule in recurrence.current.values) {
+      if (rule.direction != direction) continue;
+      final roots = <PlanBudgetNode>[];
+      final nodeIds = <String>{};
+      for (final occurrence in recurrence.occurrencesOf(rule.id)) {
+        final node = view.byId(occurrence.nodeId);
+        if (node == null) continue;
+        roots.add(node);
+        nodeIds.addAll(_subtreeIds(node));
+      }
+      if (roots.isEmpty) continue;
+      roots.sort(_byStartThenTitle);
+      groups.add(
+        _RecurrenceGroup(rule: rule, roots: roots, nodeIds: nodeIds),
+      );
+    }
+    groups.sort((a, b) {
+      final byStart = a.rule.anchorDate.compareTo(b.rule.anchorDate);
+      return byStart != 0 ? byStart : a.rule.title.compareTo(b.rule.title);
+    });
+    return groups;
   }
 
   Future<void> _openNode(PlanBudgetNode node) async {
@@ -150,10 +243,138 @@ class _PlanManagementViewState extends State<PlanManagementView>
     widget.onChanged?.call();
   }
 
+  Widget _nodeTile(PlanBudgetNode node, int depth) {
+    final theme = Theme.of(context);
+    return LedgerListTile(
+      key: ValueKey('plan-node-${node.id}'),
+      contentPadding: EdgeInsets.only(left: 16 + depth * 18, right: 8),
+      title: Text(node.title),
+      subtitle: Text(_planPeriodText(node)),
+      trailing: Text(
+        '¥ ${Money(node.amountCents)}',
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w600,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+      onTap: () => _openNode(node),
+    );
+  }
+
+  Widget _recurrenceTile(_RecurrenceGroup group) {
+    final theme = Theme.of(context);
+    final rule = group.rule;
+    final expanded = _expandedRules.contains(rule.id);
+    final stopped = widget.session.planRecurrences.stoppedOn.containsKey(
+      rule.id,
+    );
+    final meta = [
+      recurrenceLabel(rule),
+      if (stopped) '已停止',
+      '${group.roots.length} 期',
+    ].join(' · ');
+    final childRows = [
+      for (final root in group.roots) ..._subtreeRows(root, group.nodeIds),
+    ];
+    return Column(
+      children: [
+        LedgerListTile(
+          key: ValueKey('plan-rule-${rule.id}'),
+          contentPadding: const EdgeInsets.only(left: 16, right: 8),
+          title: Text(rule.title),
+          subtitle: Text(meta),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '¥ ${Money(rule.amountCents)}',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                expanded ? Icons.expand_less : Icons.expand_more,
+                size: 20,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+          onTap: () => setState(() {
+            if (!_expandedRules.remove(rule.id)) _expandedRules.add(rule.id);
+          }),
+        ),
+        if (expanded)
+          for (final (node, depth) in childRows) ...[
+            Divider(
+              height: 1,
+              indent: 34,
+              endIndent: 14,
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+            ),
+            _nodeTile(node, depth + 1),
+          ],
+      ],
+    );
+  }
+
   Widget _tabBody(PlanBudgetDirection direction) {
     final theme = Theme.of(context);
-    final nodes = _orderedNodes(direction);
     final income = direction == PlanBudgetDirection.inflow;
+    final groups = _recurrenceGroups(direction);
+    final groupedIds = {
+      for (final group in groups) ...group.nodeIds,
+    };
+    final nodeRows = _orderedNodes(direction, groupedIds);
+    final entries = <_PlanListEntry>[];
+    for (final group in groups) {
+      entries.add(
+        _PlanListEntry(
+          start: group.rule.anchorDate,
+          title: group.rule.title,
+          tile: _recurrenceTile(group),
+        ),
+      );
+    }
+    // 普通计划按根节点分段：一个根连同它的子节点 / 明细算一张卡片条目。
+    final segments = <List<(PlanBudgetNode, int)>>[];
+    for (final row in nodeRows) {
+      if (row.$2 == 0 || segments.isEmpty) {
+        segments.add([row]);
+      } else {
+        segments.last.add(row);
+      }
+    }
+    for (final segment in segments) {
+      final root = segment.first.$1;
+      entries.add(
+        _PlanListEntry(
+          start: root.period.start,
+          title: root.title,
+          tile: Column(
+            children: [
+              for (final (index, (node, depth)) in segment.indexed) ...[
+                if (index > 0)
+                  Divider(
+                    height: 1,
+                    indent: 18,
+                    endIndent: 14,
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.4,
+                    ),
+                  ),
+                _nodeTile(node, depth),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+    entries.sort((a, b) {
+      final byStart = a.start.compareTo(b.start);
+      return byStart != 0 ? byStart : a.title.compareTo(b.title);
+    });
     return ListView(
       padding: EdgeInsets.fromLTRB(
         context.ledgerSpacing.pagePadding,
@@ -166,7 +387,7 @@ class _PlanManagementViewState extends State<PlanManagementView>
           children: [
             Expanded(
               child: Text(
-                income ? '收入计划：预计到账的收入与攒钱目标。' : '支出计划：预算额度与支出目标。',
+                income ? '预计到账的收入与攒钱目标' : '预算额度与支出目标',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -181,7 +402,7 @@ class _PlanManagementViewState extends State<PlanManagementView>
           ],
         ),
         const SizedBox(height: 4),
-        if (nodes.isEmpty)
+        if (entries.isEmpty)
           LedgerGlassCard(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -197,7 +418,7 @@ class _PlanManagementViewState extends State<PlanManagementView>
           LedgerGlassCard(
             child: Column(
               children: [
-                for (final (index, item) in nodes.indexed) ...[
+                for (final (index, entry) in entries.indexed) ...[
                   if (index > 0)
                     Divider(
                       height: 1,
@@ -207,23 +428,7 @@ class _PlanManagementViewState extends State<PlanManagementView>
                         alpha: 0.4,
                       ),
                     ),
-                  LedgerListTile(
-                    key: ValueKey('plan-node-${item.$1.id}'),
-                    contentPadding: EdgeInsets.only(
-                      left: 16 + item.$2 * 18,
-                      right: 8,
-                    ),
-                    title: Text(item.$1.title),
-                    subtitle: Text(_planPeriodText(item.$1)),
-                    trailing: Text(
-                      '¥ ${Money(item.$1.amountCents)}',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    onTap: () => _openNode(item.$1),
-                  ),
+                  entry.tile,
                 ],
               ],
             ),
