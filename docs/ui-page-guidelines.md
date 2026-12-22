@@ -179,7 +179,9 @@
   - 顶栏按钮统一 44×44pt 命中区（`PageToolbar.itemExtentOf`，默认 scale=1 时图标 20pt、内距 12pt）；
   - 左侧固定左缘、只向右展开（`Alignment.centerLeft`）；
   - 右侧固定右缘、只向左展开（`Alignment.topRight`）；左侧多工具与回顶钮共用同一颗
-    玻璃药丸，按压时整颗一起膨胀，不出现相邻玻璃互相压盖；
+    玻璃药丸，按压时整颗一起膨胀，不出现相邻玻璃互相压盖；右侧工具拆成多颗药丸时
+    共用同一层 `AdaptiveLiquidGlassLayer` 融合：静态仍是各自独立的药丸与分桶间距，
+    按压向外撑开后才像底部托盘那样黏连；
   - 底部托盘固定左右锚点（`bottomLeft` / `bottomRight`），底边距离由 `_trayGeometry`
     的 `bottomInset`（安全区与 12pt 呼吸位的 1/4）统一给出；
   - 顶栏标题保持屏幕水平居中；回顶钮与「收起时才出现」的额外项（如规划页时间
