@@ -502,7 +502,7 @@ Future<void> pumpHome(
   UiPrefsUseCase? uiPrefs,
   void Function(ThemePageKind page, ThemeComponentKind? kind)? onStartThemeEdit,
   ThemeEditSession? editSession,
-  bool themeEditBackgroundOnly = false,
+  ValueNotifier<ThemePageKind?>? pageSwitchRequest,
   VoidCallback? onCancelThemeEdit,
   LedgerPageThemes? pageThemes,
   GlassEffectMode glassMode = GlassEffectMode.regular,
@@ -530,7 +530,7 @@ Future<void> pumpHome(
     reveal: reveal,
     uiPrefs: uiPrefs,
     onStartThemeEdit: onStartThemeEdit,
-    themeEditBackgroundOnly: themeEditBackgroundOnly,
+    pageSwitchRequest: pageSwitchRequest,
     onCancelThemeEdit: onCancelThemeEdit,
     pageThemes: pageThemes,
   );
@@ -3351,92 +3351,31 @@ void main() {
     expect(captured, isEmpty);
   });
 
-  testWidgets('背景编辑沿用就地编辑：整页显示，面板换成背景面板', (tester) async {
+  testWidgets('应用背景不在主壳里叠编辑页，页面保持可操作', (tester) async {
     final ledger = await sessionWith(sampleOps());
-    final edit = ThemeEditSession(
-      initial: const ThemeDraft(
-        tokens: ThemeTokens(
-          id: 'custom',
-          name: '我的主题',
-          version: 1,
-          light: ThemePalette(seed: 0xFF123E35),
-          dark: ThemePalette(seed: 0xFF9BD4BD),
-        ),
-      ),
-      editingBrightness: Brightness.light,
-    );
-    await pumpHome(
-      tester,
-      ledger,
-      editSession: edit,
-      themeEditBackgroundOnly: true,
-    );
-    await tester.pump();
+    await pumpHome(tester, ledger);
+    await tester.pumpAndSettle();
 
+    expect(find.byType(BackgroundPresetPage), findsNothing);
     expect(find.byType(ThemeEditTray), findsNothing);
-    expect(find.byType(BackgroundPresetPage), findsOneWidget);
-    expect(find.text('背景预设'), findsOneWidget);
-    // 页面本身仍是首页整页，不是缩小的卡片。
+    await tester.tap(find.text('本月收支'));
+    await tester.pumpAndSettle();
     expect(find.text('本月收支'), findsOneWidget);
   });
 
-  testWidgets('背景编辑态点击页面不选中组件', (tester) async {
+  testWidgets('背景页应用单页会通过请求切换主壳页签', (tester) async {
     final ledger = await sessionWith(sampleOps());
-    final edit = ThemeEditSession(
-      initial: const ThemeDraft(
-        tokens: ThemeTokens(
-          id: 'custom',
-          name: '我的主题',
-          version: 1,
-          light: ThemePalette(seed: 0xFF123E35),
-          dark: ThemePalette(seed: 0xFF9BD4BD),
-        ),
-      ),
-      editingBrightness: Brightness.light,
-    );
-    await pumpHome(
-      tester,
-      ledger,
-      editSession: edit,
-      themeEditBackgroundOnly: true,
-    );
-    await tester.pump();
-
-    await tester.tap(find.text('本月收支'), warnIfMissed: false);
-    await tester.pump();
-    expect(edit.selected, isNull);
-  });
-
-  testWidgets('背景面板选页会同步切换真实页签', (tester) async {
-    final ledger = await sessionWith(sampleOps());
-    final edit = ThemeEditSession(
-      initial: const ThemeDraft(
-        tokens: ThemeTokens(
-          id: 'custom',
-          name: '我的主题',
-          version: 1,
-          light: ThemePalette(seed: 0xFF123E35),
-          dark: ThemePalette(seed: 0xFF9BD4BD),
-        ),
-      ),
-      editingBrightness: Brightness.light,
-    );
-    await pumpHome(
-      tester,
-      ledger,
-      editSession: edit,
-      themeEditBackgroundOnly: true,
-    );
-    await tester.pump();
-
-    await tester.tap(find.byKey(const ValueKey('background-apply')));
+    final request = ValueNotifier<ThemePageKind?>(null);
+    addTearDown(request.dispose);
+    await pumpHome(tester, ledger, pageSwitchRequest: request);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('分配').last);
+
+    request.value = ThemePageKind.allocation;
     await tester.pumpAndSettle();
 
     final tabs = tester.widget<TabBarView>(find.byType(TabBarView));
     expect(tabs.controller!.index, 2);
-    expect(edit.page, ThemePageKind.allocation);
+    expect(request.value, isNull);
   });
 
   testWidgets('首页按返回先提示，再按一次才退出应用', (tester) async {

@@ -15,6 +15,7 @@ import '../ui/pages/boot_error_page.dart';
 import '../ui/pages/home_page.dart';
 import '../ui/pages/import_page.dart';
 import '../ui/pages/ios_onboarding_page.dart';
+import '../ports/device_bridge.dart';
 import '../ui/pages/privacy_consent_page.dart';
 import '../ui/theme/ledger_theme.dart';
 import '../ui/account_tracking_scope.dart';
@@ -22,6 +23,7 @@ import '../ui/theme/page_themes.dart';
 import '../ui/theme/theme_edit_scope.dart';
 import '../ui/theme/theme_edit_session.dart';
 import '../ui/widgets/glass_effect.dart';
+import '../ui/widgets/background_preset_page.dart';
 import '../ui/widgets/ledger_backdrop.dart';
 import 'app_notice_bar.dart';
 import 'bootstrap.dart';
@@ -135,6 +137,9 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
   bool _editSaving = false;
   bool _editStarting = false;
   bool _backgroundEdit = false;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final ValueNotifier<bool> _editSavingNotifier = ValueNotifier(false);
+  final ValueNotifier<ThemePageKind?> _pageSwitchRequest = ValueNotifier(null);
 
   Future<BootData> _load() async {
     final data = await (widget.boot ?? bootstrap)();
@@ -253,21 +258,105 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
 
   Future<void> _startThemeEdit(
     ThemePageKind page,
-    ThemeComponentKind? selection, {
-    bool backgroundOnly = false,
-  }) async {
+    ThemeComponentKind? selection,
+  ) async {
     if (_editSession != null || _editStarting || !mounted) return;
     _editStarting = true;
     try {
-      _backgroundEdit = backgroundOnly;
       await _beginThemeEdit(page, selection);
     } finally {
       _editStarting = false;
     }
   }
 
-  Future<void> _startBackgroundEdit() =>
-      _startThemeEdit(ThemePageKind.settings, null, backgroundOnly: true);
+  /// 设置页「应用背景」：以独立页面打开背景预设，不再把主壳锁进后台编辑态。
+  Future<void> _startBackgroundEdit() async {
+    if (_editSession != null || _editStarting || !mounted) return;
+    final navigator = _navigatorKey.currentState;
+    final device = _bootData?.deviceBridge;
+    if (navigator == null || device == null) return;
+    _editStarting = true;
+    try {
+      _backgroundEdit = true;
+      await _beginThemeEdit(ThemePageKind.settings, null);
+      final session = _editSession;
+      if (session == null || !mounted) {
+        _backgroundEdit = false;
+        return;
+      }
+      await navigator.push<void>(_backgroundPresetRoute(session, device));
+      // 系统返回 / 侧滑关闭时没有点「应用」：丢弃这次草稿。
+      if (mounted && _editSession == session) _cancelThemeEdit();
+      _backgroundEdit = false;
+    } finally {
+      _editStarting = false;
+    }
+  }
+
+  PageRoute<void> _backgroundPresetRoute(
+    ThemeEditSession session,
+    DeviceBridge device,
+  ) => PageRouteBuilder<void>(
+    opaque: false,
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 220),
+    reverseTransitionDuration: const Duration(milliseconds: 180),
+    pageBuilder: (context, animation, secondaryAnimation) =>
+        ValueListenableBuilder<bool>(
+          valueListenable: _editSavingNotifier,
+          builder: (context, saving, _) => PopScope(
+            canPop: !saving,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {},
+              child: BackgroundPresetPage(
+                session: session,
+                device: device,
+                saving: saving,
+                onCancel: () => _closeBackgroundPresetRoute(context, session),
+                onConfirm: () => _confirmBackgroundEdit(context, session),
+                onPageSelected: _requestPageSwitch,
+              ),
+            ),
+          ),
+        ),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.03),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+
+  void _requestPageSwitch(ThemePageKind page) {
+    _pageSwitchRequest.value = null;
+    _pageSwitchRequest.value = page;
+  }
+
+  Future<void> _confirmBackgroundEdit(
+    BuildContext routeContext,
+    ThemeEditSession session,
+  ) async {
+    await _confirmThemeEdit();
+    // 保存失败时留在背景预设页；保存成功或无需保存时关闭。
+    if (!mounted || _editSession == session) return;
+    if (routeContext.mounted) Navigator.of(routeContext).pop();
+  }
+
+  void _closeBackgroundPresetRoute(
+    BuildContext routeContext,
+    ThemeEditSession session,
+  ) {
+    if (_editSession == session) _cancelThemeEdit();
+    if (routeContext.mounted) Navigator.of(routeContext).pop();
+  }
 
   Future<void> _beginThemeEdit(
     ThemePageKind page,
@@ -349,7 +438,6 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       ..dispose();
     setState(() {
       _editSession = null;
-      _backgroundEdit = false;
     });
   }
 
@@ -363,7 +451,6 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
         ..dispose();
       setState(() {
         _editSession = null;
-        _backgroundEdit = false;
       });
       return;
     }
@@ -373,6 +460,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
       return;
     }
     setState(() => _editSaving = true);
+    _editSavingNotifier.value = true;
     final draft = session.draft;
     final name = draft.tokens.name.trim();
     final tokens = draft.tokens.copyWith(
@@ -395,6 +483,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     if (!mounted) return;
     if (result.error != null) {
       setState(() => _editSaving = false);
+      _editSavingNotifier.value = false;
       _message('保存失败：${result.error}');
       return;
     }
@@ -406,8 +495,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     setState(() {
       _editSaving = false;
       _editSession = null;
-      _backgroundEdit = false;
     });
+    _editSavingNotifier.value = false;
     if (!applied) _message('主题已保存，但应用失败');
   }
 
@@ -430,6 +519,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     _editSession
       ?..removeListener(_onThemeEditChanged)
       ..dispose();
+    _editSavingNotifier.dispose();
+    _pageSwitchRequest.dispose();
     super.dispose();
   }
 
@@ -484,6 +575,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     _pageThemesBackgroundPath = backgroundPath;
     _pageThemesBackgroundBytes = backgroundBytes;
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: '寄己记',
       // 说明书截图等验收材料需要干净界面：调试期不挂右上角 DEBUG 角标。
       debugShowCheckedModeBanner: false,
@@ -525,9 +617,12 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
           enabled: _bootData?.features.accountTrackingEnabled ?? true,
           child: child ?? const SizedBox.shrink(),
         );
-        final scoped = active == null
-            ? route
-            : ThemeEditScope(notifier: active, child: route);
+        // 始终保留编辑作用域，只换 notifier：开始 / 结束编辑不再改动上层结构，
+        // Navigator 不会被重新挂载。
+        final scoped = ThemeEditScope(
+          notifier: _backgroundEdit ? null : active,
+          child: route,
+        );
         final content = !context.ledgerMotif.hasImage
             ? scoped
             : LedgerBackdrop(editSession: active, child: scoped);
@@ -641,7 +736,7 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
             onCancelThemeEdit: _cancelThemeEdit,
             onConfirmThemeEdit: _confirmThemeEdit,
             themeEditSaving: _editSaving,
-            themeEditBackgroundOnly: _backgroundEdit,
+            pageSwitchRequest: _pageSwitchRequest,
             onStartBackgroundEdit: _startBackgroundEdit,
             pageThemes: pageThemes,
           );
