@@ -7,7 +7,6 @@ import 'package:flowledger/application/usecases/edit_txn.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
-import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
