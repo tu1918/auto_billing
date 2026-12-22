@@ -394,7 +394,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-home')).first);
     await tester.pumpAndSettle();
 
     await tester.enterText(find.widgetWithText(TextFormField, '金额（元）'), '30');

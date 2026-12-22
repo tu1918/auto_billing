@@ -481,6 +481,9 @@ Future<void> openMyPage(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// 首页激活时，托盘第一格（首页格）就是「记一笔」入口。
+Finder trayHomeSlot() => find.byKey(const ValueKey('tray-tab-home')).first;
+
 /// 造一份把指定管理页加入托盘的界面偏好。
 Future<UiPrefsUseCase> trayPrefs(Set<TrayPage> pages) async {
   final store = MemoryUiPrefsStore()..trayPages = {...pages};
@@ -882,7 +885,12 @@ void main() {
 
     expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
     expect(find.text('寄己记'), findsNothing);
-    expect(find.byKey(const ValueKey('tray-action')), findsOneWidget);
+    // 记一笔住进首页页签那一格，不再单独占右侧动作圆钮槽位。
+    expect(find.byKey(const ValueKey('tray-action')), findsNothing);
+    expect(
+      find.descendant(of: trayHomeSlot(), matching: find.byIcon(Icons.add)),
+      findsOneWidget,
+    );
 
     // 打开时在首页页签：没有单独覆盖，用全局种子色。
     final homeSeed = seedOf(ThemePageKind.home);
@@ -1230,6 +1238,66 @@ void main() {
     final logicalWidth =
         tester.view.physicalSize.width / tester.view.devicePixelRatio;
     expect(tester.getCenter(action).dx, closeTo(logicalWidth / 2, 1));
+  });
+
+  testWidgets('首页激活时托盘首页格变成记一笔，离开首页恢复正常页签', (tester) async {
+    final session = await sessionWith(const []);
+    final prefs = await trayPrefs({TrayPage.accounts});
+    await pumpHome(tester, session, uiPrefs: prefs);
+
+    // 首页激活：第一格是「记一笔」，托盘里不再有独立的动作圆钮。
+    expect(find.byKey(const ValueKey('tray-action')), findsNothing);
+    expect(
+      find.descendant(of: trayHomeSlot(), matching: find.byIcon(Icons.add)),
+      findsOneWidget,
+    );
+
+    // 点这一格直接打开记一笔，而不是切页。
+    await tester.tap(trayHomeSlot());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('add-txn-page')), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+
+    // 切到账户页：首页格恢复成普通首页页签，不再显示加号。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: trayHomeSlot(), matching: find.byIcon(Icons.add)),
+      findsNothing,
+    );
+
+    // 点首页格回到首页。
+    await tester.tap(trayHomeSlot());
+    await tester.pumpAndSettle();
+    expect(find.text('还没有流水'), findsOneWidget);
+  });
+
+  testWidgets('首页格的记一笔在松手时才触发，手指移开不触发', (tester) async {
+    final session = await sessionWith(const []);
+    final prefs = await trayPrefs({TrayPage.accounts});
+    await pumpHome(tester, session, uiPrefs: prefs);
+
+    // 按住不松手：托盘按下就回调选中，但记一笔不能在这时弹出。
+    final press = await tester.startGesture(tester.getCenter(trayHomeSlot()));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('add-txn-page')), findsNothing);
+
+    await press.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('add-txn-page')), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+
+    // 按住后手指移开再松手：不触发记一笔。
+    final drag = await tester.startGesture(tester.getCenter(trayHomeSlot()));
+    await tester.pump(const Duration(milliseconds: 100));
+    await drag.moveBy(const Offset(0, -120));
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('add-txn-page')), findsNothing);
+    expect(find.text('首页'), findsWidgets);
   });
 
   testWidgets('顶栏操作组与底部托盘共用水平边距和控件高度', (tester) async {
@@ -1940,8 +2008,11 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    expect(find.byTooltip('记一笔'), findsOneWidget);
-    await tester.tap(find.byTooltip('记一笔'));
+    expect(
+      find.descendant(of: trayHomeSlot(), matching: find.byIcon(Icons.add)),
+      findsOneWidget,
+    );
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsNothing);
     expect(find.byKey(const ValueKey('add-txn-page')), findsOneWidget);
@@ -1968,7 +2039,7 @@ void main() {
         .configure(profileId: huabeiRepaymentPlanId, title: '花呗');
     await pumpHome(tester, session, accountTrackingEnabled: false);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     // 智能还款计划收在右上角「更多操作 → 待还」里。
     await _openAddTxnActions(tester);
@@ -1999,7 +2070,7 @@ void main() {
         .configure(profileId: huabeiRepaymentPlanId, title: '花呗');
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await _openAddTxnActions(tester);
     await tester.tap(find.byKey(const ValueKey('add-txn-plan-payable')));
@@ -2078,7 +2149,7 @@ void main() {
       matching: find.byType(EditableText),
     );
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     expect(
       tester.widget<EditableText>(amountEditable).focusNode.hasFocus,
@@ -2087,7 +2158,7 @@ void main() {
 
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
 
     expect(
@@ -2116,7 +2187,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, '金额（元）'),
@@ -2149,7 +2220,7 @@ void main() {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('餐饮'));
     await tester.tap(find.text('餐饮'));
@@ -2163,7 +2234,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await _openAddTxnActions(tester);
     await tester.tap(find.byKey(const ValueKey('add-txn-plan-receivable')));
@@ -2204,7 +2275,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await _openAddTxnActions(tester);
     await tester.tap(find.byKey(const ValueKey('add-txn-plan-receivable')));
@@ -2232,7 +2303,7 @@ void main() {
     final session = await sessionWith(longAccountOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
@@ -2249,7 +2320,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
@@ -2266,7 +2337,7 @@ void main() {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
 
     final page = find.byKey(const ValueKey('add-txn-page'));
@@ -2300,7 +2371,7 @@ void main() {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
 
     expect(find.text('今天'), findsOneWidget);
@@ -2312,7 +2383,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ActionChip, '12:00'));
     await tester.pumpAndSettle();
@@ -2328,7 +2399,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ActionChip, '今天'));
     await tester.pumpAndSettle();
@@ -2344,7 +2415,7 @@ void main() {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
 
     expect(find.text('收支'), findsNothing);
@@ -2407,7 +2478,7 @@ void main() {
     await pumpHome(tester, session);
     final beforeIds = session.view.txnsOf().map((txn) => txn.id).toSet();
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await _openAddTxnActions(tester);
     await tester.tap(find.byKey(const ValueKey('add-txn-plan-installment')));
@@ -2442,7 +2513,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await _openAddTxnActions(tester);
     await tester.tap(find.byKey(const ValueKey('add-txn-plan-receivable')));
@@ -2483,7 +2554,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await tester.tap(find.text('收入'));
     await tester.pumpAndSettle();
@@ -2508,7 +2579,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
@@ -2529,7 +2600,7 @@ void main() {
     final session = await sessionWith(twoAccountOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byTooltip('记一笔'));
+    await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
     await tester.tap(find.text('不计入'));
     await tester.pumpAndSettle();
@@ -2706,7 +2777,10 @@ void main() {
     final session = await sessionWith(sampleOps());
     final prefs = await trayPrefs({TrayPage.accounts});
     await pumpHome(tester, session, uiPrefs: prefs);
-    expect(find.byTooltip('记一笔'), findsOneWidget);
+    expect(
+      find.descendant(of: trayHomeSlot(), matching: find.byIcon(Icons.add)),
+      findsOneWidget,
+    );
 
     // 首页 → 规划 → 账户（账户页加入了托盘），连滑两页。
     await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
