@@ -322,6 +322,28 @@ class _HomePageState extends State<HomePage>
   final _trayMinimize = GlassTabBarMinimizeController(
     behavior: GlassBarMinimizeBehavior.onScrollDown,
   );
+
+  /// 首页格的「记一笔」和普通按钮一样在松手时才触发。库对托盘页签的选中
+  /// 回调有两种时机：慢按时按下就回调，快点则等抬手被识别成 tap 之后才回调。
+  /// 这里记下按下 / 松手位置，两种时机都以「同一根手指在原地松手」为准。
+  int? _trayPointer;
+  Offset? _trayPointerDown;
+  Offset? _trayPointerUp;
+  bool _pendingHomeAddTxn = false;
+
+  void _resetTrayTap() {
+    _trayPointerDown = null;
+    _trayPointerUp = null;
+    _pendingHomeAddTxn = false;
+  }
+
+  /// 松手点是否仍落在按下处：拖走、划选都不算一次点击。
+  bool _trayTapStayedPut() {
+    final down = _trayPointerDown;
+    final up = _trayPointerUp;
+    return down != null && up != null && (up - down).distance <= 16;
+  }
+
   DateTime? _lastBackAt;
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
@@ -2800,11 +2822,39 @@ class _HomePageState extends State<HomePage>
       return _buildCenteredAddButton(context);
     }
     return switch (_shell) {
-      PageShell.tray => _buildTray(context),
+      PageShell.tray => _trackTrayPointer(_buildTray(context)),
       PageShell.ios => _buildIosTabs(context),
       PageShell.topTabs => null,
     };
   }
+
+  /// 托盘整条的指针跟踪，配合首页格「记一笔」的松手触发。
+  Widget _trackTrayPointer(Widget child) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (event) {
+      if (_trayPointer != null) return;
+      _trayPointer = event.pointer;
+      _trayPointerDown = event.localPosition;
+      _trayPointerUp = null;
+      _pendingHomeAddTxn = false;
+    },
+    onPointerUp: (event) {
+      if (event.pointer != _trayPointer) return;
+      _trayPointer = null;
+      _trayPointerUp = event.localPosition;
+      if (!_pendingHomeAddTxn) return;
+      // 慢按：按下时已经回调过选中，这里等松手落点仍在原处才记账。
+      final trigger = _trayTapStayedPut();
+      _pendingHomeAddTxn = false;
+      if (trigger) _addTxn();
+    },
+    onPointerCancel: (event) {
+      if (event.pointer != _trayPointer) return;
+      _trayPointer = null;
+      _resetTrayTap();
+    },
+    child: child,
+  );
 
   /// 只剩首页时的底部操作：不渲染托盘，只居中放一颗「记一笔」圆钮。
   Widget _buildCenteredAddButton(BuildContext context) {
@@ -2973,6 +3023,7 @@ class _HomePageState extends State<HomePage>
     final geometry = _trayGeometry(context);
     final barBorderRadius = geometry.barHeight / 2;
 
+    final homeActive = _trayPages[_tabs.index] == TrayPage.home;
     GlassTab tab({
       required Key key,
       required IconData icon,
@@ -2983,18 +3034,24 @@ class _HomePageState extends State<HomePage>
       semanticLabel: label,
     );
 
+    // 首页激活时，首页那一格承担本页主操作「记一笔」：仍是托盘里的普通一格，
+    // 槽位、指示器和几何都不变，点击直接打开记账页；离开首页后恢复成普通
+    // 首页页签。托盘因此不用在右下角另挂动作圆钮，左右对称。
+    GlassTab homeActionTab() => GlassTab(
+      icon: KeyedSubtree(
+        key: const ValueKey('tray-tab-home'),
+        child: const Icon(Icons.add),
+      ),
+      label: '记一笔',
+      semanticLabel: '记一笔',
+    );
+
     GlassTabBarTrailingButton? trailingAction() {
       if (ThemeEditScope.maybeOf(context) != null) return null;
       switch (_trayPages[_tabs.index]) {
         case TrayPage.home:
-          return GlassTabBarTrailingButton(
-            icon: KeyedSubtree(
-              key: const ValueKey('tray-action'),
-              child: Tooltip(message: '记一笔', child: const Icon(Icons.add)),
-            ),
-            label: '记一笔',
-            onTap: _addTxn,
-          );
+          // 记一笔已经住进首页页签那一格，不再单独占右侧圆钮槽位。
+          return null;
         case TrayPage.accounts:
           return GlassTabBarTrailingButton(
             icon: KeyedSubtree(
@@ -3056,24 +3113,47 @@ class _HomePageState extends State<HomePage>
               key: const ValueKey('tray-control'),
               tabs: [
                 for (final page in _trayPages)
-                  tab(
-                    key: ValueKey('tray-tab-${_trayKeySuffix(page)}'),
-                    icon: _trayIcon(page),
-                    label: page.label,
-                  ),
+                  if (page == TrayPage.home && homeActive)
+                    homeActionTab()
+                  else
+                    tab(
+                      key: ValueKey('tray-tab-${_trayKeySuffix(page)}'),
+                      icon: _trayIcon(page),
+                      label: page.label,
+                    ),
               ],
               selectedIndex: _tabs.index,
               onTabSelected: (index) {
                 _trayMinimize.expand();
+                // 首页激活时，首页那一格是「记一笔」：点它直接记账，不再重复选页。
+                if (_trayPages[index] == TrayPage.home &&
+                    _trayPages[_tabs.index] == TrayPage.home) {
+                  if (_trayPointer != null) {
+                    // 慢按：按下就回调到这里，等同一根手指原地松手再记账。
+                    _pendingHomeAddTxn = true;
+                    return;
+                  }
+                  // 快点：库在抬手识别成 tap 之后才回调，此时手指已离开；
+                  // 只有松手点仍在按下处才算一次点击。
+                  final trigger = _trayTapStayedPut();
+                  _resetTrayTap();
+                  if (trigger) _addTxn();
+                  return;
+                }
+                _pendingHomeAddTxn = false;
                 _tabs.animateTo(index);
               },
               minimizeController: _trayMinimize,
-              onMinimizedTabTap: _trayMinimize.expand,
+              onMinimizedTabTap: () {
+                _trayMinimize.expand();
+                // 收起态只剩选中页签圆钮：在首页它就是那颗「记一笔」。
+                if (_trayPages[_tabs.index] == TrayPage.home) _addTxn();
+              },
               trailingButton: trailing,
               horizontalPadding: geometry.horizontalPadding,
               verticalPadding: geometry.verticalPadding,
               barHeight: geometry.barHeight,
-              // 收起态只剩选中页签圆钮和右侧动作圆钮，两者与顶部工具同尺寸。
+              // 收起态只剩选中页签圆钮（首页时是「记一笔」），与顶部工具同尺寸。
               minimizedBarHeight: geometry.itemExtent,
               barBorderRadius: barBorderRadius,
               iconSize: navStyle?.iconSize ?? 22 * scale,

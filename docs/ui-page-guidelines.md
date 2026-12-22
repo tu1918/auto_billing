@@ -86,7 +86,7 @@
 
 | 类型 | 例子 | 结构要点 |
 | --- | --- | --- |
-| 根页面（托盘页） | 首页、规划、计划管理、债务往来、周期管理、账户、设置 | 主壳统一承载；顶栏工具在主壳配置；底部托盘 + 页面主操作（首页「记一笔」、账户「添加账户」等） |
+| 根页面（托盘页） | 首页、规划、计划管理、债务往来、周期管理、账户、设置 | 主壳统一承载；顶栏工具在主壳配置；底部托盘 + 页面主操作（首页「记一笔」住进首页格，账户「添加账户」等放 trailing 圆钮） |
 | 管理页独立打开 | `PlanManagementPage`、`PartyManagementPage`、`RecurringManagementPage` | 同一外壳 + 返回键；页面级操作走 `PageToolbar`；内容与内嵌版一致 |
 | 子页面 | 账户详情、预算、类别、导入、报表、主题包、数据管理等 | 顶栏左侧返回；右上只放本页真正需要的操作；不显示全局底部搜索 |
 | 选择页 | `LedgerSelectionPage` 及各单选/多选页 | 完整页面（不是 Bottom Sheet/Popup）；选项列表用不透明分组卡片 + checkmark；单选完成即返回 |
@@ -151,7 +151,8 @@
   回顶圆钮、规划页时间范围按钮、`singleGroup` 单颗药丸；
 - 由工具药丸触发的玻璃弹层 `GlassPopover`（筛选、时间范围等）与「更多操作」的
   `GlassMenu`；
-- 底部托盘 `GlassTabBar.minimizable`、其 trailing 主操作圆钮（「记一笔」「添加账户」等）、
+- 底部托盘 `GlassTabBar.minimizable`、其 trailing 主操作圆钮（账户「添加账户」、设置「主题编辑」）；
+  首页激活时首页那一格即「记一笔」（仍是托盘里的一格，点击直接记账），不再另挂 trailing 圆钮；
   批量操作条、页面级主操作按钮。
 
 **不管（小控件，属于 L1 内容层或 L3 浮层）**：
@@ -198,7 +199,7 @@
 | 工具药丸 | `GlassButtonGroup.icons` | 材质用 `ledgerTraySurfaceSettingsOf`，质量用 `ledgerGlassQualityOf`（与托盘同源） |
 | 更多操作 | `GlassButtonGroupItem.menu` + `GlassMenuItem` | 见下文「更多操作」 |
 | 玻璃弹层 | `GlassPopover`（筛选/时间范围等） | 弹层触发器住在工具药丸里，不另起独立玻璃钮 |
-| 底部导航 | `GlassTabBar.minimizable` + `GlassTabBarTrailingButton` | 根页面统一托盘；页面主操作放 trailing |
+| 底部导航 | `GlassTabBar.minimizable` + `GlassTabBarTrailingButton` | 根页面统一托盘；页面主操作放 trailing；首页激活时首页格即「记一笔」，托盘左右对称 |
 | 独立圆钮 | `LedgerAppBar` 的 `_CircleGlassButton` | 返回键、单枚工具统一几何 |
 
 行为对齐首页的要点：
