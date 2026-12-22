@@ -114,21 +114,24 @@ Future<void> main() async {
     await waitFor(tester, find.byKey(const ValueKey('my-page')));
     await shot(tester, 'preog03_my_page');
 
-    // 计划管理
-    await tester.tap(find.byKey(const ValueKey('my-plans')));
+    // 收入规则页
+    await tester.tap(find.byKey(const ValueKey('my-income')));
     await settle(tester);
-    await shot(tester, 'preog04_plans_income');
-    await tester.tap(find.widgetWithText(Tab, '支出计划'));
-    await settle(tester);
-    await shot(tester, 'preog05_plans_expense');
+    await shot(tester, 'preog04_income_rules');
+    await back(tester);
 
-    // 右上角更多操作 → 加入托盘
+    // 分配规则页
+    await tester.tap(find.byKey(const ValueKey('my-allocation')));
+    await settle(tester);
+    await shot(tester, 'preog05_allocation_rules');
+    await back(tester);
+
+    // 右上角更多操作
     await tester.tap(find.byTooltip('更多操作'));
     await settle(tester);
-    await shot(tester, 'preog06_plans_more');
-    await tester.tap(find.text('加入托盘'));
+    await shot(tester, 'preog06_more_menu');
+    await tester.tapAt(const Offset(8, 8));
     await settle(tester);
-    await back(tester);
 
     // 债务往来
     await tester.tap(find.byKey(const ValueKey('my-debts')));
@@ -140,12 +143,6 @@ Future<void> main() async {
     await tester.tap(find.widgetWithText(Tab, '无债'));
     await settle(tester);
     await shot(tester, 'preog09_debts_settled');
-    await back(tester);
-
-    // 周期管理
-    await tester.tap(find.byKey(const ValueKey('my-recurring')));
-    await settle(tester);
-    await shot(tester, 'preog10_recurring');
     await back(tester);
 
     // 账户管理
@@ -177,9 +174,9 @@ Future<void> main() async {
     await shot(tester, 'preog15_report');
     await back(tester);
 
-    // 托盘里的计划管理页签
-    await tester.tap(find.byKey(const ValueKey('tray-tab-plans')).first);
+    // 托盘里的分配页签
+    await tester.tap(find.byKey(const ValueKey('tray-tab-allocation')).first);
     await settle(tester);
-    await shot(tester, 'preog16_plans_tab');
+    await shot(tester, 'preog16_allocation_tab');
   });
 }

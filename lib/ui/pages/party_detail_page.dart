@@ -20,6 +20,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/advance_budget_picker.dart';
 import '../widgets/party_schedule_dialog.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/recoverable_estimate_dialog.dart';
@@ -103,6 +104,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       now: widget.session.now,
       initialParty: widget.partyName,
       allowKindSwitch: true,
+      budgetOptions: advanceBudgetOptions(widget.session),
     );
     if (input == null || !mounted) return;
     final payable = input.kind == OpenItemKind.payable;
@@ -135,6 +137,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
           reason: input.reason,
           accountId: input.accountId,
           settleToOrigin: input.settleToOrigin,
+          budgetId: input.budgetId,
         );
       }
       if (!mounted) return;
@@ -271,12 +274,14 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
             dueAt,
             reason,
             settleToOrigin = true,
+            budgetId,
           }) => _advances.markReimbursable(
             txnId: txnId,
             externalParty: externalParty,
             dueAt: dueAt,
             reason: reason,
             settleToOrigin: settleToOrigin,
+            budgetId: budgetId,
           ),
       markPayable:
           ({
@@ -298,6 +303,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       cancel: (borrowId) => _advances.cancel(borrowId),
       createParty: (name) => PartyUseCase(session: widget.session).add(name),
       repaymentPlans: widget.session.smartRepaymentPlans.profiles,
+      budgetOptions: advanceBudgetOptions(widget.session),
     );
   }
 

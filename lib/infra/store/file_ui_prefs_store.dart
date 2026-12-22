@@ -406,24 +406,38 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
-  Future<Set<TrayPage>> loadTrayPages() async {
+  Future<Set<TrayPage>?> loadTrayPages() async {
     final raw = await _read();
-    final value = raw['trayPages'];
-    if (value is! List) return const {};
     final names = TrayPage.values.asNameMap();
-    return {
-      for (final name in value)
-        if (name is String &&
-            names[name] != null &&
-            TrayPage.pinnable.contains(names[name]))
-          names[name]!,
-    };
+    final current = raw['trayPagesV2'];
+    if (current is List) {
+      return {
+        for (final name in current)
+          if (name is String &&
+              names[name] != null &&
+              TrayPage.pinnable.contains(names[name]))
+            names[name]!,
+      };
+    }
+    final legacy = raw['trayPages'];
+    if (legacy is List) {
+      // 旧版托盘：规划常驻，计划管理 / 周期管理作为可加入页。新分类把这些
+      // 合并成收入 / 分配两页，迁移时保留账户与设置的选择并补上默认页。
+      final migrated = {TrayPage.income, TrayPage.allocation, TrayPage.debts};
+      for (final name in legacy) {
+        if (name == 'accounts') migrated.add(TrayPage.accounts);
+        if (name == 'settings') migrated.add(TrayPage.settings);
+      }
+      return migrated;
+    }
+    return null;
   }
 
   @override
   Future<void> saveTrayPages(Set<TrayPage> pages) async {
     final raw = await _read();
-    raw['trayPages'] = [
+    raw.remove('trayPages');
+    raw['trayPagesV2'] = [
       for (final page in TrayPage.pinnable)
         if (pages.contains(page)) page.name,
     ];
@@ -659,10 +673,12 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
   @override
   Future<void> saveHomeStrips(String json) async => homeStripsJson = json;
 
-  Set<TrayPage> trayPages = {};
+  /// null 表示未配置，读默认托盘；空集合表示只剩首页。
+  Set<TrayPage>? trayPages;
 
   @override
-  Future<Set<TrayPage>> loadTrayPages() async => {...trayPages};
+  Future<Set<TrayPage>?> loadTrayPages() async =>
+      trayPages == null ? null : {...trayPages!};
 
   @override
   Future<void> saveTrayPages(Set<TrayPage> pages) async {

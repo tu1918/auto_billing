@@ -527,7 +527,7 @@ final class PlanManagementPage extends StatelessWidget {
         id: 'page-toolbar-plans',
         pinned: const [],
         menuActions: pageMoreMenuItems(
-          page: TrayPage.plans,
+          page: TrayPage.income,
           prefs: prefs,
           onChanged: onChanged,
         ),

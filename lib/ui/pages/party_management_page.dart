@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
@@ -492,6 +494,24 @@ final class PartyManagementPage extends StatelessWidget {
           page: TrayPage.debts,
           prefs: prefs,
           onChanged: onChanged,
+          actions: [
+            PageMoreAction(
+              key: const ValueKey('debts-smart-repayment'),
+              label: '智能还款计划',
+              onSelected: () => unawaited(
+                Navigator.of(context)
+                    .push<bool>(
+                      MaterialPageRoute<bool>(
+                        builder: (_) => SmartRepaymentPlansPage(
+                          session: session,
+                          onChanged: onChanged,
+                        ),
+                      ),
+                    )
+                    .then((_) => onChanged?.call()),
+              ),
+            ),
+          ],
         ),
       ),
       body: (context, contentTopInset) => PartyManagementView(

@@ -208,8 +208,11 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveHomeStrips(String json);
 
-  /// 用户加入常驻托盘的管理页；首页与规划固定常驻，不在这里。
-  Future<Set<TrayPage>> loadTrayPages();
+  /// 用户加入常驻托盘的展示页；首页固定常驻，不在这里。
+  ///
+  /// null 表示从未配置过（读取默认托盘：收入、分配、往来）；空集合表示
+  /// 用户把首页之外的页面全部移出。
+  Future<Set<TrayPage>?> loadTrayPages();
 
   Future<void> saveTrayPages(Set<TrayPage> pages);
 }

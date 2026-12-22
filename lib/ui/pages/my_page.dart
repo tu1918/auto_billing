@@ -15,17 +15,17 @@ import '../widgets/settings_badge_icon.dart';
 final class MyPage extends StatelessWidget {
   const MyPage({
     super.key,
-    required this.onOpenPlans,
+    required this.onOpenIncome,
+    required this.onOpenAllocation,
     required this.onOpenDebts,
-    required this.onOpenRecurring,
     required this.onOpenAccounts,
     required this.onOpenSettings,
     this.showAccounts = true,
   });
 
-  final VoidCallback onOpenPlans;
+  final VoidCallback onOpenIncome;
+  final VoidCallback onOpenAllocation;
   final VoidCallback onOpenDebts;
-  final VoidCallback onOpenRecurring;
   final VoidCallback onOpenAccounts;
   final VoidCallback onOpenSettings;
   final bool showAccounts;
@@ -56,11 +56,19 @@ final class MyPage extends StatelessWidget {
     final entries = <Widget>[
       _entry(
         context,
-        key: const ValueKey('my-plans'),
-        icon: Icons.assignment_outlined,
+        key: const ValueKey('my-income'),
+        icon: Icons.trending_up_outlined,
         color: SettingsIconColors.teal,
-        title: '计划管理',
-        onTap: onOpenPlans,
+        title: '收入',
+        onTap: onOpenIncome,
+      ),
+      _entry(
+        context,
+        key: const ValueKey('my-allocation'),
+        icon: Icons.pie_chart_outline,
+        color: SettingsIconColors.purple,
+        title: '分配',
+        onTap: onOpenAllocation,
       ),
       _entry(
         context,
@@ -69,14 +77,6 @@ final class MyPage extends StatelessWidget {
         color: SettingsIconColors.orange,
         title: '债务往来',
         onTap: onOpenDebts,
-      ),
-      _entry(
-        context,
-        key: const ValueKey('my-recurring'),
-        icon: Icons.event_repeat_outlined,
-        color: SettingsIconColors.purple,
-        title: '周期管理',
-        onTap: onOpenRecurring,
       ),
       if (showAccounts)
         _entry(

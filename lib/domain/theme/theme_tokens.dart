@@ -43,6 +43,10 @@ enum ThemePageKind {
   plans,
   debts,
   recurring,
+
+  /// 计划规则三页：收入 / 分配（往来沿用 debts）。
+  income,
+  allocation,
 }
 
 /// 单个主页签的覆盖段：种子色、组件样式与背景层。

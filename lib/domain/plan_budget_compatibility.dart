@@ -1,6 +1,8 @@
 import 'model/budget.dart';
 import 'model/budget_transfer.dart';
+import 'advance_budget_occupation.dart';
 import 'model/budget_view.dart';
+import 'model/ledger_view.dart';
 import 'model/plan_budget.dart';
 import 'model/plan_funding.dart';
 import 'model/plan_recurrence.dart';
@@ -24,6 +26,7 @@ BudgetView compatibleBudgetView({
   Set<String> closedNodeIds = const {},
   PlanRecurrenceView? recurrence,
   BudgetTransferView? transfers,
+  List<Borrow> borrows = const [],
 }) {
   final start = _day(from);
   final endExclusive = _day(to);
@@ -150,6 +153,12 @@ BudgetView compatibleBudgetView({
     // 长期计划没有结束日，算不出「剩余天数」，所以日均只是开关打开还不够。
     final dailyPacingEnabled =
         (policy?.dailyPacingEnabled ?? true) && periodEnd != null;
+    final occupations = advanceOccupationsIn(
+      borrows: borrows,
+      planId: node.id,
+      start: node.period.start,
+      endExclusive: nodeEndExclusive ?? endExclusive,
+    );
     envelopes.add(
       BudgetEnvelope(
         planId: node.id,
@@ -173,6 +182,8 @@ BudgetView compatibleBudgetView({
         dailyPaceCents: policy?.dailyPaceCents,
         daysRemaining: remaining < 1 ? 1 : remaining,
         todayActualCents: todayActual,
+        advanceOccupiedCents: occupiedCentsOf(occupations),
+        advanceOccupations: List.unmodifiable(occupations),
       ),
     );
   }

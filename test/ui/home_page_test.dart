@@ -551,18 +551,6 @@ Future<void> _openAddTxnActions(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// 读出一枚下拉当前显示的文案。
-String _selectValue(WidgetTester tester, String key) => tester
-    .widgetList<Text>(
-      find.descendant(
-        of: find.byKey(ValueKey(key)),
-        matching: find.byType(Text),
-      ),
-    )
-    .map((widget) => widget.data ?? '')
-    .where((data) => data.isNotEmpty)
-    .join();
-
 void main() {
   testWidgets('搜索页时间筛选点开日期选择器，取消后仍保持未设置', (tester) async {
     final session = await sessionWith(sampleOps());
@@ -596,264 +584,20 @@ void main() {
     );
   });
 
-  testWidgets('规划页顶上的时间范围选择器控制整个区间', (tester) async {
+  testWidgets('债务往来更多操作打开智能还款计划', (tester) async {
     final (session, _) = await planningSession();
-    await PlanningUseCase(session: session).addFutureFlow(
-      kind: PlanKind.expense,
-      title: '下月房租',
-      amountCents: 500000,
-      expectedAt: DateTime(2026, 12, 5),
-    );
-    await pumpHome(tester, session);
+    final prefs = await trayPrefs({TrayPage.debts});
+    await pumpHome(tester, session, uiPrefs: prefs);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
-    await tester.pumpAndSettle();
-    expect(find.text('下月房租'), findsNothing);
-    expect(
-      find.byKey(const ValueKey('planning-range-selector')),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
-    await tester.pumpAndSettle();
-
-    // 页面顶上的药丸跟着换成次月；图里不再重复一遍月份字样。
-    expect(find.text('12月1日 – 12月31日'), findsWidgets);
-    // 计划实例在可分配主数与两个视角区块下方，滚到可见再断言。
-    for (var i = 0; i < 12 && find.text('下月房租').evaluate().isEmpty; i++) {
-      await tester.drag(
-        find.byType(CustomScrollView).first,
-        const Offset(0, -300),
-      );
-      await tester.pumpAndSettle();
-    }
-    expect(find.text('下月房租'), findsWidgets);
-  });
-
-  testWidgets('规划页上滑后，顶栏日历按钮接管时间范围', (tester) async {
-    final (session, _) = await planningSession();
-    await seedPlanningNodes(session);
-    await pumpHome(tester, session);
-
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
-    await tester.pumpAndSettle();
-    // 切到今年，关键节点铺满整页后才可滚动。
-    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-range-year')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('planning-range-navbar')), findsNothing);
-
-    // 上滑：页面顶上的选择器滚出屏幕后，顶栏左侧出现日历按钮。
-    await tester.drag(
-      find.byKey(const ValueKey('planning-spendable-card')),
-      const Offset(0, -400),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('planning-range-navbar')), findsOneWidget);
-
-    // 日历按钮展开同一份范围菜单。
-    await tester.tap(find.byKey(const ValueKey('planning-range-navbar')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-range-nextMonth')));
-    await tester.pumpAndSettle();
-
-    // 回到顶部：页面顶上的选择器同步显示新区间。
-    await tester.tap(find.byTooltip('返回顶部'));
-    await tester.pumpAndSettle();
-    expect(find.text('12月1日 – 12月31日'), findsWidgets);
-  });
-
-  testWidgets('规划页的日历按钮和首页回顶键用同一套阈值展开', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final (session, _) = await planningSession();
-    await seedPlanningNodes(session);
-    await pumpHome(tester, session);
-
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-range-year')));
-    await tester.pumpAndSettle();
-    // 还没滚动时顶栏没有日历按钮。
-    expect(find.byKey(const ValueKey('planning-range-navbar')), findsNothing);
-
-    // 没越过滚动阈值：顶栏不挂半透明的「幽灵」日历按钮。
-    await tester.drag(
-      find.byKey(const ValueKey('planning-spendable-card')),
-      const Offset(0, -60),
-    );
-    await tester.pump();
-    expect(find.byKey(const ValueKey('planning-range-navbar')), findsNothing);
-    // 页面顶上的药丸仍跟着滚动淡出，只是范围入口还没交给顶栏。
-    final fade = tester.widget<Opacity>(
-      find
-          .descendant(
-            of: find.byKey(const ValueKey('planning-range-collapse-fade')),
-            matching: find.byType(Opacity),
-          )
-          .first,
-    );
-    expect(fade.opacity, lessThan(1));
-
-    // 越过阈值：和首页回顶键一样用 220ms 过渡展开，中间态连续爬升。
-    final leading = find.byKey(const ValueKey('page-toolbar-leading'));
-    await tester.drag(
-      find.byKey(const ValueKey('planning-spendable-card')),
-      const Offset(0, -400),
-    );
-    final ramp = <double>[];
-    for (var i = 0; i < 12; i++) {
-      await tester.pump(const Duration(milliseconds: 20));
-      ramp.add(tester.getSize(leading).width);
-    }
-    expect(ramp.last, 88);
-    expect(
-      ramp.where((w) => w > 0 && w < 88).length,
-      greaterThanOrEqualTo(2),
-      reason: 'ramp=$ramp',
-    );
-    expect(
-      find.descendant(of: leading, matching: find.byType(FadeTransition)),
-      findsWidgets,
-    );
-    expect(
-      find.descendant(of: leading, matching: find.byType(ScaleTransition)),
-      findsWidgets,
-    );
-    expect(find.byKey(const ValueKey('planning-range-navbar')), findsOneWidget);
-  });
-
-  testWidgets('规划页的时间范围按钮与回顶键住在同一颗药丸里', (tester) async {
-    final (session, _) = await planningSession();
-    await seedPlanningNodes(session);
-    await pumpHome(tester, session);
-
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-range-selector')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('planning-range-year')));
-    await tester.pumpAndSettle();
-
-    // 页面顶上的药丸在收起过程中化掉，交接是连续的。
-    await tester.drag(
-      find.byKey(const ValueKey('planning-spendable-card')),
-      const Offset(0, -60),
-    );
-    await tester.pumpAndSettle();
-    final fade = tester.widget<Opacity>(
-      find
-          .descendant(
-            of: find.byKey(const ValueKey('planning-range-collapse-fade')),
-            matching: find.byType(Opacity),
-          )
-          .first,
-    );
-    expect(fade.opacity, lessThan(1));
-
-    await tester.drag(
-      find.byKey(const ValueKey('planning-spendable-card')),
-      const Offset(0, -400),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('planning-range-navbar')), findsOneWidget);
-    expect(find.byKey(const ValueKey('page-tool-scrollTop')), findsOneWidget);
-
-    // 两颗按钮属于同一颗玻璃药丸：按压时整颗一起膨胀。
-    final rangePill = find.ancestor(
-      of: find.byKey(const ValueKey('planning-range-navbar')),
-      matching: find.byType(GlassButtonGroup),
-    );
-    final scrollTopPill = find.ancestor(
-      of: find.byKey(const ValueKey('page-tool-scrollTop')),
-      matching: find.byType(GlassButtonGroup),
-    );
-    expect(rangePill, findsOneWidget);
-    expect(scrollTopPill, findsOneWidget);
-    expect(tester.element(rangePill), same(tester.element(scrollTopPill)));
-
-    // 药丸里弹出的面板就是那份范围菜单，「自定义」照旧弹区间日历。
-    await tester.tap(find.byKey(const ValueKey('planning-range-navbar')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('planning-range-panel')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('planning-range-custom')));
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pumpAndSettle();
-    expect(find.text('自定义区间'), findsOneWidget);
-  });
-
-  testWidgets('规划页签托盘右侧按钮创建计划', (tester) async {
-    final (session, _) = await planningSession();
-    await PlanningUseCase(session: session).addFutureFlow(
-      kind: PlanKind.expense,
-      title: '房租',
-      amountCents: 100000,
-      expectedAt: DateTime(2026, 12, 20),
-    );
-    await pumpHome(tester, session);
-
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('appbar-planning')), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('appbar-planning')),
-        matching: find.byKey(const ValueKey('planning-range-selector')),
-      ),
-      findsNothing,
-    );
-    expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
-    expect(find.byKey(const ValueKey('plan-add')), findsNothing);
-    expect(find.byTooltip('创建计划'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('创建计划'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('plan-create-savingPlan')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
-  });
-
-  testWidgets('规划右上角更多操作打开智能还款计划管理', (tester) async {
-    final (session, _) = await planningSession();
-    await pumpHome(tester, session);
-
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
+    await tester.tap(find.byKey(const ValueKey('tray-tab-debts')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('page-tool-item-smartRepayment')),
-    );
+    await tester.tap(find.byKey(const ValueKey('debts-smart-repayment')));
     await tester.pumpAndSettle();
 
-    expect(find.text('智能还款计划'), findsOneWidget);
     expect(find.text('还没有还款计划'), findsOneWidget);
     expect(find.byKey(const ValueKey('smart-repayment-add')), findsOneWidget);
-  });
-
-  testWidgets('规划右上角更多操作打开支出规划计算器', (tester) async {
-    final (session, _) = await planningSession();
-    await pumpHome(tester, session);
-
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('page-tool-item-spendingCalculator')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('支出规划计算器'), findsOneWidget);
-    expect(find.byKey(const ValueKey('calculator-scope-all')), findsOneWidget);
   });
 
   testWidgets('账户关闭时各主视图都不露出账户入口、名称或报表', (tester) async {
@@ -884,7 +628,7 @@ void main() {
     ).pop();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
+    await tester.tap(find.byKey(const ValueKey('tray-tab-allocation')).first);
     await tester.pumpAndSettle();
     expect(find.textContaining('账户'), findsNothing);
   });
@@ -1119,7 +863,7 @@ void main() {
         version: 1,
         light: ThemePalette(seed: 0xFF9BD4BD),
         pages: {
-          ThemePageKind.planning: ThemePageTokens(lightSeed: 0xFF3568B8),
+          ThemePageKind.allocation: ThemePageTokens(lightSeed: 0xFF3568B8),
         },
       ),
     );
@@ -1144,19 +888,22 @@ void main() {
     final homeSeed = seedOf(ThemePageKind.home);
     expect(selectedTabColor(const ValueKey('tray-tab-home')), homeSeed);
 
-    // 规划页签有自己的种子色。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
+    // 分配页签有自己的种子色。
+    await tester.tap(find.byKey(const ValueKey('tray-tab-allocation')).first);
     await tester.pumpAndSettle();
-    final planningSeed = seedOf(ThemePageKind.planning);
-    expect(planningSeed, const Color(0xFF3568B8));
+    final allocationSeed = seedOf(ThemePageKind.allocation);
+    expect(allocationSeed, const Color(0xFF3568B8));
     expect(
       themes
-          .themeFor(ThemePageKind.planning, Brightness.light)
+          .themeFor(ThemePageKind.allocation, Brightness.light)
           .colorScheme
           .primary,
-      isNot(planningSeed),
+      isNot(allocationSeed),
     );
-    expect(selectedTabColor(const ValueKey('tray-tab-planning')), planningSeed);
+    expect(
+      selectedTabColor(const ValueKey('tray-tab-allocation')),
+      allocationSeed,
+    );
   });
 
   testWidgets('卡片模糊共享背景层并使用直接混合，避免顶部拉伸丢失表面', (tester) async {
@@ -1248,14 +995,11 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('shell-top-tabs')),
-        matching: find.text('规划'),
+        matching: find.text('收入'),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
-    expect(find.byKey(const ValueKey('plan-add')), findsNothing);
-    expect(find.byKey(const ValueKey('page-tool-createPlan')), findsOneWidget);
-    expect(find.byKey(const ValueKey('plan-add-budget')), findsNothing);
+    expect(find.byKey(const ValueKey('income-rules-list')), findsOneWidget);
   });
 
   testWidgets('iOS 骨架使用底部 Cupertino 页签与 AppBar 记一笔', (tester) async {
@@ -1271,16 +1015,19 @@ void main() {
     expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
 
     final bar = tester.widget<CupertinoTabBar>(find.byType(CupertinoTabBar));
-    expect(bar.items.map((item) => item.label), ['首页', '规划']);
+    expect(
+      bar.items.map((item) => item.label),
+      ['首页', '收入', '分配', '债务往来'],
+    );
 
     await tester.tap(
       find.descendant(
         of: find.byType(CupertinoTabBar),
-        matching: find.text('规划'),
+        matching: find.text('收入'),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('appbar-planning')), findsOneWidget);
+    expect(find.byKey(const ValueKey('income-rules-list')), findsOneWidget);
   });
 
   testWidgets('主题包里的旧 shell 字段不再改变页面骨架', (tester) async {
@@ -1472,24 +1219,17 @@ void main() {
     expect(leadingTools, findsOneWidget);
   });
 
-  testWidgets('托盘只留首页与规划两个页签，水平居中', (tester) async {
+  testWidgets('托盘只剩首页时隐藏托盘，记一笔居中', (tester) async {
     final session = await sessionWith(sampleOps());
-    await pumpHome(tester, session);
+    final prefs = await trayPrefs({});
+    await pumpHome(tester, session, uiPrefs: prefs);
 
-    final tray = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
-    expect(tray.tabs, hasLength(2));
-    expect(tray.tabs.map((tab) => tab.label), ['首页', '规划']);
-    expect(tray.barBorderRadius, tray.barHeight / 2);
-    expect(tray.indicatorBorderRadius, tray.barBorderRadius);
-    expect(tray.extraButton, isNull);
-    expect(tray.trailingButton, isNotNull);
-    expect(tray.selectedIndex, 0);
-
-    // 托盘整条水平居中。
+    expect(find.byType(GlassTabBar), findsNothing);
+    final action = find.byKey(const ValueKey('tray-action'));
+    expect(action, findsOneWidget);
     final logicalWidth =
         tester.view.physicalSize.width / tester.view.devicePixelRatio;
-    final rect = tester.getRect(find.byKey(const ValueKey('tray-control')));
-    expect(rect.center.dx, closeTo(logicalWidth / 2, 1));
+    expect(tester.getCenter(action).dx, closeTo(logicalWidth / 2, 1));
   });
 
   testWidgets('顶栏操作组与底部托盘共用水平边距和控件高度', (tester) async {
@@ -1996,7 +1736,7 @@ void main() {
     expect(settings.chromaticAberration, 0);
   });
 
-  testWidgets('底栏默认只有首页与规划，我的页面可以加入托盘', (tester) async {
+  testWidgets('底栏默认首页、收入、分配、往来，我的页面可以加入托盘', (tester) async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);
     await prefs.load();
@@ -2007,7 +1747,9 @@ void main() {
         find.byKey(ValueKey('tray-tab-$suffix')).evaluate().isNotEmpty;
 
     expect(hasTab('home'), isTrue);
-    expect(hasTab('planning'), isTrue);
+    expect(hasTab('income'), isTrue);
+    expect(hasTab('allocation'), isTrue);
+    expect(hasTab('debts'), isTrue);
     expect(hasTab('accounts'), isFalse);
     expect(hasTab('settings'), isFalse);
 
@@ -2056,9 +1798,9 @@ void main() {
 
     final session = await sessionWith(sampleOps());
     final prefs = await trayPrefs({
-      TrayPage.plans,
+      TrayPage.income,
+      TrayPage.allocation,
       TrayPage.debts,
-      TrayPage.recurring,
       TrayPage.accounts,
       TrayPage.settings,
     });
@@ -2082,14 +1824,14 @@ void main() {
     expect(find.byIcon(Icons.wechat), findsOneWidget);
   });
 
-  testWidgets('左右滑动可以切换到规划页', (tester) async {
+  testWidgets('左右滑动可以切换到收入页', (tester) async {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
     await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1000);
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('appbar-planning')), findsOneWidget);
+    expect(find.byKey(const ValueKey('income-rules-list')), findsOneWidget);
   });
 
   testWidgets('窄屏下首页与账户视图不溢出', (tester) async {
@@ -3125,7 +2867,7 @@ void main() {
     final session = await sessionWith(sampleOps());
     await pumpHome(tester, session);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-planning')).first);
+    await tester.tap(find.byKey(const ValueKey('tray-tab-allocation')).first);
     await tester.pumpAndSettle();
 
     await pumpHome(
@@ -3135,9 +2877,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 去对账落在首页（总流水所在页）：搜索入口在、规划页的日历不在。
+    // 去对账落在首页（总流水所在页）：搜索入口在、分配页规则列表不在。
     expect(find.byKey(const ValueKey('page-tool-txnSearch')), findsOneWidget);
-    expect(find.byKey(const ValueKey('planning-range-selector')), findsNothing);
+    expect(find.byKey(const ValueKey('allocation-rules-list')), findsNothing);
     expect(find.byKey(const ValueKey('txn-reveal-txn:r1:1')), findsOneWidget);
 
     // 等自动取消高亮的计时器走完，避免测试结束时报 pending timer。
@@ -3505,8 +3247,8 @@ void main() {
     );
     expect(bar.barBorderRadius, bar.barHeight / 2);
     expect(bar.iconSize, 26);
-    expect(find.byIcon(Icons.insights_outlined), findsWidgets);
-    final icon = find.byIcon(Icons.insights_outlined).first;
+    expect(find.byIcon(Icons.pie_chart_outline), findsWidgets);
+    final icon = find.byIcon(Icons.pie_chart_outline).first;
     expect(IconTheme.of(tester.element(icon)).size, 26);
   });
   testWidgets('长按组件和空白不再进入外观编辑', (tester) async {
@@ -3615,12 +3357,12 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('background-apply')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('规划').last);
+    await tester.tap(find.text('分配').last);
     await tester.pumpAndSettle();
 
     final tabs = tester.widget<TabBarView>(find.byType(TabBarView));
-    expect(tabs.controller!.index, 1);
-    expect(edit.page, ThemePageKind.planning);
+    expect(tabs.controller!.index, 2);
+    expect(edit.page, ThemePageKind.allocation);
   });
 
   testWidgets('首页按返回先提示，再按一次才退出应用', (tester) async {
@@ -3769,43 +3511,36 @@ void main() {
   testWidgets('左上角「我的」进入五个管理页，更多操作只放本页动作', (tester) async {
     usePhoneHeight(tester);
     final session = await sessionWith(sampleOps());
-    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await prefs.load();
+    final prefs = await trayPrefs({TrayPage.accounts});
     await pumpHome(tester, session, uiPrefs: prefs);
 
     await openMyPage(tester);
-    expect(find.byKey(const ValueKey('my-plans')), findsOneWidget);
+    expect(find.byKey(const ValueKey('my-income')), findsOneWidget);
+    expect(find.byKey(const ValueKey('my-allocation')), findsOneWidget);
     expect(find.byKey(const ValueKey('my-debts')), findsOneWidget);
-    expect(find.byKey(const ValueKey('my-recurring')), findsOneWidget);
     expect(find.byKey(const ValueKey('my-accounts')), findsOneWidget);
     expect(find.byKey(const ValueKey('my-settings')), findsOneWidget);
-    // 设置页式分组：账本入口共用一张卡片，设置单独一张药丸卡片。
     expect(find.text('账本'), findsOneWidget);
     expect(find.text('应用'), findsOneWidget);
-    // 不保留说明文本与每行副标题。
-    expect(find.textContaining('加入常驻托盘'), findsNothing);
-    expect(find.text('收入计划、支出计划分开管理'), findsNothing);
-    expect(find.text('往来对象，按债权 / 债务 / 无债切换'), findsNothing);
-    expect(find.text('工资、房租、订阅等重复收支'), findsNothing);
-    expect(find.text('总资产、账户与待补回'), findsNothing);
-    expect(find.text('外观、自动记账、数据与隐私'), findsNothing);
 
-    // 计划管理：收入计划与支出计划分开两个页签。
-    await tester.tap(find.byKey(const ValueKey('my-plans')));
+    // 收入页：规则列表与创建入口。
+    await tester.tap(find.byKey(const ValueKey('my-income')));
     await tester.pumpAndSettle();
-    expect(find.text('收入计划'), findsWidgets);
-    expect(find.text('还没有收入计划。'), findsOneWidget);
-    await tester.tap(find.widgetWithText(Tab, '支出计划'));
-    await tester.pumpAndSettle();
-    expect(find.text('还没有支出计划。'), findsOneWidget);
-
-    // 页面右上角更多操作可以把这一页加入托盘。
+    expect(find.byKey(const ValueKey('income-rules-list')), findsOneWidget);
+    expect(find.textContaining('还没有周期收入规则'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('加入托盘'));
     await tester.pumpAndSettle();
-    expect(prefs.trayPages.contains(TrayPage.plans), isTrue);
+    expect(prefs.trayPages.contains(TrayPage.income), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
 
+    // 分配页：规则列表与创建入口。
+    await tester.tap(find.byKey(const ValueKey('my-allocation')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('allocation-rules-list')), findsOneWidget);
+    expect(find.textContaining('还没有周期支出规则'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
@@ -3824,24 +3559,6 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(session.view.parties.byName('小明'), isNotNull);
-
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-
-    // 周期管理：空态 + 新建入口；本月周期性收支是本页动作，收在更多操作里。
-    await tester.tap(find.byKey(const ValueKey('my-recurring')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('recurring-add')), findsOneWidget);
-    expect(find.textContaining('还没有周期事件'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('recurring-monthly-overview')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('recurring-monthly-overview')));
-    await tester.pumpAndSettle();
-    expect(find.text('本月周期性收支'), findsOneWidget);
   });
 }
 

@@ -178,3 +178,41 @@ DateTime _addMonths(DateTime value, int months) {
 }
 
 DateTime _day(DateTime value) => DateTime(value.year, value.month, value.day);
+
+/// 收入页新建一次性收入计划或收入目标：写入统一计划树并配置语义。
+Future<String> createUnifiedIncomePlan({
+  required LedgerSession session,
+  required String title,
+  required int amountCents,
+  required DateTime day,
+  DateTime? end,
+  bool target = false,
+}) async {
+  final start = _day(day);
+  final period = target
+      ? PlanBudgetPeriod(start: start, end: end == null ? null : _day(end))
+      : PlanBudgetPeriod(start: start, end: start);
+  final ref = await PlanBudgetUseCase(session: session).create(
+    CreatePlanBudget(
+      title: title,
+      direction: PlanBudgetDirection.inflow,
+      amountCents: amountCents,
+      period: period,
+      projection: target
+          ? const PlanBudgetStraightLineProjection()
+          : PlanBudgetByDayProjection(
+              entries: [
+                PlanBudgetAmountOnDay(day: start, amountCents: amountCents),
+              ],
+            ),
+    ),
+  );
+  await PlanSemanticsUseCase(session: session).configure(
+    ConfigurePlanSemantics(
+      nodeId: ref.id,
+      commitment: CommitmentKind.discretionary,
+      usage: target ? PlanUsage.budget : PlanUsage.detail,
+    ),
+  );
+  return ref.id;
+}

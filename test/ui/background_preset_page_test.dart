@@ -166,10 +166,10 @@ void main() {
     );
     await _pumpPage(tester, session, FakeDeviceBridge());
 
-    await _selectTarget(tester, '规划');
+    await _selectTarget(tester, '分配');
     await tester.pump();
 
-    final page = session.draft.tokens.pages[ThemePageKind.planning]!;
+    final page = session.draft.tokens.pages[ThemePageKind.allocation]!;
     expect(page.background?.color, 0xFF336699);
     expect(session.draft.tokens.background?.color, 0xFF336699);
   });
@@ -262,15 +262,15 @@ void main() {
     );
     await _pumpPage(tester, session, FakeDeviceBridge());
 
-    await _selectTarget(tester, '流水');
+    await _selectTarget(tester, '收入');
     await tester.pump();
 
     expect(
-      session.draft.tokens.pages[ThemePageKind.transactions]?.background?.image,
+      session.draft.tokens.pages[ThemePageKind.income]?.background?.image,
       'background.png',
     );
     expect(
-      session.draft.pageBackgroundBytes[ThemePageKind.transactions],
+      session.draft.pageBackgroundBytes[ThemePageKind.income],
       same(solidGrayPng),
     );
   });

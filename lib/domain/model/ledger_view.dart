@@ -503,6 +503,7 @@ final class Borrow {
     this.settlementTxnIds = const [],
     this.cancelled = false,
     this.originMissing = false,
+    this.budgetId,
   });
 
   final String id;
@@ -547,6 +548,9 @@ final class Borrow {
   /// 只是没有可点的来源流水，界面上要说明白，不再当成待确认异常。
   final bool originMissing;
 
+  /// 这笔垫付 / 待收占用的分配预算节点；空表示不占用任何预算。
+  final String? budgetId;
+
   Borrow copyWith({bool? originMissing}) => Borrow(
     id: id,
     fromAccountId: fromAccountId,
@@ -566,6 +570,7 @@ final class Borrow {
     settlementTxnIds: settlementTxnIds,
     cancelled: cancelled,
     originMissing: originMissing ?? this.originMissing,
+    budgetId: budgetId,
   );
 
   int get outstandingCents {

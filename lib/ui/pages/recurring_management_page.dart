@@ -167,7 +167,7 @@ final class RecurringManagementPage extends StatelessWidget {
         id: 'page-toolbar-recurring',
         pinned: const [],
         menuActions: pageMoreMenuItems(
-          page: TrayPage.recurring,
+          page: TrayPage.allocation,
           prefs: prefs,
           onChanged: onChanged,
           actions: [

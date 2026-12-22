@@ -4,6 +4,7 @@ import '../../core/money.dart';
 import '../../domain/model/ledger_view.dart';
 import '../theme/page_themes.dart';
 import 'account_visuals.dart';
+import 'advance_budget_picker.dart';
 import 'party_picker.dart';
 import './ledger_controls.dart';
 import './ledger_list_tile.dart';
@@ -26,6 +27,9 @@ typedef OpenItemInput = ({
 
   /// 收回 / 还款是否强制落回上面选的账户。false 时不自动动该账户余额。
   bool settleToOrigin,
+
+  /// 这笔待收要占用的分配预算；空表示不占用。
+  String? budgetId,
 });
 
 Future<OpenItemInput?> showAddOpenItemDialog(
@@ -35,6 +39,7 @@ Future<OpenItemInput?> showAddOpenItemDialog(
   required DateTime now,
   String? initialParty,
   bool allowKindSwitch = false,
+  List<AdvanceBudgetOption> budgetOptions = const [],
 }) {
   return showLedgerModalBottomSheet<OpenItemInput>(
     context: context,
@@ -47,6 +52,7 @@ Future<OpenItemInput?> showAddOpenItemDialog(
       now: now,
       initialParty: initialParty,
       allowKindSwitch: allowKindSwitch,
+      budgetOptions: budgetOptions,
     ),
   );
 }
@@ -58,12 +64,14 @@ class _AddOpenItemDialog extends StatefulWidget {
     required this.now,
     this.initialParty,
     this.allowKindSwitch = false,
+    this.budgetOptions = const [],
   });
 
   final OpenItemKind kind;
   final LedgerView view;
   final DateTime now;
   final String? initialParty;
+  final List<AdvanceBudgetOption> budgetOptions;
 
   /// 对象详情页进来时可以在待收 / 待还之间切换：对象本身不分方向，
   /// 每一笔往来才分。
@@ -92,6 +100,7 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
   String _accountId = _noAccount;
   String? _party;
   bool _partyIsNew = false;
+  String? _budgetId;
 
   /// 日常收回的钱大多进了别的账户，默认不强制落回原账户；
   /// 确定会原路补回（如内部资金位置）时再打开。
@@ -183,6 +192,7 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
       reason: _reasonController.text.trim(),
       accountId: _accountId == _noAccount ? null : _accountId,
       settleToOrigin: _settleToOrigin,
+      budgetId: _payable ? null : _budgetId,
     ));
   }
 
@@ -329,6 +339,34 @@ class _AddOpenItemDialogState extends State<_AddOpenItemDialog> {
                 onChanged: (value) =>
                     setState(() => _accountId = value ?? _noAccount),
               ),
+            if (!_payable && widget.budgetOptions.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              LedgerListTile(
+                key: const ValueKey('open-item-budget'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.pie_chart_outline, size: 20),
+                title: const Text('占用预算（可选）'),
+                subtitle: Text(
+                  _budgetId == null
+                      ? '不占用预算'
+                      : (widget.budgetOptions
+                                .where((option) => option.id == _budgetId)
+                                .firstOrNull
+                                ?.title ??
+                            '已选预算'),
+                ),
+                trailing: const Icon(Icons.chevron_right, size: 18),
+                onTap: () async {
+                  final picked = await showAdvanceBudgetPicker(
+                    context,
+                    options: widget.budgetOptions,
+                    selectedId: _budgetId,
+                  );
+                  if (picked == null || !mounted) return;
+                  setState(() => _budgetId = picked.isEmpty ? null : picked);
+                },
+              ),
+            ],
             if (_accountId != _noAccount) ...[
               const SizedBox(height: 4),
               LedgerSwitchListTile(

@@ -12,6 +12,7 @@ import 'entry_mode_selector.dart';
 import 'ledger_controls.dart';
 import './ledger_dropdown.dart';
 import './ledger_list_tile.dart';
+import 'advance_budget_picker.dart';
 import 'party_picker.dart';
 import 'recurring_params_dialog.dart';
 import 'txn_visuals.dart';
@@ -54,6 +55,7 @@ final class AdvanceActions {
     this.createParty,
     this.assignToRepaymentPlan,
     this.repaymentPlans = const [],
+    this.budgetOptions = const [],
   });
 
   final Future<void> Function({
@@ -62,6 +64,7 @@ final class AdvanceActions {
     DateTime? dueAt,
     String? reason,
     bool settleToOrigin,
+    String? budgetId,
   })
   markReimbursable;
   final Future<void> Function({
@@ -92,6 +95,9 @@ final class AdvanceActions {
   assignToRepaymentPlan;
 
   final List<SmartRepaymentPlanProfile> repaymentPlans;
+
+  /// 垫付时可选的要占用的分配预算。
+  final List<AdvanceBudgetOption> budgetOptions;
 }
 
 // ---------------------------------------------------------------------------
@@ -661,6 +667,7 @@ Future<bool> markTxnAdvance(
   if (selection == null || !context.mounted) return false;
   final reason = TextEditingController();
   DateTime? dueAt;
+  String? budgetId;
 
   /// 日常收回的钱大多进了别的账户：标记入口同样默认不强制补回。
   var settleToOrigin = false;
@@ -711,6 +718,32 @@ Future<bool> markTxnAdvance(
                 onChanged: (value) => setDialogState(() => dueAt = value),
               ),
             ),
+            if (!payable)
+              LedgerListTile(
+                key: const ValueKey('txn-advance-budget'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.pie_chart_outline, size: 20),
+                title: const Text('占用预算'),
+                subtitle: Text(
+                  budgetId == null
+                      ? '不占用预算'
+                      : (advanceActions.budgetOptions
+                                .where((option) => option.id == budgetId)
+                                .firstOrNull
+                                ?.title ??
+                            '已选预算'),
+                ),
+                trailing: const Icon(Icons.chevron_right, size: 18),
+                onTap: () async {
+                  final picked = await showAdvanceBudgetPicker(
+                    context,
+                    options: advanceActions.budgetOptions,
+                    selectedId: budgetId,
+                  );
+                  if (picked == null) return;
+                  setDialogState(() => budgetId = picked.isEmpty ? null : picked);
+                },
+              ),
             if (accountTrackingEnabled && txn.accountId != null)
               LedgerSwitchListTile(
                 key: const ValueKey('txn-advance-settle-origin'),
@@ -746,6 +779,7 @@ Future<bool> markTxnAdvance(
         dueAt: dueAt,
         reason: reason.text.trim(),
         settleToOrigin: settleToOrigin,
+        budgetId: budgetId,
       );
     }
     onChanged?.call();

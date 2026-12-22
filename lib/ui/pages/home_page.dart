@@ -32,6 +32,7 @@ import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/wechat_transfers.dart';
 import '../../core/money.dart';
 import '../../domain/derive_window_dues.dart';
+import '../../domain/rules/report.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/budget.dart';
 import '../adapters/planning_entry_plan_adapter.dart';
@@ -55,6 +56,7 @@ import '../../ports/ui_prefs.dart';
 import '../ledger_reveal.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_open_item_dialog.dart';
+import '../widgets/advance_budget_picker.dart';
 import '../widgets/add_txn_dialog.dart';
 import '../widgets/budget_pace_bar.dart';
 import '../widgets/capture_review_sheet.dart';
@@ -81,14 +83,14 @@ import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
 import 'account_detail_page.dart';
 import 'open_items_page.dart';
-import 'planning_overview_page.dart';
+import 'rule_management_page.dart';
+import 'smart_repayment_plans_page.dart';
 import 'settings_page.dart';
 import 'my_page.dart';
-import 'plan_management_page.dart';
 import 'party_management_page.dart';
-import 'recurring_management_page.dart';
 import 'txn_search_page.dart';
 import 'report_view_page.dart';
+import 'spending_plan_calculator_page.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../theme/theme_edit_scope.dart';
@@ -104,10 +106,9 @@ import '../widgets/ledger_form_dialog.dart';
 /// 托盘页面 → 页面主题段。
 ThemePageKind _themeKindOf(TrayPage page) => switch (page) {
   TrayPage.home => ThemePageKind.home,
-  TrayPage.planning => ThemePageKind.planning,
-  TrayPage.plans => ThemePageKind.plans,
+  TrayPage.income => ThemePageKind.income,
+  TrayPage.allocation => ThemePageKind.allocation,
   TrayPage.debts => ThemePageKind.debts,
-  TrayPage.recurring => ThemePageKind.recurring,
   TrayPage.accounts => ThemePageKind.accounts,
   TrayPage.settings => ThemePageKind.settings,
 };
@@ -115,31 +116,32 @@ ThemePageKind _themeKindOf(TrayPage page) => switch (page) {
 /// 从页面主题段反查托盘页面；不在托盘里的旧页面类型返回 null。
 TrayPage? _trayPageOf(ThemePageKind kind) => switch (kind) {
   ThemePageKind.home => TrayPage.home,
-  ThemePageKind.planning => TrayPage.planning,
-  ThemePageKind.plans => TrayPage.plans,
+  ThemePageKind.income => TrayPage.income,
+  ThemePageKind.allocation => TrayPage.allocation,
   ThemePageKind.debts => TrayPage.debts,
-  ThemePageKind.recurring => TrayPage.recurring,
   ThemePageKind.accounts => TrayPage.accounts,
   ThemePageKind.settings => TrayPage.settings,
-  ThemePageKind.transactions || ThemePageKind.reports => null,
+  ThemePageKind.transactions ||
+  ThemePageKind.reports ||
+  ThemePageKind.planning ||
+  ThemePageKind.plans ||
+  ThemePageKind.recurring => null,
 };
 
 IconData _trayIcon(TrayPage page) => switch (page) {
   TrayPage.home => Icons.home_outlined,
-  TrayPage.planning => Icons.insights_outlined,
-  TrayPage.plans => Icons.assignment_outlined,
+  TrayPage.income => Icons.trending_up_outlined,
+  TrayPage.allocation => Icons.pie_chart_outline,
   TrayPage.debts => Icons.handshake_outlined,
-  TrayPage.recurring => Icons.event_repeat_outlined,
   TrayPage.accounts => Icons.account_balance_wallet_outlined,
   TrayPage.settings => Icons.settings_outlined,
 };
 
 String _trayKeySuffix(TrayPage page) => switch (page) {
   TrayPage.home => 'home',
-  TrayPage.planning => 'planning',
-  TrayPage.plans => 'plans',
+  TrayPage.income => 'income',
+  TrayPage.allocation => 'allocation',
   TrayPage.debts => 'debts',
-  TrayPage.recurring => 'recurring',
   TrayPage.accounts => 'accounts',
   TrayPage.settings => 'settings',
 };
@@ -301,21 +303,17 @@ class _HomePageState extends State<HomePage>
   String? _reconcileId;
 
   /// 规划页的时间范围：页面顶上的选择器与顶栏日历按钮共用同一份状态。
-  PlanningRange _planningRange = PlanningRange.week;
-  DateTimeRange? _planningCustomRange;
 
   /// 规划页页面顶上时间范围药丸的淡出进度：0 是完整药丸，1 是已滚出顶栏。
   ///
   /// 只用来淡出内容区那颗药丸；顶栏里的日历按钮和首页回顶键一样，
   /// 越过滚动阈值后走同一套 220ms 展开过渡，不再跟着这条进度半透明出现。
-  final ValueNotifier<double> _planningCollapse = ValueNotifier(0);
   // 页面内部控件需要被顶栏 / 托盘调用时，用 GlobalKey 显式桥接。
   final Map<ThemePageKind, double> _scrollOffsets = <ThemePageKind, double>{};
   static const _chromeScrollThreshold = 80.0;
   late final Map<ThemePageKind, ScrollController> _pageScrollControllers;
   final _txnsKey = GlobalKey<TxnsViewState>();
   final _accountsKey = GlobalKey<AccountsViewState>();
-  final _planningKey = GlobalKey<PlanningOverviewPageState>();
 
   /// 首页流水一次露出的天数；上拉加载更多时再放大一批。
   static const _homeLoadMoreStep = 30;
@@ -336,12 +334,14 @@ class _HomePageState extends State<HomePage>
           dueAt,
           reason,
           settleToOrigin = true,
+          budgetId,
         }) => _advances.markReimbursable(
           txnId: txnId,
           externalParty: externalParty,
           dueAt: dueAt,
           reason: reason,
           settleToOrigin: settleToOrigin,
+          budgetId: budgetId,
         ),
     markPayable:
         ({
@@ -366,6 +366,7 @@ class _HomePageState extends State<HomePage>
         SmartRepaymentPlanUseCase(session: widget.session)
             .assignExpense(txnId: txnId, profileId: profileId),
     repaymentPlans: widget.session.smartRepaymentPlans.profiles,
+    budgetOptions: advanceBudgetOptions(widget.session),
   );
 
   /// 详情弹层里「记为周期性」的写操作，落到计划层的周期规则。
@@ -454,7 +455,7 @@ class _HomePageState extends State<HomePage>
       reverseDuration: const Duration(milliseconds: 240),
     );
     _trayPages = resolveTrayPages(
-      widget.uiPrefs?.trayPages ?? const {},
+      widget.uiPrefs?.trayPages,
       accountsEnabled: widget.accountTrackingEnabled,
     );
     _tabPageKinds = [for (final page in _trayPages) _themeKindOf(page)];
@@ -485,10 +486,6 @@ class _HomePageState extends State<HomePage>
     // 换页签后列表处于明确位置，托盘先恢复完整导航。
     _trayMinimize.expand();
     _scrollOffsets.putIfAbsent(kind, () => 0);
-    // 离开规划页时收起进度归零：回来时药丸重新是完整形态。
-    if (kind != ThemePageKind.planning && _planningCollapse.value != 0) {
-      _planningCollapse.value = 0;
-    }
     // 用户自己切到别的页签就结束高亮；去对账时的跳转不会误伤。
     if (_reveal != null && kind != ThemePageKind.home) {
       _clearReveal();
@@ -499,59 +496,6 @@ class _HomePageState extends State<HomePage>
       edit.notifier?.page = kind;
     }
     setState(() {});
-  }
-
-  /// 顶栏左侧药丸里的时间范围按钮：点开就是页面顶上那份范围菜单。
-  ///
-  /// 药丸由 [PageToolbar] 统一画，这颗按钮只是药丸最左边的一格。
-  GlassButtonGroupItem _planningRangeItem(VoidCallback openPopover) {
-    final color =
-        Theme.of(context).appBarTheme.foregroundColor ??
-        Theme.of(context).colorScheme.onSurface;
-    return GlassButtonGroupItem(
-      icon: KeyedSubtree(
-        key: const ValueKey('planning-range-navbar'),
-        child: Icon(
-          Icons.calendar_month_outlined,
-          size: PageToolbar.iconSizeOf(context),
-          color: color,
-        ),
-      ),
-      label: '时间范围',
-      onTap: openPopover,
-    );
-  }
-
-  /// 药丸里弹出的时间范围面板：与页面顶上的药丸共用同一份状态。
-  Widget _buildPlanningRangePopover(BuildContext context, VoidCallback close) =>
-      PlanningRangePanel(
-        selected: _planningRange,
-        onSelected: (range) {
-          close();
-          unawaited(_selectPlanningRange(range, null));
-        },
-        onCustom: () {
-          close();
-          unawaited(_pickPlanningCustomRange());
-        },
-      );
-
-  /// 自定义区间：等弹层收完再开日历，避免两层玻璃叠在一起。
-  Future<void> _pickPlanningCustomRange() async {
-    await Future<void>.delayed(const Duration(milliseconds: 180));
-    if (!mounted) return;
-    await choosePlanningRange(
-      context,
-      value: PlanningRange.custom,
-      selected: _planningRange,
-      period: planningReportPeriod(
-        now: widget.session.now,
-        range: _planningRange,
-        customRange: _planningCustomRange,
-      ),
-      now: widget.session.now,
-      onSelected: _selectPlanningRange,
-    );
   }
 
   @override
@@ -1916,7 +1860,7 @@ class _HomePageState extends State<HomePage>
   /// 托盘偏好变化后重排页签：保留当前页，被移出的页退回首页。
   void _syncTrayPages() {
     final next = resolveTrayPages(
-      widget.uiPrefs?.trayPages ?? const {},
+      widget.uiPrefs?.trayPages,
       accountsEnabled: widget.accountTrackingEnabled,
     );
     if (listEquals(next, _trayPages)) {
@@ -2046,10 +1990,10 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Future<void> _pushPlanManagement() async {
+  Future<void> _pushIncomeRules() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => PlanManagementPage(
+        builder: (_) => IncomeRulesPage(
           session: widget.session,
           prefs: widget.uiPrefs,
           onChanged: _onManagementChanged,
@@ -2059,27 +2003,69 @@ class _HomePageState extends State<HomePage>
     if (!mounted) return;
     setState(() {});
     _syncTrayPages();
+  }
+
+  Future<void> _pushAllocationRules() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AllocationRulesPage(
+          session: widget.session,
+          prefs: widget.uiPrefs,
+          onChanged: _onManagementChanged,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    _syncTrayPages();
+  }
+
+  /// 切到分配页签；分配不在托盘时打开独立页面。
+  Future<void> _openAllocationRules() async {
+    final index = _tabPageKinds.indexOf(ThemePageKind.allocation);
+    if (index >= 0) {
+      _tabs.animateTo(index);
+      return;
+    }
+    await _pushAllocationRules();
+  }
+
+  Future<void> _openSmartRepaymentPlans() async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => SmartRepaymentPlansPage(
+          session: widget.session,
+          onChanged: _onManagementChanged,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    _syncTrayPages();
+  }
+
+  Future<void> _openSpendingCalculator() async {
+    final period = ReportPeriod.covering(
+      widget.session.now,
+      ReportPeriodUnit.month,
+    );
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SpendingPlanCalculatorPage(
+          session: widget.session,
+          rangeStart: period.start,
+          rangeEnd: period.end,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
   }
 
   Future<void> _pushPartyManagement() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PartyManagementPage(
-          session: widget.session,
-          prefs: widget.uiPrefs,
-          onChanged: _onManagementChanged,
-        ),
-      ),
-    );
-    if (!mounted) return;
-    setState(() {});
-    _syncTrayPages();
-  }
-
-  Future<void> _pushRecurringManagement() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => RecurringManagementPage(
           session: widget.session,
           prefs: widget.uiPrefs,
           onChanged: _onManagementChanged,
@@ -2131,9 +2117,9 @@ class _HomePageState extends State<HomePage>
       MaterialPageRoute<void>(
         builder: (_) => MyPage(
           showAccounts: widget.accountTrackingEnabled,
-          onOpenPlans: _pushPlanManagement,
+          onOpenIncome: _pushIncomeRules,
+          onOpenAllocation: _pushAllocationRules,
           onOpenDebts: _pushPartyManagement,
-          onOpenRecurring: _pushRecurringManagement,
           onOpenAccounts: _pushAccountsManagement,
           onOpenSettings: _openSettings,
         ),
@@ -2237,7 +2223,7 @@ class _HomePageState extends State<HomePage>
             obscured: _amountsHidden,
             onOpenReceivables: _openItems,
             onOpenPayables: () => _openItems(initialTab: 1),
-            onOpenPlannedTransfers: () => _gotoTabPage(ThemePageKind.planning),
+            onOpenPlannedTransfers: () => unawaited(_openAllocationRules()),
           ),
           if (widget.capture != null &&
               defaultTargetPlatform != TargetPlatform.iOS &&
@@ -2323,28 +2309,19 @@ class _HomePageState extends State<HomePage>
         },
         header: homeHeader,
       ),
-      TrayPage.planning => PlanningOverviewPage(
-        key: _planningKey,
+      TrayPage.income => PlanRulesView(
         session: widget.session,
-        onChanged: _refresh,
-        accountTrackingEnabled: widget.accountTrackingEnabled,
+        category: PlanRuleCategory.income,
         contentTopInset: contentTopInset,
-        range: _planningRange,
-        customRange: _planningCustomRange,
-        onRangeChanged: _selectPlanningRange,
-        collapseProgress: _planningCollapse,
+        onChanged: _refresh,
       ),
-      TrayPage.plans => PlanManagementView(
+      TrayPage.allocation => PlanRulesView(
         session: widget.session,
+        category: PlanRuleCategory.allocation,
         contentTopInset: contentTopInset,
         onChanged: _refresh,
       ),
       TrayPage.debts => PartyManagementView(
-        session: widget.session,
-        contentTopInset: contentTopInset,
-        onChanged: _refresh,
-      ),
-      TrayPage.recurring => RecurringManagementView(
         session: widget.session,
         contentTopInset: contentTopInset,
         onChanged: _refresh,
@@ -2517,12 +2494,6 @@ class _HomePageState extends State<HomePage>
     final wasCompact = (_scrollOffsets[kind] ?? 0) > _chromeScrollThreshold;
     final compact = offset > _chromeScrollThreshold;
     _scrollOffsets[kind] = offset;
-    if (kind == ThemePageKind.planning) {
-      final progress = (offset / _chromeScrollThreshold).clamp(0.0, 1.0);
-      if (_planningCollapse.value != progress) {
-        _planningCollapse.value = progress;
-      }
-    }
     if (compact != wasCompact) {
       setState(() {});
     }
@@ -2531,17 +2502,6 @@ class _HomePageState extends State<HomePage>
   bool get _topChromeCompact =>
       (_scrollOffsets[_tabPageKinds[_tabs.index]] ?? 0) >
       _chromeScrollThreshold;
-
-  Future<void> _selectPlanningRange(
-    PlanningRange range,
-    DateTimeRange? customRange,
-  ) async {
-    if (range == _planningRange && customRange == _planningCustomRange) return;
-    setState(() {
-      _planningRange = range;
-      _planningCustomRange = customRange;
-    });
-  }
 
   void _scrollCurrentPageToTop() {
     final controller = _pageScrollControllers[_tabPageKinds[_tabs.index]];
@@ -2581,11 +2541,11 @@ class _HomePageState extends State<HomePage>
       case PageTool.mine:
         unawaited(_openMyPage());
       case PageTool.createPlan:
-        _planningKey.currentState?.openPlanEditor();
+        unawaited(_openAllocationRules());
       case PageTool.smartRepayment:
-        _planningKey.currentState?.openSmartRepaymentPlans();
+        unawaited(_openSmartRepaymentPlans());
       case PageTool.spendingCalculator:
-        _planningKey.currentState?.openSpendingCalculator();
+        unawaited(_openSpendingCalculator());
       case PageTool.batch:
         setState(() {
           _batchMode = !_batchMode;
@@ -2685,35 +2645,28 @@ class _HomePageState extends State<HomePage>
       case ThemePageKind.accounts:
         pinned = const [PageTool.batch, PageTool.toggleAmounts];
         collapsed = const [];
-      case ThemePageKind.planning:
-        // 支出规划计算器与智能还款计划是本页动作，收进「更多操作」玻璃菜单（规范 §3.4）。
-        pinned = const [];
-        pinned = const [];
-        collapsed = const [PageTool.spendingCalculator, PageTool.smartRepayment];
+      case ThemePageKind.income:
+      case ThemePageKind.allocation:
       case ThemePageKind.settings:
-      case ThemePageKind.plans:
       case ThemePageKind.debts:
-      case ThemePageKind.recurring:
         pinned = const [];
         collapsed = const [];
-      // 流水页与旧报表页签已经取消，枚举值只为兼容旧主题数据保留。
+      // 流水页、旧报表与旧计划 / 规划页签已经取消，枚举值只为兼容旧主题数据保留。
       case ThemePageKind.transactions:
       case ThemePageKind.reports:
+      case ThemePageKind.planning:
+      case ThemePageKind.plans:
+      case ThemePageKind.recurring:
         break;
     }
 
-    // 非托盘形态没有右侧主操作，规划页在顶栏保留一个创建计划入口。
-    final showPlanningCreate =
-        page == ThemePageKind.planning && shell != PageShell.tray;
-    // 可加入托盘的管理页：右上角的「更多操作」里带加入 / 移出托盘。
+    // 可加入托盘的展示页：右上角的「更多操作」里带加入 / 移出托盘。
     final showTrayPin =
         trayPage != null && TrayPage.pinnable.contains(trayPage);
 
     if (pinned.isEmpty &&
         collapsed.isEmpty &&
         !showTrayPin &&
-        page != ThemePageKind.planning &&
-        !showPlanningCreate &&
         shell != PageShell.topTabs) {
       return null;
     }
@@ -2731,23 +2684,14 @@ class _HomePageState extends State<HomePage>
         ? pinned
         : pinned.skip(leadingPinned.length).toList(growable: false);
     final showScrollToTop = _topChromeCompact;
-    // 规划页：越过滚动阈值后，顶栏左侧药丸接管时间范围入口。它和首页
-    // 回顶键走同一套 220ms 展开过渡，不再沿滚动进度半透明地挂在顶栏上。
-    final planningPage = page == ThemePageKind.planning;
-    final showPlanningRange = planningPage && _topChromeCompact;
     final badgeCounts = <PageTool, int>{
       PageTool.notifications: unreadTodos,
     };
     final leadingVisibleCount =
-        leadingPinned.length +
-        (showScrollToTop ? 1 : 0) +
-        (showPlanningRange ? 1 : 0);
+        leadingPinned.length + (showScrollToTop ? 1 : 0);
     final Widget? leadingToolbar;
-    // 首页左上角固定挂着「我的」；规划页保留同一颗药丸让日历按钮按阈值
-    // 展开/收起；其他没有常驻入口的页不挂空药丸。
-    if (leadingVisibleCount == 0 &&
-        page != ThemePageKind.home &&
-        !planningPage) {
+    // 首页左上角固定挂着「我的」；其他没有常驻入口的页不挂空药丸。
+    if (leadingVisibleCount == 0 && page != ThemePageKind.home) {
       leadingToolbar = null;
     } else {
       leadingToolbar = PageToolbar(
@@ -2756,14 +2700,9 @@ class _HomePageState extends State<HomePage>
         badgeCounts: badgeCounts,
         disabledItems: _batchToolbarDisabledItems,
         onAction: _handlePageTool,
-        popoverContentBuilder: planningPage ? _buildPlanningRangePopover : null,
-        popoverLabel: '时间范围',
         showScrollToTop: showScrollToTop,
         onScrollToTop: _scrollCurrentPageToTop,
         singleGroup: true,
-        // 时间范围按钮住进左侧药丸的最左边，和回顶键同一颗玻璃。
-        extraItem: planningPage ? _planningRangeItem : null,
-        showExtraItem: showPlanningRange,
       );
     }
     // 管理页的「加入 / 移出托盘」与本页动作住在同一颗「更多操作」玻璃菜单里。
@@ -2773,17 +2712,12 @@ class _HomePageState extends State<HomePage>
           page: trayPage,
           prefs: widget.uiPrefs,
           onChanged: _onManagementChanged,
-          actions: trayPage == TrayPage.recurring
+          actions: trayPage == TrayPage.debts
               ? [
                   PageMoreAction(
-                    key: const ValueKey('recurring-monthly-overview'),
-                    label: '本月周期性收支',
-                    onSelected: () => unawaited(
-                      showMonthlyRecurringSheet(
-                        context,
-                        session: widget.session,
-                      ),
-                    ),
+                    key: const ValueKey('debts-smart-repayment'),
+                    label: '智能还款计划',
+                    onSelected: () => unawaited(_openSmartRepaymentPlans()),
                   ),
                 ]
               : const [],
@@ -2792,15 +2726,11 @@ class _HomePageState extends State<HomePage>
 
     final trailingToolbar =
         trailingPinned.isEmpty &&
-            !showPlanningCreate &&
             collapsed.isEmpty &&
             pageMoreActions.isEmpty
         ? null
         : PageToolbar(
-            pinned: [
-              ...trailingPinned,
-              if (showPlanningCreate) PageTool.createPlan,
-            ],
+            pinned: trailingPinned,
             collapsed: collapsed,
             menuActions: pageMoreActions,
             badgeCounts: badgeCounts,
@@ -2825,17 +2755,11 @@ class _HomePageState extends State<HomePage>
     // 槽宽与工具实际宽度严格相等：多留的松弛量会把标题从屏幕正中挤开。
     // 日历按钮和回顶键同属这颗药丸，出现时按同一段 220ms 过渡展开。
     final leadingToolbarWidth =
-        (leadingPinned.length +
-            (showScrollToTop ? 1 : 0) +
-            (showPlanningRange ? 1 : 0)) *
-        toolbarItemWidth;
+        (leadingPinned.length + (showScrollToTop ? 1 : 0)) * toolbarItemWidth;
     final leadingWidth = leadingToolbar == null
         ? null
         : 20 * scale + leadingToolbarWidth;
     return LedgerAppBar(
-      key: page == ThemePageKind.planning
-          ? const ValueKey('appbar-planning')
-          : null,
       toolbarHeight: appBarStyle?.height ?? 56,
       title: title,
       centerTitle: true,
@@ -2871,11 +2795,54 @@ class _HomePageState extends State<HomePage>
     if (_batchMode && _tabPageKinds[_tabs.index] == ThemePageKind.home) {
       return _buildTxnBatchTray(context);
     }
+    if (_trayPages.length == 1 && _shell != PageShell.topTabs) {
+      // 首页之外的展示页都移出后：隐藏托盘，只把「记一笔」居中。
+      return _buildCenteredAddButton(context);
+    }
     return switch (_shell) {
       PageShell.tray => _buildTray(context),
       PageShell.ios => _buildIosTabs(context),
       PageShell.topTabs => null,
     };
+  }
+
+  /// 只剩首页时的底部操作：不渲染托盘，只居中放一颗「记一笔」圆钮。
+  Widget _buildCenteredAddButton(BuildContext context) {
+    final theme = Theme.of(context);
+    final navStyle = context.ledgerComponentStyle(
+      ThemeComponentKind.navigation,
+    );
+    final navColor = navStyle?.background == null
+        ? theme.colorScheme.surfaceContainerLowest
+        : Color(navStyle!.background!);
+    final iconColor = navStyle?.foreground == null
+        ? theme.colorScheme.onSurface
+        : Color(navStyle!.foreground!);
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.paddingOf(context).bottom + 8,
+      ),
+      child: ThemeEditTarget(
+        kind: ThemeComponentKind.navigation,
+        child: Center(
+          heightFactor: 1,
+          child: Tooltip(
+            message: '记一笔',
+            child: GlassIconButton(
+              key: const ValueKey('tray-action'),
+              icon: const Icon(Icons.add),
+              size: 56,
+              iconSize: 26,
+              iconColor: iconColor,
+              semanticLabel: '记一笔',
+              onPressed: _addTxn,
+              quality: ledgerGlassQualityOf(context),
+              settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildTxnBatchTray(BuildContext context) {
@@ -3040,15 +3007,10 @@ class _HomePageState extends State<HomePage>
             label: '添加账户',
             onTap: () => _accountsKey.currentState?.addAccount(),
           );
-        case TrayPage.planning:
-          return GlassTabBarTrailingButton(
-            icon: KeyedSubtree(
-              key: const ValueKey('tray-action'),
-              child: Tooltip(message: '创建计划', child: const Icon(Icons.add)),
-            ),
-            label: '创建计划',
-            onTap: () => _planningKey.currentState?.openPlanEditor(),
-          );
+        case TrayPage.income:
+        case TrayPage.allocation:
+        case TrayPage.debts:
+          return null;
         case TrayPage.settings:
           if (widget.onStartThemeEdit == null) return null;
           return GlassTabBarTrailingButton(
@@ -3062,10 +3024,6 @@ class _HomePageState extends State<HomePage>
             label: '主题编辑',
             onTap: () => _handlePageTool(PageTool.themeEdit),
           );
-        case TrayPage.plans:
-        case TrayPage.debts:
-        case TrayPage.recurring:
-          return null;
       }
     }
 
@@ -3610,6 +3568,10 @@ class _BudgetFooter extends StatelessWidget {
               Text(
                 obscured
                     ? '¥ ••••••'
+                    : envelope.advanceOccupiedCents > 0
+                    ? '原 ¥ ${Money(envelope.effectiveAllocatedCents)} − '
+                          '垫付 ¥ ${Money(envelope.advanceOccupiedCents)} '
+                          '= 实际 ¥ ${Money(envelope.actualBudgetCents)}'
                     : '¥ ${Money(envelope.actualCents)} / '
                           '¥ ${Money(envelope.spendableCents)}',
                 style: captionStyle,

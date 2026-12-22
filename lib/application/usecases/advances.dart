@@ -34,6 +34,7 @@ final class AdvanceUseCase {
     String reason = '',
     String? accountId,
     bool settleToOrigin = true,
+    String? budgetId,
   }) => _create(
     advanceKind: AdvanceKind.loan,
     externalParty: externalParty,
@@ -43,6 +44,7 @@ final class AdvanceUseCase {
     reason: reason,
     accountId: accountId,
     settleToOrigin: settleToOrigin,
+    budgetId: budgetId,
   );
 
   /// 手动记一笔对外待还：别人借给我，等我还给对方。
@@ -75,6 +77,7 @@ final class AdvanceUseCase {
     required String reason,
     required String? accountId,
     required bool settleToOrigin,
+    String? budgetId,
   }) async {
     final party = externalParty.trim();
     if (party.isEmpty) throw ArgumentError('请填写往来对象');
@@ -144,11 +147,17 @@ final class AdvanceUseCase {
           originTxnId: manualId == null ? null : 'manual:$manualId',
           externalParty: party,
           settleToOrigin: settleToOrigin,
+          budgetId: _normalizeBudgetId(budgetId),
         );
       });
     });
     await _ensureParty(party);
     return borrowId;
+  }
+
+  String? _normalizeBudgetId(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
 
   Future<String> markReimbursable({
@@ -157,6 +166,7 @@ final class AdvanceUseCase {
     DateTime? dueAt,
     String? reason,
     bool settleToOrigin = true,
+    String? budgetId,
   }) async {
     final txn = session.view.txnsOf().where((item) => item.id == txnId).firstOrNull;
     if (txn == null) throw ArgumentError('流水不存在');
@@ -190,6 +200,7 @@ final class AdvanceUseCase {
           externalParty: party,
           claimStatus: AdvanceClaimStatus.none,
           settleToOrigin: settleToOrigin,
+          budgetId: _normalizeBudgetId(budgetId),
         );
       });
     });

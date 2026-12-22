@@ -249,7 +249,7 @@ void main() {
     await tester.pumpWidget(FlowLedgerApp(boot: () async => data));
     await tester.pumpAndSettle();
     // 总资产卡在账户页签。
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
 
     LedgerGlassSurface assetsSurface() => tester.widget<LedgerGlassSurface>(
@@ -365,7 +365,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('本地数据'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')));
+    await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
     expect(find.text('还没有账户'), findsOneWidget);
   });
