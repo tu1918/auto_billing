@@ -1,3 +1,5 @@
+import 'repayment_method.dart';
+
 enum SmartRepaymentDirection { payable, receivable }
 
 /// 出账日当天的交易属于哪一期。
@@ -182,6 +184,16 @@ SmartRepaymentPlanProfile? builtInSmartRepaymentPlanProfileById(String id) {
   }
   return null;
 }
+
+/// 这个信贷产品开放的还款方式。
+///
+/// 金额等于实际欠款时直接全额核销，不经过这里；金额小于欠款时只列出产品
+/// 真正支持的还款方式。内置的花呗 / 抖音月付 / 京东白条 / 信用卡期次按账期
+/// 自动归集，目前只开放直接部分还款；后续产品支持账单分期时在这里放开
+/// [RepaymentMethod.installment]。
+List<RepaymentMethod> creditProductRepaymentMethods(
+  SmartRepaymentPlanProfile profile,
+) => const [RepaymentMethod.partial];
 
 final class SmartRepaymentPlanView {
   const SmartRepaymentPlanView({

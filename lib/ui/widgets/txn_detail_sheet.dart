@@ -823,6 +823,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
           case TxnPlanningAction.payable:
             unawaited(_markAdvance(payable: true));
             break;
+          case TxnPlanningAction.writeOff:
+            break;
           case TxnPlanningAction.installment:
             unawaited(
               _openRecurringSheet(preferredMode: RecurringPlanMode.installment),
