@@ -20,7 +20,11 @@ final class BudgetPaceBar extends StatelessWidget {
   Color _occupiedColor(ThemeData theme) =>
       theme.colorScheme.onSurface.withValues(alpha: 0.22);
 
-  Widget _segments(BuildContext context, List<(int, Color)> segments, Color fallback) {
+  Widget _segments(
+    BuildContext context,
+    List<(int, Color)> segments,
+    Color fallback,
+  ) {
     final shapes = context.ledgerShapes;
     if (segments.isEmpty) {
       return ClipRRect(
@@ -36,6 +40,8 @@ final class BudgetPaceBar extends StatelessWidget {
       child: SizedBox(
         height: height,
         child: Row(
+          // 分段要撑满条高：ColoredBox 没有子节点，不拉伸就是 0 高，整条进度会看不见。
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (cents, color) in segments)
               Expanded(

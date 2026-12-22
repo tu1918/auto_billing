@@ -135,8 +135,7 @@ void main() {
     final children = row.children.cast<Expanded>();
     final flexes = children.map((expanded) => expanded.flex).toList();
     expect(flexes, [150000, 50000, 10000]);
-    final overflowColor =
-        (children.last.child as ColoredBox).color;
+    final overflowColor = (children.last.child as ColoredBox).color;
     expect(overflowColor, _theme(null).colorScheme.error);
   });
 
@@ -155,6 +154,32 @@ void main() {
     expect(override.leftFixed, light.leftFixed);
     expect(override.spentBuffer, light.spentBuffer);
     expect(override.leftBuffer, light.leftBuffer);
+  });
+  testWidgets('分段进度条撑满条高，不会压成 0 高看不见', (tester) async {
+    // ¥2000 预算、¥50/天节奏 → 固定 ¥1500 + 缓冲 ¥500；实际花 ¥1200。
+    final envelope = _envelope(
+      allocatedCents: 200000,
+      actualCents: 120000,
+      dailyPaceCents: 5000,
+    );
+    await tester.pumpWidget(
+      _wrap(
+        SizedBox(
+          width: 240,
+          child: BudgetPaceBar(key: const ValueKey('bar'), envelope: envelope),
+        ),
+      ),
+    );
+    final bar = find.byKey(const ValueKey('bar'));
+    expect(tester.getSize(bar).height, 6);
+    final segments = find.descendant(
+      of: bar,
+      matching: find.byType(ColoredBox),
+    );
+    expect(segments, findsNWidgets(3));
+    for (final element in segments.evaluate()) {
+      expect(element.size!.height, 6);
+    }
   });
 }
 
