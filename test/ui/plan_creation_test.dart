@@ -279,9 +279,12 @@ void main() {
       ),
     );
     // 页面底部还有子计划卡片，删除按钮要先滚到可见。
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('expense-plan-delete')),
-    );
+    final deleteButton = find.byKey(const ValueKey('expense-plan-delete'));
+    for (var i = 0; i < 12 && deleteButton.evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+    }
+    await tester.ensureVisible(deleteButton);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('expense-plan-delete')));
     await tester.pumpAndSettle();

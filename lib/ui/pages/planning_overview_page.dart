@@ -30,6 +30,7 @@ import '../widgets/ledger_glass_adaptation.dart';
 import '../widgets/ledger_glass_button.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../planning/allocation_groups.dart';
 import '../planning/planning_ledger.dart';
 import '../widgets/plan_archive_sheet.dart';
 import '../widgets/planning_unified_list.dart';
@@ -876,6 +877,7 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
       for (final instance in view.instances)
         if (!instance.isDraft) instance,
     ];
+    final groups = AllocationGroups.fromInstances(view.instances);
 
     return CustomScrollView(
       slivers: [
@@ -917,6 +919,55 @@ class PlanningOverviewPageState extends State<PlanningOverviewPage> {
                   ),
                 ),
               ],
+              const SizedBox(height: 16),
+              _LensCard(
+                cardKey: const ValueKey('planning-income-card'),
+                title: '收入预期',
+                subtitle: '本区间确定能来的钱；待回笼只在到账月进现金流入，不算本月收入。',
+                rows: [
+                  _LensRow(
+                    key: const ValueKey('planning-income-expected'),
+                    label: '预期收入',
+                    count: groups.expectedIncomes.length,
+                    cents: groups.expectedIncomeCents,
+                  ),
+                  _LensRow(
+                    key: const ValueKey('planning-income-receivable'),
+                    label: '待回笼（不计入本月）',
+                    count: groups.receivables.length,
+                    cents: groups.receivableCents,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _LensCard(
+                cardKey: const ValueKey('planning-allocation-card'),
+                title: '分配计划',
+                subtitle: '本区间攒钱留存、债务应还与开支预算的占用；想做的支出草稿不计入。',
+                rows: [
+                  _LensRow(
+                    key: const ValueKey('planning-allocation-saving'),
+                    label: '攒钱留存',
+                    count: groups.savings.length,
+                    cents: groups.savingCents,
+                  ),
+                  _LensRow(
+                    key: const ValueKey('planning-allocation-debt'),
+                    label: '债务应还',
+                    count: groups.debts.length,
+                    cents: groups.debtCents,
+                  ),
+                  _LensRow(
+                    key: const ValueKey('planning-allocation-budget'),
+                    label: '开支预算',
+                    count: groups.budgets.length,
+                    cents: groups.budgetCents,
+                  ),
+                ],
+                totalLabel: '分配合计',
+                totalCents: groups.allocationCents,
+                totalKey: const ValueKey('planning-allocation-total'),
+              ),
               const SizedBox(height: 22),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -1300,12 +1351,26 @@ class _SpendableCard extends StatelessWidget {
                 metric('可支配起点', money(view.poolCents ?? 0)),
                 const SizedBox(width: 10),
                 metric(
+                  '预期收入',
+                  money(view.expectedIncomeCents),
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 10),
+                metric('待回笼', money(view.receivableCents)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                metric('硬性流出', money(view.hardOutflowCents), color: error),
+                const SizedBox(width: 10),
+                metric('分配合计', money(view.allocationCents)),
+                const SizedBox(width: 10),
+                metric(
                   '预计流入',
                   money(view.inflowCents),
                   color: theme.colorScheme.primary,
                 ),
-                const SizedBox(width: 10),
-                metric('硬性流出', money(view.hardOutflowCents), color: error),
               ],
             ),
             if (view.budgetOverflowCents > 0) ...[
@@ -1332,6 +1397,112 @@ class _SpendableCard extends StatelessWidget {
                 '「${hint.planTitle}」按截止日推算每月需留 '
                 '¥ ${Money(hint.monthlyCents)}（仅提示，未计入）',
                 style: muted,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「收入预期 / 分配计划」区块的一行：名称（含笔数）+ 金额。
+class _LensRow extends StatelessWidget {
+  const _LensRow({
+    super.key,
+    required this.label,
+    required this.count,
+    required this.cents,
+  });
+
+  final String label;
+  final int count;
+  final int cents;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              count > 0 ? '$label · $count 笔' : label,
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
+          Text(
+            '¥ ${Money(cents)}',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 只读汇总卡：收入预期 / 分配计划各自一块，和下方的可编辑明细分开。
+class _LensCard extends StatelessWidget {
+  const _LensCard({
+    required this.cardKey,
+    required this.title,
+    required this.subtitle,
+    required this.rows,
+    this.totalLabel,
+    this.totalCents,
+    this.totalKey,
+  });
+
+  final Key cardKey;
+  final String title;
+  final String subtitle;
+  final List<_LensRow> rows;
+  final String? totalLabel;
+  final int? totalCents;
+  final Key? totalKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return LedgerGlassCard(
+      key: cardKey,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 2),
+            Text(subtitle, style: muted),
+            const SizedBox(height: 8),
+            for (final row in rows) row,
+            if (totalLabel != null && totalCents != null) ...[
+              const Divider(height: 14),
+              Row(
+                key: totalKey,
+                children: [
+                  Expanded(
+                    child: Text(
+                      totalLabel!,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '¥ ${Money(totalCents!)}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
             ],
           ],
@@ -1435,7 +1606,8 @@ class _InstanceRow extends StatelessWidget {
   String get _kindLabel => instance.isBudget
       ? '预算'
       : switch (instance.kind) {
-          SpendingNodeItemKind.income => '收入',
+          SpendingNodeItemKind.income =>
+            instance.isReceivable ? '待回笼' : '收入',
           SpendingNodeItemKind.expense => instance.isDebt ? '待还' : '支出',
           SpendingNodeItemKind.saving => '留存',
           SpendingNodeItemKind.transfer => '转移',

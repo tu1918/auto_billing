@@ -621,6 +621,14 @@ void main() {
 
     // 页面顶上的药丸跟着换成次月；图里不再重复一遍月份字样。
     expect(find.text('12月1日 – 12月31日'), findsWidgets);
+    // 计划实例在可分配主数与两个视角区块下方，滚到可见再断言。
+    for (var i = 0; i < 12 && find.text('下月房租').evaluate().isEmpty; i++) {
+      await tester.drag(
+        find.byType(CustomScrollView).first,
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+    }
     expect(find.text('下月房租'), findsWidgets);
   });
 

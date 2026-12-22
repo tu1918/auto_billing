@@ -33,6 +33,7 @@ final class _Ev {
     this.isBudget = false,
     this.isDebt = false,
     this.isDraft = false,
+    this.isReceivable = false,
   });
 
   final DateTime day;
@@ -50,6 +51,9 @@ final class _Ev {
 
   /// 用户在规划页写进去的「想做的支出」草稿。
   final bool isDraft;
+
+  /// 待回笼（应收 / 债权）：到账日进现金流入，但不属于本期确定性收入。
+  final bool isReceivable;
 
   bool get isIn => kind == _Kind.income || kind == _Kind.transferIn;
 }
@@ -284,17 +288,30 @@ SpendingPlanView deriveSpendingPlan({
 
   // ---- 合计 ----------------------------------------------------------
   var inflowCents = 0;
+  var expectedIncomeCents = 0;
+  var receivableCents = 0;
   var hardOutflowCents = 0;
   var debtRepaymentCents = 0;
+  var savingCents = 0;
+  var budgetCents = 0;
   var hasCommittedOut = false;
   for (final event in events) {
     if (!event.day.isBefore(horizonEnd)) continue;
     if (event.isIn) {
-      if (event.kind == _Kind.income) inflowCents += event.cents;
+      if (event.kind == _Kind.income) {
+        inflowCents += event.cents;
+        if (event.isReceivable) {
+          receivableCents += event.cents;
+        } else {
+          expectedIncomeCents += event.cents;
+        }
+      }
       continue;
     }
     hardOutflowCents += event.cents;
     if (event.isDebt) debtRepaymentCents += event.cents;
+    if (event.kind == _Kind.saving) savingCents += event.cents;
+    if (event.kind == _Kind.budgetFloor) budgetCents += event.cents;
     if (event.kind != _Kind.transferOut) hasCommittedOut = true;
   }
   final incomeMissing = hasCommittedOut && inflowCents == 0;
@@ -372,6 +389,7 @@ SpendingPlanView deriveSpendingPlan({
         isDebt: event.isDebt,
         isDraft: event.isDraft,
         isOverridden: amountOverrides.containsKey(event.id),
+        isReceivable: event.isReceivable,
       ),
     );
   }
@@ -416,7 +434,11 @@ SpendingPlanView deriveSpendingPlan({
     budgetOverflowCents: overflow,
     hardOutflowCents: hardOutflowCents,
     inflowCents: inflowCents,
+    expectedIncomeCents: expectedIncomeCents,
+    receivableCents: receivableCents,
     debtRepaymentCents: debtRepaymentCents,
+    savingCents: savingCents,
+    budgetCents: budgetCents,
     instances: List.unmodifiable(instances),
     incomeMissing: anchorAvailable && incomeMissing,
     savingHints: List.unmodifiable(savingHints),
@@ -459,7 +481,8 @@ void _addScopeFlows(
         if (!day.isBefore(generationEnd)) break;
         events.add(
           _Ev(day, 'flow:${spec.id}', remaining, _Kind.income,
-              title: spec.title),
+              title: spec.title,
+              isReceivable: spec.kind == PlanKind.receivable),
         );
       case PlanKind.transfer:
         break;
@@ -511,6 +534,7 @@ void _addAccountFlows(
             _Kind.income,
             planId: flow.planId,
             title: spec.title,
+            isReceivable: spec.kind == PlanKind.receivable,
           ),
         );
       case PlanKind.transfer:
