@@ -64,6 +64,7 @@ final class SpendingPlanInstance {
     required this.isDebt,
     required this.isDraft,
     required this.isOverridden,
+    this.isReceivable = false,
   });
 
   final String id;
@@ -81,7 +82,14 @@ final class SpendingPlanInstance {
   final bool isDraft;
   final bool isOverridden;
 
+  /// 待回笼（债权 / 应收）：到账日才进现金流入，不属于本期确定性收入。
+  final bool isReceivable;
+
   bool get isInflow => cents > 0;
+
+  /// 本期确定性收入：工资等，不含待回笼。
+  bool get isExpectedIncome =>
+      kind == SpendingNodeItemKind.income && !isReceivable;
 }
 
 /// 关键时间节点：同一天的事项合并成一行。
@@ -137,7 +145,11 @@ final class SpendingPlanView {
     required this.budgetOverflowCents,
     required this.hardOutflowCents,
     required this.inflowCents,
+    required this.expectedIncomeCents,
+    required this.receivableCents,
     required this.debtRepaymentCents,
+    required this.savingCents,
+    required this.budgetCents,
     required this.instances,
     required this.incomeMissing,
     required this.savingHints,
@@ -175,11 +187,26 @@ final class SpendingPlanView {
   /// 约束窗口内硬性流出合计（含量入曲线的预算下限与攒钱月留）。
   final int hardOutflowCents;
 
-  /// 约束窗口内预计流入合计。
+  /// 约束窗口内预计流入合计，等于确定性收入 + 待回笼到账额。
   final int inflowCents;
+
+  /// 窗口内的确定性收入（工资等），不含待回笼。
+  final int expectedIncomeCents;
+
+  /// 窗口内到期回笼的债权（应收）金额；不属于本期确定性收入。
+  final int receivableCents;
 
   /// 约束窗口内属于还债（待还）的硬性流出合计。
   final int debtRepaymentCents;
+
+  /// 约束窗口内攒钱目标的本期留存合计。
+  final int savingCents;
+
+  /// 约束窗口内开支预算的下限占位合计。
+  final int budgetCents;
+
+  /// 分配计划合计 = 攒钱留存 + 债务应还 + 开支预算下限占位。
+  int get allocationCents => savingCents + debtRepaymentCents + budgetCents;
 
   /// 窗口内流入减硬性流出的结余。
   int get surplusCents => inflowCents - hardOutflowCents;

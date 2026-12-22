@@ -2,12 +2,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/add_txn.dart';
+import 'package:flowledger/application/usecases/advances.dart';
 import 'package:flowledger/application/usecases/plan.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/derivation_config.dart';
 import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/plan.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/spending_plan_view.dart';
 
@@ -331,4 +334,127 @@ void main() {
     expect(again.maxSpendableCents, 50000);
     expect(again.instances.single.isOverridden, isFalse);
   });
+
+  test('SP-09 应收单列为待回笼：不算确定性收入，现金额只扣垫付当月现金池', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 1, 12));
+    await _seedPool(session, 500000);
+    await AddTxnUseCase(session: session).call(
+      accountHint: '零钱',
+      amountCents: 100000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 3),
+      counterparty: '公司',
+      description: '差旅垫付',
+    );
+    final txn = session.view.txnsOf().last;
+    await AdvanceUseCase(session: session).markReimbursable(
+      txnId: txn.id,
+      externalParty: '公司',
+    );
+    final borrowId = session.view.borrows.last.id;
+    final planning = PlanningUseCase(session: session);
+    await planning.addFutureFlow(
+      kind: PlanKind.income,
+      title: '工资',
+      amountCents: 1000000,
+      expectedAt: DateTime(2026, 12, 25),
+      commitment: CommitmentKind.committed,
+    );
+    await planning.addFutureFlow(
+      kind: PlanKind.receivable,
+      title: '报销回款',
+      amountCents: 100000,
+      expectedAt: DateTime(2027, 1, 10),
+      advanceId: borrowId,
+      commitment: CommitmentKind.committed,
+    );
+
+    final december = session.spendingPlan(
+      rangeStart: _dec1,
+      rangeEnd: _dec31Exclusive,
+    );
+
+    // 垫付 1000 已经从现金池扣掉（5000 → 4000），不再重复计成 12 月支出。
+    expect(december.poolCents, 400000);
+    expect(december.maxSpendableCents, 400000);
+    // 确定性收入只有工资；2027-01-10 到账的报销属于待回笼，不进 12 月流入。
+    expect(december.expectedIncomeCents, 1000000);
+    expect(december.inflowCents, december.expectedIncomeCents + december.receivableCents);
+    expect(december.receivableCents, 100000);
+    // 12 月展示区间里只出现工资，不出现待回笼。
+    expect(
+      december.instances.where((i) => i.isReceivable),
+      isEmpty,
+    );
+    expect(
+      december.instances.where((i) => i.isExpectedIncome).map((i) => i.title),
+      ['工资'],
+    );
+
+    // 放宽到 1 月才能看到那笔待回笼，且标成应收。
+    final wider = session.spendingPlan(
+      rangeStart: _dec1,
+      rangeEnd: DateTime(2027, 2, 1),
+    );
+    final receivable = wider.instances.firstWhere((i) => i.isReceivable);
+    expect(receivable.title, '报销回款');
+    expect(receivable.isExpectedIncome, isFalse);
+    expect(receivable.cents, 100000);
+  });
+
+  test('SP-10 分配合计 = 攒钱留存 + 债务应还 + 预算下限', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 1, 12));
+    await _seedPool(session, 2000000);
+    await BudgetUseCase(session: session).create(
+      direction: PlanDirection.outflow,
+      period: BudgetPeriodUnit.month,
+      scope: BudgetScope.total,
+      allocatedCents: 300000,
+      anchorDate: DateTime(2026, 12, 1),
+    );
+    final planning = PlanningUseCase(session: session);
+    await planning.addFutureFlow(
+      kind: PlanKind.payable,
+      title: '还小李小贷',
+      amountCents: 200000,
+      expectedAt: DateTime(2026, 12, 15),
+      advanceId: await _payableBorrow(session),
+      commitment: CommitmentKind.committed,
+    );
+
+    final view = session.spendingPlan(
+      rangeStart: _dec1,
+      rangeEnd: _dec31Exclusive,
+    );
+
+    // 预算按月滚进整个约束窗口，所以是月额度 × 期数，不止本期一份。
+    expect(view.budgetCents, greaterThanOrEqualTo(300000));
+    expect(view.budgetCents % 300000, 0);
+    expect(view.debtRepaymentCents, 200000);
+    expect(
+      view.allocationCents,
+      view.savingCents + view.debtRepaymentCents + view.budgetCents,
+    );
+  });
+}
+
+/// 建一张对外应付欠条，返回它的 id（给 SP-10 的待还期次挂上）。
+///
+/// 待还必须挂在一笔已到账的收入上：这笔钱算借入，账户余额保留。
+Future<String> _payableBorrow(LedgerSession session) async {
+  await AddTxnUseCase(session: session).call(
+    accountHint: '零钱',
+    amountCents: 200000,
+    flow: FlowKind.income,
+    direction: Direction.inflow,
+    occurredAt: DateTime(2026, 12, 2),
+    counterparty: '小李',
+    description: '小李先垫的货款已结给我',
+  );
+  await AdvanceUseCase(session: session).markPayable(
+    txnId: session.view.txnsOf().last.id,
+    externalParty: '小李',
+  );
+  return session.view.borrows.last.id;
 }

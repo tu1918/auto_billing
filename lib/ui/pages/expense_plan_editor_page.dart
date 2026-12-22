@@ -24,6 +24,7 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/plan_tree_dialogs.dart';
 import '../widgets/planning_calendar_card.dart';
 import 'plan_node_detail_page.dart';
+import 'spending_plan_calculator_page.dart';
 
 /// 支出计划的两种口径，写的是同一棵计划预算树。
 ///
@@ -778,6 +779,35 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// 参考支出规划计算器：按现在的资金算这笔最多能给多少额度，可一键回填。
+  Future<void> _openCalculator() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SpendingPlanCalculatorPage(
+          session: widget.session,
+          initialPlanId: widget.nodeId,
+          rangeStart: widget.initialPeriod.start,
+          rangeEnd: widget.initialPeriod.end,
+          onApplyAmount: _applyCalculatedAmount,
+        ),
+      ),
+    );
+  }
+
+  /// 把计算器算出的额度回填到表单，不写账本；保存仍由用户点保存。
+  void _applyCalculatedAmount(int cents) {
+    if (!mounted) return;
+    final text = Money(cents).toString();
+    setState(() {
+      if (_mode == ExpensePlanMode.goal) {
+        _targetController.text = text;
+      } else {
+        _dynamic = false;
+        _amountController.text = text;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -894,7 +924,17 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const ValueKey('expense-plan-calculator'),
+                      onPressed: _openCalculator,
+                      icon: const Icon(Icons.calculate_outlined, size: 18),
+                      label: const Text('算一下能花多少'),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
                   if (budget) ...[
                     LedgerSegmentedButton<bool>(
                       controlKey: const ValueKey('expense-plan-mode'),

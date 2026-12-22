@@ -137,6 +137,13 @@ void main() {
     await tester.pumpAndSettle();
     // 超支提醒跟着计划明细一起收在明细浮层里。
     final entry = find.byKey(const ValueKey('planning-details-entry'));
+    for (var i = 0; i < 12 && entry.evaluate().isEmpty; i++) {
+      await tester.drag(
+        find.byType(CustomScrollView).first,
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+    }
     await tester.ensureVisible(entry);
     await tester.pumpAndSettle();
     await tester.tap(entry);

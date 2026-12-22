@@ -18,12 +18,16 @@ class SpendingPlanCalculatorPage extends StatefulWidget {
     this.initialPlanId,
     required this.rangeStart,
     required this.rangeEnd,
+    this.onApplyAmount,
   });
 
   final LedgerSession session;
   final String? initialPlanId;
   final DateTime rangeStart;
   final DateTime rangeEnd;
+
+  /// 从支出计划编辑器进入时传入：把算出的额度回填到编辑器，不写账本。
+  final void Function(int cents)? onApplyAmount;
 
   @override
   State<SpendingPlanCalculatorPage> createState() =>
@@ -255,6 +259,20 @@ class _SpendingPlanCalculatorPageState
                   ),
                 ),
               ],
+            ],
+            if (view.maxSpendableCents case final max?
+                when widget.onApplyAmount != null) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                key: const ValueKey('calculator-apply'),
+                onPressed: () {
+                  final cents = max < 0 ? 0 : max;
+                  widget.onApplyAmount!(cents);
+                  Navigator.of(context).pop();
+                },
+                icon: const Icon(Icons.check_circle_outline, size: 18),
+                label: Text('用它作为额度（¥ ${Money(max < 0 ? 0 : max)}）'),
+              ),
             ],
           ],
         ],
