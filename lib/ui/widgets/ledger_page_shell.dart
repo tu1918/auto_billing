@@ -76,9 +76,10 @@ final class LedgerPageShell extends StatelessWidget {
       bottomNavigationBar: bottomBar,
       body: Builder(
         builder: (context) {
-          final contentTopInset =
-              MediaQuery.paddingOf(context).top +
-              (bar?.preferredSize.height ?? 0);
+          // extendBodyBehindAppBar 已把顶栏（含状态栏）的高度写进 body 的
+          // MediaQuery.padding.top，内容起始位置直接取它；再叠一次
+          // preferredSize 会把顶栏高度算两遍，内容上方多出一条空白。
+          final contentTopInset = MediaQuery.paddingOf(context).top;
           final content = body(context, contentTopInset);
           // 主题编辑时长按 / 点按页面空白处回到页面背景配置。
           return ThemeEditBackground(child: _withBackdrop(context, content));
