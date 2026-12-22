@@ -49,12 +49,22 @@ Widget _wrap(Widget child, {ThemeBudgetBar? budgetBar}) => MaterialApp(
 
 void main() {
   budgetBarThemeOverrideTests();
-  testWidgets('未启用节奏时退回单色进度条', (tester) async {
+  testWidgets('未启用节奏且无垫付占用时退回单段底色条', (tester) async {
     final envelope = _envelope(allocatedCents: 200000);
     await tester.pumpWidget(
       _wrap(BudgetPaceBar(key: const ValueKey('bar'), envelope: envelope)),
     );
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    final row = tester.widget<Row>(
+      find.descendant(
+        of: find.byKey(const ValueKey('bar')),
+        matching: find.byType(Row),
+      ),
+    );
+    final flexes = row.children
+        .cast<Expanded>()
+        .map((expanded) => expanded.flex)
+        .toList();
+    expect(flexes, [200000]);
   });
 
   testWidgets('节奏条按固定/缓冲四段着色', (tester) async {

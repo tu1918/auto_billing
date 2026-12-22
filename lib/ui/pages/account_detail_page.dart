@@ -13,6 +13,7 @@ import '../../domain/model/planning.dart';
 import '../advance_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/account_visuals.dart';
+import '../widgets/advance_budget_picker.dart';
 import '../widgets/balance_dialog.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/txn_day_section.dart';
@@ -154,12 +155,14 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
               dueAt,
               reason,
               settleToOrigin = true,
+              budgetId,
             }) => advances.markReimbursable(
               txnId: txnId,
               externalParty: externalParty,
               dueAt: dueAt,
               reason: reason,
               settleToOrigin: settleToOrigin,
+              budgetId: budgetId,
             ),
         markPayable:
             ({
@@ -335,12 +338,14 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             dueAt,
             reason,
             settleToOrigin = true,
+            budgetId,
           }) => advances.markReimbursable(
             txnId: txnId,
             externalParty: externalParty,
             dueAt: dueAt,
             reason: reason,
             settleToOrigin: settleToOrigin,
+            budgetId: budgetId,
           ),
       markPayable:
           ({
@@ -360,6 +365,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
           .settle(borrowId: borrowId, amountCents: amountCents, txnId: txnId),
       close: (borrowId) => advances.close(borrowId),
       cancel: (borrowId) => advances.cancel(borrowId),
+      budgetOptions: advanceBudgetOptions(widget.session),
     );
   }
 

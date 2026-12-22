@@ -725,6 +725,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         reason: _descriptionController.text.trim(),
         accountId: _openItemAccountId == _noAccount ? null : _openItemAccountId,
         settleToOrigin: true,
+        budgetId: null,
       ), planMode: _plannedMode),
     );
   }

@@ -26,14 +26,17 @@ const _pageLabels = {
   ThemePageKind.plans: '计划管理',
   ThemePageKind.debts: '债务往来',
   ThemePageKind.recurring: '周期管理',
+  ThemePageKind.income: '收入',
+  ThemePageKind.allocation: '分配',
 };
 
 enum _ApplyTarget {
   all('全部页面'),
   home('首页'),
-  transactions('流水'),
+  income('收入'),
+  allocation('分配'),
+  debts('债务往来'),
   accounts('账户'),
-  planning('规划'),
   settings('设置');
 
   const _ApplyTarget(this.label);
@@ -284,9 +287,10 @@ class _BackgroundPresetPageState extends State<BackgroundPresetPage> {
     } else {
       final page = switch (target) {
         _ApplyTarget.home => ThemePageKind.home,
-        _ApplyTarget.transactions => ThemePageKind.transactions,
+        _ApplyTarget.income => ThemePageKind.income,
+        _ApplyTarget.allocation => ThemePageKind.allocation,
+        _ApplyTarget.debts => ThemePageKind.debts,
         _ApplyTarget.accounts => ThemePageKind.accounts,
-        _ApplyTarget.planning => ThemePageKind.planning,
         _ApplyTarget.settings => ThemePageKind.settings,
         _ApplyTarget.all => throw StateError('unreachable'),
       };

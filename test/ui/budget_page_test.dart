@@ -16,7 +16,6 @@ import 'package:flowledger/domain/model/funding_allocation.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/adapters/budget_entry_plan_adapter.dart';
 import 'package:flowledger/ui/pages/budget_page.dart';
-import 'package:flowledger/ui/pages/planning_overview_page.dart';
 import 'package:flowledger/ui/widgets/budget_entry_dialog.dart';
 
 import '../support/planning_test_support.dart';
@@ -67,21 +66,6 @@ void main() {
     expect(find.byKey(const ValueKey('budget-add')), findsOneWidget);
   });
 
-  testWidgets('BP-02 规划页签不再有页内创建入口，也不再有创建预算', (tester) async {
-    usePhoneHeight(tester);
-    final (session, _) = await planningSession();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: PlanningOverviewPage(session: session)),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('plan-add-budget')), findsNothing);
-    expect(find.byKey(const ValueKey('planning-add-plan')), findsNothing);
-    expect(find.byKey(const ValueKey('plan-add')), findsNothing);
-  });
-
   testWidgets('BP-03 点击预算项可以修订额度', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession();
@@ -109,51 +93,6 @@ void main() {
     final envelope = session.budgetNow.envelopes.single;
     expect(envelope.allocatedCents, 150000);
     expect(find.textContaining('1500.00'), findsWidgets);
-  });
-
-  testWidgets('BP-04 规划总览显示超支告警', (tester) async {
-    usePhoneHeight(tester);
-    final (session, _) = await planningSession();
-    await BudgetUseCase(session: session).create(
-      direction: PlanDirection.outflow,
-      period: BudgetPeriodUnit.month,
-      scope: BudgetScope.total,
-      allocatedCents: 100000,
-      anchorDate: DateTime(2026, 11, 1),
-    );
-    await AddTxnUseCase(session: session).call(
-      accountHint: '零钱',
-      amountCents: 150000,
-      flow: FlowKind.expense,
-      direction: Direction.outflow,
-      occurredAt: DateTime(2026, 11, 22),
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: PlanningOverviewPage(session: session)),
-      ),
-    );
-    await tester.pumpAndSettle();
-    // 超支提醒跟着计划明细一起收在明细浮层里。
-    final entry = find.byKey(const ValueKey('planning-details-entry'));
-    for (var i = 0; i < 12 && entry.evaluate().isEmpty; i++) {
-      await tester.drag(
-        find.byType(CustomScrollView).first,
-        const Offset(0, -300),
-      );
-      await tester.pumpAndSettle();
-    }
-    await tester.ensureVisible(entry);
-    await tester.pumpAndSettle();
-    await tester.tap(entry);
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('budget-overspent-alert')),
-      findsOneWidget,
-    );
-    expect(find.text('有 1 条预算已超支'), findsOneWidget);
   });
 
   testWidgets('BP-05 自定义月周期保留当天锚点', (tester) async {

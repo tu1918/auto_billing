@@ -29,6 +29,8 @@ const _pageLabels = {
   ThemePageKind.plans: '计划管理',
   ThemePageKind.debts: '债务往来',
   ThemePageKind.recurring: '周期管理',
+  ThemePageKind.income: '收入',
+  ThemePageKind.allocation: '分配',
 };
 
 /// 编辑态底部面板：未选中时给「本页」卡片（种子色、本页与全局背景、重置）；

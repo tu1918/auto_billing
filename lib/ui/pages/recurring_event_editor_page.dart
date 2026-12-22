@@ -26,12 +26,16 @@ final class RecurringEventEditorPage extends StatefulWidget {
     required this.session,
     required this.initialPeriod,
     this.ruleId,
+    this.initialDirection = PlanBudgetDirection.outflow,
     this.onChanged,
   });
 
   final LedgerSession session;
   final ReportPeriod initialPeriod;
   final String? ruleId;
+
+  /// 新建时的默认方向；收入页新建周期收入时传 inflow。
+  final PlanBudgetDirection initialDirection;
   final VoidCallback? onChanged;
 
   @override
@@ -47,7 +51,7 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
   late final TextEditingController _endController;
   late DateTime _first;
   DateTime? _end;
-  PlanBudgetDirection _direction = PlanBudgetDirection.outflow;
+  late PlanBudgetDirection _direction = widget.initialDirection;
   PlanRecurrenceUnit _unit = PlanRecurrenceUnit.month;
   bool _busy = false;
   String? _categoryId;

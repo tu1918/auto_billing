@@ -291,7 +291,7 @@ class _BudgetCard extends StatelessWidget {
                   const SizedBox(width: 10),
                   Text(
                     '¥ ${Money(envelope.actualCents)}'
-                    ' / ¥ ${Money(envelope.effectiveAllocatedCents)}',
+                    ' / ¥ ${Money(envelope.actualBudgetCents)}',
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: over
                           ? theme.colorScheme.error
@@ -330,6 +330,23 @@ class _BudgetCard extends StatelessWidget {
                 runSpacing: 8,
                 children: [
                   _Metric(label: '已用', cents: envelope.actualCents),
+                  if (envelope.advanceOccupiedCents > 0) ...[
+                    _Metric(
+                      label: '原预算',
+                      cents: envelope.effectiveAllocatedCents,
+                      key: ValueKey('budget-original:${envelope.planId}'),
+                    ),
+                    _Metric(
+                      label: '垫付占用',
+                      cents: envelope.advanceOccupiedCents,
+                      key: ValueKey('budget-advance-occupied:${envelope.planId}'),
+                    ),
+                    _Metric(
+                      label: '实际预算',
+                      cents: envelope.actualBudgetCents,
+                      key: ValueKey('budget-actual:${envelope.planId}'),
+                    ),
+                  ],
                   if (envelope.carriedCents != 0)
                     _Metric(
                       label: '结转',

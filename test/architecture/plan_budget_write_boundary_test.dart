@@ -3,17 +3,20 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('规划总览不再提供页内创建入口，创建计划统一走底部托盘', () {
-    final source = File('lib/ui/pages/planning_overview_page.dart')
-        .readAsStringSync();
+  test('规划页已删除，收入 / 分配规则页不再保留页内旧创建入口', () {
+    expect(
+      File('lib/ui/pages/planning_overview_page.dart').existsSync(),
+      isFalse,
+    );
+    final source = File(
+      'lib/ui/pages/rule_management_page.dart',
+    ).readAsStringSync();
     expect(
       source,
       isNot(contains('BudgetUseCase(session: widget.session).create')),
     );
     expect(source, isNot(contains('createUnifiedBudgetFromEntry')));
     expect(source, isNot(contains('showBudgetEntryDialog')));
-    expect(source, contains('buildPlanningLedger'));
-    expect(source, contains('openPlanEditor'));
     expect(source, isNot(contains('planning-add-plan')));
     expect(source, isNot(contains("ValueKey('plan-add')")));
   });

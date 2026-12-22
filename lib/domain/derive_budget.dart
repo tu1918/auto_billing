@@ -1,3 +1,4 @@
+import 'advance_budget_occupation.dart';
 import 'model/budget.dart';
 import 'model/budget_transfer.dart';
 import 'model/budget_view.dart';
@@ -139,6 +140,12 @@ BudgetView deriveBudgetView({
       }
     }
 
+    final occupations = advanceOccupationsIn(
+      borrows: ledger.borrows,
+      planId: plan.id,
+      start: period.start,
+      endExclusive: period.end,
+    );
     envelopes.add(
       BudgetEnvelope(
         planId: plan.id,
@@ -168,6 +175,8 @@ BudgetView deriveBudgetView({
         dailyPaceCents: version.dailyPaceCents,
         daysRemaining: daysRemaining,
         todayActualCents: todayActual,
+        advanceOccupiedCents: occupiedCentsOf(occupations),
+        advanceOccupations: List.unmodifiable(occupations),
       ),
     );
   }
@@ -312,6 +321,12 @@ BudgetView deriveBudgetViewForRange({
           }
         }
 
+        final occupations = advanceOccupationsIn(
+          borrows: ledger.borrows,
+          planId: plan.id,
+          start: cursor.start,
+          endExclusive: cursor.end,
+        );
         envelopes.add(
           BudgetEnvelope(
             planId: plan.id,
@@ -339,6 +354,8 @@ BudgetView deriveBudgetViewForRange({
             dailyPaceCents: version.dailyPaceCents,
             daysRemaining: daysRemaining,
             todayActualCents: todayActual,
+            advanceOccupiedCents: occupiedCentsOf(occupations),
+            advanceOccupations: List.unmodifiable(occupations),
           ),
         );
       }

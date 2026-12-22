@@ -1,13 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flowledger/application/usecases/planning.dart';
-import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/spending_plan_view.dart';
-import 'package:flowledger/ui/pages/planning_overview_page.dart';
 import 'package:flowledger/ui/planning/allocation_groups.dart';
 
-import '../support/planning_test_support.dart';
-import 'phone_viewport.dart';
 
 SpendingPlanInstance _instance({
   required String id,
@@ -76,43 +70,5 @@ void main() {
     expect(groups.budgetCents, 30000);
     expect(groups.allocationCents, 100000);
     expect(groups.savings.length + groups.debts.length + groups.budgets.length, 3);
-  });
-
-  testWidgets('AG-03 规划页呈现收入预期与分配计划两块', (tester) async {
-    usePhoneHeight(tester);
-    final (session, _) = await planningSession(now: DateTime(2026, 12, 1, 12));
-    final planning = PlanningUseCase(session: session);
-    await planning.addFutureFlow(
-      kind: PlanKind.income,
-      title: '工资',
-      amountCents: 1000000,
-      expectedAt: DateTime(2026, 12, 3),
-      commitment: CommitmentKind.committed,
-      timingCertainty: TimingCertainty.fixed,
-    );
-    await planning.addFutureFlow(
-      kind: PlanKind.expense,
-      title: '房租',
-      amountCents: 300000,
-      expectedAt: DateTime(2026, 12, 4),
-      commitment: CommitmentKind.committed,
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: PlanningOverviewPage(session: session))),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('planning-income-card')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('planning-allocation-card')),
-      findsOneWidget,
-    );
-    final expectedRow = find.byKey(const ValueKey('planning-income-expected'));
-    expect(expectedRow, findsOneWidget);
-    expect(
-      find.descendant(of: expectedRow, matching: find.text('¥ 10000.00')),
-      findsOneWidget,
-    );
   });
 }

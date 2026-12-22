@@ -164,6 +164,7 @@ AdvanceActions _advanceActions({
         dueAt,
         reason,
         settleToOrigin = true,
+        budgetId,
       }) async {
         onMarkReimbursable?.call(dueAt);
       },
@@ -233,6 +234,7 @@ void main() {
         dueAt,
         reason,
         settleToOrigin = true,
+        budgetId,
       }) async {},
       markPayable: ({
         required txnId,
@@ -630,6 +632,7 @@ void main() {
           dueAt,
           reason,
           settleToOrigin = true,
+        budgetId,
         }) async {},
         markPayable:
             ({

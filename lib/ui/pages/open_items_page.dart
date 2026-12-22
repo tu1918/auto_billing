@@ -10,6 +10,7 @@ import '../../domain/model/ledger_view.dart';
 import '../advance_labels.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/add_open_item_dialog.dart';
+import '../widgets/advance_budget_picker.dart';
 import '../widgets/ledger_glass_card.dart';
 import 'party_detail_page.dart';
 import '../widgets/ledger_list_tile.dart';
@@ -270,6 +271,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       kind: kind,
       view: widget.session.view,
       now: widget.session.now,
+      budgetOptions: advanceBudgetOptions(widget.session),
     );
     if (input == null || !mounted) return;
 
@@ -293,6 +295,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           reason: input.reason,
           accountId: accountId,
           settleToOrigin: input.settleToOrigin,
+          budgetId: input.budgetId,
         );
       } else {
         await advances.createPayable(

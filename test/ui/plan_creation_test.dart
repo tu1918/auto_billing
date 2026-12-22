@@ -2,8 +2,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
-import 'package:flowledger/application/usecases/plan_migration.dart';
-import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_recurrence.dart';
@@ -12,60 +10,72 @@ import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/adapters/expense_budget_plan_adapter.dart';
 import 'package:flowledger/ui/adapters/plan_editor_plan_adapter.dart';
 import 'package:flowledger/ui/adapters/recurring_event_plan_adapter.dart';
-import 'package:flowledger/ui/pages/planning_overview_page.dart';
+import 'package:flowledger/ui/pages/rule_management_page.dart';
 
 import '../support/planning_test_support.dart';
 import 'phone_viewport.dart';
 
-Future<GlobalKey<PlanningOverviewPageState>> pumpOverview(
+Future<void> pumpRules(
   WidgetTester tester,
-  LedgerSession session,
-) async {
+  LedgerSession session, {
+  PlanRuleCategory category = PlanRuleCategory.allocation,
+}) async {
   usePhoneHeight(tester);
-  final key = GlobalKey<PlanningOverviewPageState>();
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: PlanningOverviewPage(key: key, session: session),
+        body: PlanRulesView(session: session, category: category, bottomInset: 0),
       ),
     ),
   );
   await tester.pumpAndSettle();
-  return key;
 }
 
-Future<void> openCreate(
-  WidgetTester tester,
-  GlobalKey<PlanningOverviewPageState> key,
-  String choiceKey,
-) async {
-  key.currentState!.openPlanEditor();
+Future<void> openCreate(WidgetTester tester, String choiceKey) async {
+  final key = switch (choiceKey) {
+    'plan-create-expensePlan' => 'allocation-add-expense',
+    'plan-create-savingPlan' => 'allocation-add-saving',
+    'plan-create-recurringEvent' => 'allocation-add-recurring',
+    _ => throw ArgumentError(choiceKey),
+  };
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(ValueKey(choiceKey)));
+  final target = find.byKey(ValueKey(key));
+  await tester.scrollUntilVisible(
+    target,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(target);
   await tester.pumpAndSettle();
 }
 
-Future<void> revealPlanningKey(WidgetTester tester, Key key) async {
-  final finder = find.byKey(key);
-  for (var attempt = 0; attempt < 12; attempt++) {
-    if (finder.evaluate().isNotEmpty) {
-      await tester.ensureVisible(finder);
-      await tester.pumpAndSettle();
-      return;
-    }
-    await tester.drag(
-      find.byType(CustomScrollView).first,
-      const Offset(0, -300),
-    );
+Future<void> tapNode(WidgetTester tester, String nodeId) async {
+  final target = find.byKey(ValueKey('rule-node-$nodeId'));
+  await tester.scrollUntilVisible(
+    target,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Future<void> revealInList(WidgetTester tester, Finder target) async {
+  for (var i = 0; i < 12 && target.evaluate().isEmpty; i++) {
+    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
     await tester.pumpAndSettle();
   }
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
 }
 
 void main() {
   testWidgets('新建静态支出预算', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-expensePlan');
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-expensePlan');
 
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
@@ -85,12 +95,13 @@ void main() {
     expect(envelope.periodStart, DateTime(2026, 12, 15));
     expect(envelope.periodEnd, DateTime(2027, 1, 1));
     expect(session.planSemantics.of(envelope.planId)?.usage, PlanUsage.budget);
+    expect(find.text('十二月预算'), findsOneWidget);
   });
 
   testWidgets('新建支出计划可清空结束日；动态今日可用要先有结束日', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-expensePlan');
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-expensePlan');
 
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
@@ -126,8 +137,8 @@ void main() {
 
   testWidgets('新建动态预算按明细反推总额', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-expensePlan');
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-expensePlan');
 
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
@@ -177,13 +188,39 @@ void main() {
     );
   });
 
-  testWidgets('新建周期事件并物化未来期次', (tester) async {
+  testWidgets('新建周期支出规则并物化未来期次', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-recurringEvent');
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-recurringEvent');
 
-    await tester.tap(find.text('收入'));
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-event-title')),
+      '房租',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-event-amount')),
+      '2000',
+    );
+    await tester.tap(find.byKey(const ValueKey('recurring-event-save')));
     await tester.pumpAndSettle();
+
+    final rule = session.planRecurrences.current.values.single;
+    expect(rule.title, '房租');
+    expect(rule.direction, PlanBudgetDirection.outflow);
+    expect(rule.defaults.usage, PlanUsage.detail);
+    expect(session.planRecurrences.occurrencesOf(rule.id), isNotEmpty);
+    expect(find.byKey(ValueKey('rule-${rule.id}')), findsOneWidget);
+  });
+
+  testWidgets('收入页新建周期收入规则默认收入方向', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await pumpRules(tester, session, category: PlanRuleCategory.income);
+    final add = find.byKey(const ValueKey('income-add-recurring'));
+    await tester.ensureVisible(add);
+    await tester.pumpAndSettle();
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+
     await tester.enterText(
       find.byKey(const ValueKey('recurring-event-title')),
       '工资',
@@ -200,12 +237,38 @@ void main() {
     expect(rule.direction, PlanBudgetDirection.inflow);
     expect(rule.defaults.usage, PlanUsage.detail);
     expect(session.planRecurrences.occurrencesOf(rule.id), isNotEmpty);
+    expect(find.byKey(ValueKey('rule-${rule.id}')), findsOneWidget);
+  });
+
+  testWidgets('收入页新建一次性收入计划并归入收入规则', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await pumpRules(tester, session, category: PlanRuleCategory.income);
+    await tester.tap(find.byKey(const ValueKey('income-add-plan')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('income-plan-title')),
+      '年终奖',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('income-plan-amount')),
+      '5000',
+    );
+    await tester.tap(find.byKey(const ValueKey('income-plan-save')));
+    await tester.pumpAndSettle();
+
+    final node = session.planBudgetView.nodes.single;
+    expect(node.title, '年终奖');
+    expect(node.direction, PlanBudgetDirection.inflow);
+    expect(node.amountCents, 500000);
+    expect(session.planSemantics.of(node.id)?.usage, PlanUsage.detail);
+    expect(find.text('年终奖'), findsOneWidget);
   });
 
   testWidgets('攒钱计划支持无目标金额', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-savingPlan');
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-savingPlan');
 
     await tester.enterText(
       find.byKey(const ValueKey('plan-editor-title')),
@@ -233,10 +296,10 @@ void main() {
     expect(rule.unit, PlanRecurrenceUnit.month);
   });
 
-  testWidgets('支出预算可以修订和删除', (tester) async {
+  testWidgets('支出预算可以打开编辑器修订和删除', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-expensePlan');
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-expensePlan');
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
       '可编辑预算',
@@ -249,16 +312,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final envelope = session.budgetNow.envelopes.single;
-    await openDetails(tester);
-    await tapInDetails(
-      tester,
-      find.byKey(
-        ValueKey(
-          'budget-row:${envelope.planId}:'
-          '${envelope.periodStart.microsecondsSinceEpoch}',
-        ),
-      ),
-    );
+    await tapNode(tester, envelope.planId);
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-amount')),
       '1500',
@@ -267,26 +321,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.budgetNow.envelopes.single.allocatedCents, 150000);
 
-    final updated = session.budgetNow.envelopes.single;
-    await openDetails(tester);
-    await tapInDetails(
-      tester,
-      find.byKey(
-        ValueKey(
-          'budget-row:${updated.planId}:'
-          '${updated.periodStart.microsecondsSinceEpoch}',
-        ),
-      ),
-    );
-    // 页面底部还有子计划卡片，删除按钮要先滚到可见。
+    await tapNode(tester, envelope.planId);
     final deleteButton = find.byKey(const ValueKey('expense-plan-delete'));
-    for (var i = 0; i < 12 && deleteButton.evaluate().isEmpty; i++) {
-      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
-      await tester.pumpAndSettle();
-    }
-    await tester.ensureVisible(deleteButton);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('expense-plan-delete')));
+    await revealInList(tester, deleteButton);
+    await tester.tap(deleteButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
@@ -295,7 +333,6 @@ void main() {
 
   testWidgets('周期事件可以修订和删除', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    await pumpOverview(tester, session);
     await createRecurringActivity(
       session: session,
       title: '房租',
@@ -305,15 +342,10 @@ void main() {
       interval: 1,
       firstDate: DateTime(2027, 1, 15),
     );
-    await pumpOverview(tester, session);
-    await openDetails(tester);
-
+    await pumpRules(tester, session);
     final first = session.planRecurrences.current.values.single;
-    expect(find.text('下期 01.15 · 时间外'), findsOneWidget);
-    await tapInDetails(
-      tester,
-      find.byKey(ValueKey('planning-entry:rule:${first.id}')),
-    );
+    await tester.tap(find.byKey(ValueKey('rule-${first.id}')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('recurring-event-amount')),
       '3500',
@@ -328,17 +360,13 @@ void main() {
         .single;
     expect(active.amountCents, 350000);
 
-    await openDetails(tester);
-    await tapInDetails(
-      tester,
-      find.byKey(ValueKey('planning-entry:rule:${active.id}')),
-    );
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('recurring-event-delete')),
-    );
+    await tester.tap(find.byKey(ValueKey('rule-${active.id}')));
     await tester.pumpAndSettle();
-    // 这里只验证时间外计划能进入同一条编辑链路；删除结果由统一状态断言。
-    await deleteRecurringActivity(session: session, ruleId: active.id);
+    final delete = find.byKey(const ValueKey('recurring-event-delete'));
+    await revealInList(tester, delete);
+    await tester.tap(delete);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
     expect(
       session.planRecurrences.current.values.where(
@@ -346,31 +374,6 @@ void main() {
       ),
       isEmpty,
     );
-  });
-
-  testWidgets('无法转换的旧计划由按钮手动丢弃', (tester) async {
-    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    await PlanningUseCase(session: session).addFutureFlow(
-      kind: PlanKind.expense,
-      title: '浮动时间',
-      amountCents: 5000,
-      expectedAt: DateTime(2026, 12, 16),
-      windowDays: 2,
-    );
-    await PlanMigrationUseCase(session: session).migrate();
-    await pumpOverview(tester, session);
-
-    expect(find.text('有 1 条旧计划无法自动转换'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('plan-migration-discard')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('plan-migration-discard-confirm')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('有 1 条旧计划无法自动转换'), findsNothing);
-    expect(session.planMigration.pending, isEmpty);
-    // 旧计划丢弃后不再出现在明细列表里；它的流水不再进关键节点由数量断言覆盖。
   });
 
   test('伴生攒钱计划保留 servesBudgetId', () async {
@@ -427,8 +430,8 @@ void main() {
 
   testWidgets('静态预算编辑时可以追加明细并从自己负责额度让出', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-expensePlan');
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-expensePlan');
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
       '静态预算',
@@ -441,17 +444,10 @@ void main() {
     await tester.pumpAndSettle();
 
     final envelope = session.budgetNow.envelopes.single;
-    await openDetails(tester);
-    await tapInDetails(
-      tester,
-      find.byKey(
-        ValueKey(
-          'budget-row:${envelope.planId}:'
-          '${envelope.periodStart.microsecondsSinceEpoch}',
-        ),
-      ),
-    );
-    await tester.tap(find.byKey(const ValueKey('expense-plan-add-item')));
+    await tapNode(tester, envelope.planId);
+    final addItem = find.byKey(const ValueKey('expense-plan-add-item'));
+    await revealInList(tester, addItem);
+    await tester.tap(addItem);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('budget-item-title')),
@@ -473,8 +469,8 @@ void main() {
 
   testWidgets('支出目标在同一个编辑器里创建', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-expensePlan');
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-expensePlan');
 
     expect(find.text('预算额度'), findsOneWidget);
     expect(find.text('支出目标'), findsOneWidget);
@@ -512,15 +508,8 @@ void main() {
         targetDirection: PlanTargetDirection.outflow,
       ),
     );
-    await pumpOverview(tester, session);
-    await openDetails(tester);
-    final card = find.byKey(ValueKey('plan-card:$rootId'));
-    await tester.ensureVisible(card);
-    await tester.pumpAndSettle();
-    await tester.longPress(card);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('plan-action-edit')));
-    await tester.pumpAndSettle();
+    await pumpRules(tester, session);
+    await tapNode(tester, rootId);
     expect(find.byKey(const ValueKey('expense-plan-target')), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-target')),
@@ -535,17 +524,17 @@ void main() {
 
   testWidgets('攒钱计划编辑器不再提供支出计划分段', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-savingPlan');
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-savingPlan');
 
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
     expect(find.text('支出计划'), findsNothing);
   });
 
-  testWidgets('攒钱计划长按编辑仍走攒钱编辑器', (tester) async {
+  testWidgets('点击攒钱节点仍走攒钱编辑器', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    final key = await pumpOverview(tester, session);
-    await openCreate(tester, key, 'plan-create-savingPlan');
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-savingPlan');
 
     await tester.enterText(
       find.byKey(const ValueKey('plan-editor-title')),
@@ -562,31 +551,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final planId = session.planView.summaries.single.plan.id;
-    await openDetails(tester);
-    await tester.ensureVisible(find.byKey(ValueKey('plan-card:$planId')));
-    await tester.pumpAndSettle();
-    await tester.longPress(find.byKey(ValueKey('plan-card:$planId')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('plan-action-edit')));
-    await tester.pumpAndSettle();
+    await tapNode(tester, planId);
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
   });
-}
-
-/// 打开规划页底部的「全部计划明细」浮层。
-Future<void> openDetails(WidgetTester tester) async {
-  final entry = find.byKey(const ValueKey('planning-details-entry'));
-  await revealPlanningKey(tester, const ValueKey('planning-details-entry'));
-  await tester.ensureVisible(entry);
-  await tester.pumpAndSettle();
-  await tester.tap(entry);
-  await tester.pumpAndSettle();
-}
-
-/// 在明细浮层里点到某个计划卡 / 预算行 / 周期条目。
-Future<void> tapInDetails(WidgetTester tester, Finder target) async {
-  await tester.ensureVisible(target);
-  await tester.pumpAndSettle();
-  await tester.tap(target);
-  await tester.pumpAndSettle();
 }

@@ -16,23 +16,63 @@ final class BudgetPaceBar extends StatelessWidget {
   final BudgetEnvelope envelope;
   final double height;
 
-  @override
-  Widget build(BuildContext context) {
+  /// 垫付占用的灰色段：画在进度条末端，不挤占已用 / 剩余的着色区间。
+  Color _occupiedColor(ThemeData theme) =>
+      theme.colorScheme.onSurface.withValues(alpha: 0.22);
+
+  Widget _segments(BuildContext context, List<(int, Color)> segments, Color fallback) {
     final shapes = context.ledgerShapes;
-    if (!envelope.hasPace) {
-      final over = envelope.availableCents < 0;
+    if (segments.isEmpty) {
       return ClipRRect(
         borderRadius: shapes.chipRadius,
-        child: LinearProgressIndicator(
-          minHeight: height,
-          value: envelope.progress.clamp(0, 1).toDouble(),
-          color: over
-              ? Theme.of(context).colorScheme.error
-              : Theme.of(context).colorScheme.primary,
-          backgroundColor: Theme.of(context)
-              .colorScheme
-              .surfaceContainerHighest,
+        child: ColoredBox(
+          color: fallback,
+          child: SizedBox(height: height, width: double.infinity),
         ),
+      );
+    }
+    return ClipRRect(
+      borderRadius: shapes.chipRadius,
+      child: SizedBox(
+        height: height,
+        child: Row(
+          children: [
+            for (final (cents, color) in segments)
+              Expanded(
+                flex: cents,
+                child: ColoredBox(color: color),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final occupied = envelope.advanceOccupiedCents;
+    final background = theme.colorScheme.surfaceContainerHighest;
+    final occupiedColor = _occupiedColor(theme);
+    if (!envelope.hasPace) {
+      final spendable = envelope.spendableCents;
+      final over = envelope.spendableAvailableCents < 0;
+      final actual = envelope.actualCents;
+      final used = actual.clamp(0, spendable < 0 ? 0 : spendable);
+      final left = spendable > used ? spendable - used : 0;
+      final overflow = actual > spendable ? actual - spendable : 0;
+      final segments = <(int, Color)>[
+        if (used > 0)
+          (used, over ? theme.colorScheme.error : theme.colorScheme.primary),
+        if (overflow > 0) (overflow, theme.colorScheme.error),
+        if (left > 0) (left, background),
+        if (occupied > 0) (occupied, occupiedColor),
+      ];
+      return KeyedSubtree(
+        key: occupied > 0
+            ? ValueKey('budget-advance-occupied:${envelope.planId}')
+            : null,
+        child: _segments(context, segments, background),
       );
     }
 
@@ -58,32 +98,18 @@ final class BudgetPaceBar extends StatelessWidget {
       if (leftFixed > 0) (leftFixed, colors.leftFixed),
       if (spentBuffer > 0) (spentBuffer, colors.spentBuffer),
       if (leftBuffer > 0) (leftBuffer, colors.leftBuffer),
-      if (overflow > 0) (overflow, Theme.of(context).colorScheme.error),
+      if (overflow > 0) (overflow, theme.colorScheme.error),
+      if (occupied > 0) (occupied, occupiedColor),
     ];
     if (segments.isEmpty) {
       // 一分未花且节奏额度恰好为 0：退回底色。
-      return ClipRRect(
-        borderRadius: shapes.chipRadius,
-        child: ColoredBox(
-          color: colors.leftFixed,
-          child: SizedBox(height: height, width: double.infinity),
-        ),
-      );
+      return _segments(context, const [], colors.leftFixed);
     }
-    return ClipRRect(
-      borderRadius: shapes.chipRadius,
-      child: SizedBox(
-        height: height,
-        child: Row(
-          children: [
-            for (final (cents, color) in segments)
-              Expanded(
-                flex: cents,
-                child: ColoredBox(color: color),
-              ),
-          ],
-        ),
-      ),
+    return KeyedSubtree(
+      key: occupied > 0
+          ? ValueKey('budget-advance-occupied:${envelope.planId}')
+          : null,
+      child: _segments(context, segments, colors.leftFixed),
     );
   }
 }
@@ -104,6 +130,18 @@ final class BudgetAvailabilityBars extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (envelope.advanceOccupiedCents > 0) ...[
+          Text(
+            '原预算 ¥ ${Money(envelope.effectiveAllocatedCents)} '
+            '− 垫付 ¥ ${Money(envelope.advanceOccupiedCents)} '
+            '= 实际预算 ¥ ${Money(envelope.actualBudgetCents)}',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         _AvailabilityProgress(
           key: ValueKey('budget-period-availability:${envelope.planId}'),
           periodLabel: _availabilityPeriodLabel(envelope),

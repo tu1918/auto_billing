@@ -748,6 +748,7 @@ final class Borrowed extends Op {
     this.externalParty,
     this.claimStatus = AdvanceClaimStatus.none,
     this.settleToOrigin = true,
+    this.budgetId,
   });
 
   /// 钱从哪个资金位置挪出来：这一侧记「待收回」。
@@ -781,6 +782,9 @@ final class Borrowed extends Op {
   /// 强制补回处理；置为 false 时不补资金腿，钱到哪由真实流水关联决定。
   final bool settleToOrigin;
 
+  /// 这笔垫付 / 待收占用的分配预算节点；空表示不占用任何预算。
+  final String? budgetId;
+
   @override
   OpKind get kind => OpKind.borrowed;
 
@@ -797,6 +801,7 @@ final class Borrowed extends Op {
     'externalParty': externalParty,
     'claimStatus': claimStatus.name,
     'settleToOrigin': settleToOrigin,
+    if (budgetId != null) 'budgetId': budgetId,
   };
 
   factory Borrowed.fromJson(Map<String, Object?> json) => Borrowed(
@@ -818,6 +823,7 @@ final class Borrowed extends Op {
         AdvanceClaimStatus.values.asNameMap()[json['claimStatus']] ??
         AdvanceClaimStatus.none,
     settleToOrigin: json['settleToOrigin'] as bool? ?? true,
+    budgetId: json['budgetId'] as String?,
   );
 }
 

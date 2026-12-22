@@ -47,7 +47,7 @@ final class UiPrefsUseCase {
   bool _autoOpenCaptureReview = false;
   Set<String> _readTodoIds = {};
   HomeStripsSettings _homeStrips = const HomeStripsSettings.fallback();
-  Set<TrayPage> _trayPages = {};
+  Set<TrayPage>? _trayPages;
 
   Set<TxnNotifyType> get notifications => {..._notifications};
 
@@ -103,8 +103,13 @@ final class UiPrefsUseCase {
   /// 首页提示条的显示配置。
   HomeStripsSettings get homeStrips => _homeStrips;
 
-  /// 用户加入常驻托盘的管理页；首页与规划固定常驻，不在这里。
-  Set<TrayPage> get trayPages => {..._trayPages};
+  /// 用户加入常驻托盘的展示页；首页固定常驻，不在这里。
+  ///
+  /// 从未配置过时返回默认托盘（收入、分配、往来）；用户全部移出时返回空集。
+  Set<TrayPage> get trayPages => {
+    for (final page in TrayPage.pinnable)
+      if ((_trayPages ?? TrayPage.defaults).contains(page)) page,
+  };
 
   bool isTodoUnread(String id) => !_readTodoIds.contains(id);
 
@@ -137,7 +142,10 @@ final class UiPrefsUseCase {
     if (rawStrips != null) {
       _homeStrips = HomeStripsSettings.fromJsonString(rawStrips);
     }
-    _trayPages = {...await store.loadTrayPages()};
+    _trayPages = switch (await store.loadTrayPages()) {
+      null => null,
+      final pages => {...pages},
+    };
     await _syncPrivacyMarker();
   }
 
@@ -208,9 +216,9 @@ final class UiPrefsUseCase {
     _trayPages = next;
   }
 
-  /// 把某个管理页加入 / 移出常驻托盘。
+  /// 把某个展示页加入 / 移出常驻托盘。
   Future<void> toggleTrayPage(TrayPage page) {
-    final next = {..._trayPages};
+    final next = {...(_trayPages ?? TrayPage.defaults)};
     if (!next.remove(page)) next.add(page);
     return setTrayPages(next);
   }

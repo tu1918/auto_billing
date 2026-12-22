@@ -154,6 +154,7 @@ final class LedgerSession {
     closedNodeIds: planBudgetLifecycleOn(now).closedNodeIds,
     recurrence: planRecurrences,
     transfers: budgetTransfers,
+    borrows: _view.borrows,
   );
 
   BudgetView get legacyBudgetNow => deriveBudgetView(
@@ -273,6 +274,7 @@ final class LedgerSession {
         closedNodeIds: planBudgetLifecycleOn(now).closedNodeIds,
         recurrence: planRecurrences,
         transfers: budgetTransfers,
+        borrows: _view.borrows,
       );
 
   // 已迁移或已丢弃的旧来源都不再被兼容视图读取。

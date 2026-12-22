@@ -569,6 +569,7 @@ LedgerView derive(
         estimatedLossCents: estimatedLossByBorrowId[op.id] ?? 0,
         settlementTxnIds: settlementTxnIdsById[op.id] ?? const [],
         cancelled: cancelledBorrowIds.contains(op.id),
+        budgetId: op.budgetId,
       ),
 
     /// 资金转移勾选「需要补回」后，转出侧待补入、转入侧待补出。

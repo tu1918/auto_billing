@@ -1,6 +1,19 @@
 import 'budget.dart';
 import 'planning.dart';
 
+/// 一笔仍占用预算的垫付：垫付金额按当前未结余额计入。
+final class BudgetAdvanceOccupation {
+  const BudgetAdvanceOccupation({
+    required this.borrowId,
+    required this.label,
+    required this.cents,
+  });
+
+  final String borrowId;
+  final String label;
+  final int cents;
+}
+
 final class BudgetEnvelope {
   const BudgetEnvelope({
     required this.planId,
@@ -24,6 +37,8 @@ final class BudgetEnvelope {
     this.categoryId,
     this.todayActualCents = 0,
     this.openEnded = false,
+    this.advanceOccupiedCents = 0,
+    this.advanceOccupations = const [],
   });
 
   final String planId;
@@ -63,23 +78,32 @@ final class BudgetEnvelope {
   final int forecastCents;
   final BudgetRolloverPolicy rolloverPolicy;
 
+  /// 本期被垫付占用的额度；不计入 [actualCents]（垫付是资产置换，不是支出）。
+  final int advanceOccupiedCents;
+
+  /// 占用本预算的垫付明细：borrowId / 对象 / 未结金额。
+  final List<BudgetAdvanceOccupation> advanceOccupations;
+
   int get effectiveAllocatedCents => allocatedCents + carriedCents;
+
+  /// 实际预算 = 原预算 − 垫付占用。垫付到账 / 核销后占用释放。
+  int get actualBudgetCents => effectiveAllocatedCents - advanceOccupiedCents;
 
   /// 本期明确安排给专项目标的消费额度。
   int get planAllocatedCents => reservedForPlansCents;
 
   /// 尚未作专项安排的消费额度；允许为负的结转先保留在
   /// [effectiveAllocatedCents] 中，消费空间按非负额度计算。
-  int get availableBeforePlansCents => effectiveAllocatedCents;
+  int get availableBeforePlansCents => actualBudgetCents;
 
-  /// 扣掉为专项目标预留的份额后，本期日常实际可花额度，不为负。
-  int get spendableCents => effectiveAllocatedCents > reservedForPlansCents
-      ? effectiveAllocatedCents - reservedForPlansCents
+  /// 扣掉垫付占用与专项目标预留后，本期日常实际可花额度，不为负。
+  int get spendableCents => actualBudgetCents > reservedForPlansCents
+      ? actualBudgetCents - reservedForPlansCents
       : 0;
 
   /// 专项目标让出总额超过本期正向可用额度的缺口。
   int get overReservedCents {
-    final base = effectiveAllocatedCents > 0 ? effectiveAllocatedCents : 0;
+    final base = actualBudgetCents > 0 ? actualBudgetCents : 0;
     return reservedForPlansCents > base ? reservedForPlansCents - base : 0;
   }
 
@@ -138,10 +162,10 @@ final class BudgetEnvelope {
   /// 节奏偏离：正 = 超节奏，负 = 低于节奏。未启用节奏时为 0。
   int get paceVarianceCents => hasPace ? actualCents - expectedSpentCents : 0;
 
-  int get availableCents => effectiveAllocatedCents - actualCents;
+  int get availableCents => actualBudgetCents - actualCents;
 
   int get freeAfterCommittedCents =>
-      effectiveAllocatedCents - actualCents - committedCents;
+      actualBudgetCents - actualCents - committedCents;
 
   double get progress {
     final allocated = spendableCents;
