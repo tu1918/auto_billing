@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../adapters/planning_entry_plan_adapter.dart';
 import '../adapters/party_schedule_plan_adapter.dart';
+import '../adapters/plan_lifecycle_adapter.dart';
+import '../adapters/recurring_event_plan_adapter.dart';
+import '../../domain/rules/report.dart';
 import '../../application/usecases/advances.dart';
 import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
@@ -21,6 +24,9 @@ import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/advance_budget_picker.dart';
+import '../widgets/ledger_dropdown.dart';
+import '../widgets/ledger_form_dialog.dart';
+import '../theme/page_themes.dart';
 import '../widgets/party_schedule_dialog.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/recoverable_estimate_dialog.dart';
@@ -31,6 +37,7 @@ import '../widgets/txn_edit_sheets.dart';
 import '../widgets/txn_month_section.dart';
 import '../widgets/transfer_mark_dialog.dart';
 import 'plan_node_detail_page.dart';
+import 'recurring_event_editor_page.dart';
 
 /// 往来对象：像账户一样有自己的净头寸、记录与流水。
 /// 对象不分待收 / 待还，方向由名下欠条的净金额正负决定；
@@ -488,7 +495,11 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
   }
 
   /// 对象名下这个方向的排期：一次性 / 周期规则、以及没有挂规则的一次性期次。
-  ({List<PlanBudgetNode> nodes, List<PlanRecurrenceRule> rules, Set<String> ruleNodeIds})
+  ({
+    List<PlanBudgetNode> nodes,
+    List<PlanRecurrenceRule> rules,
+    Set<String> ruleNodeIds,
+  })
   _partySchedules(String? partyId) {
     if (partyId == null) {
       return (
@@ -512,11 +523,11 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       return byStart != 0 ? byStart : a.id.compareTo(b.id);
     });
     final recurrence = widget.session.planRecurrences;
+    // 已停止的排期规则仍列出来：可以编辑重启或删除，不会变成管理不了的行。
     final rules = [
-      for (final rule in recurrence.current.values)
+      for (final rule in recurrence.visibleRules)
         if (rule.defaults.usage == PlanUsage.due &&
-            rule.defaults.counterpartyId == partyId &&
-            !recurrence.stoppedOn.containsKey(rule.id))
+            rule.defaults.counterpartyId == partyId)
           rule,
     ];
     final ruleNodeIds = <String>{
@@ -573,6 +584,71 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _editScheduleRule(PlanRecurrenceRule rule) async {
+    final period = ReportPeriod.covering(
+      widget.session.now,
+      ReportPeriodUnit.month,
+    );
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => RecurringEventEditorPage(
+          session: widget.session,
+          initialPeriod: period,
+          ruleId: rule.id,
+          onChanged: _refresh,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _stopScheduleRule(PlanRecurrenceRule rule) async {
+    await _runSchedule(
+      () => stopRecurringActivity(session: widget.session, ruleId: rule.id),
+    );
+  }
+
+  Future<void> _deleteScheduleRule(PlanRecurrenceRule rule) async {
+    if (!await _confirmScheduleDelete('删除这条排期规则？')) return;
+    await _runSchedule(
+      () => deleteRecurringActivity(session: widget.session, ruleId: rule.id),
+    );
+  }
+
+  Future<void> _deleteScheduleNode(PlanBudgetNode node) async {
+    if (!await _confirmScheduleDelete('删除这条排期？')) return;
+    await _runSchedule(
+      () => deletePlanNode(session: widget.session, nodeId: node.id),
+    );
+  }
+
+  Future<void> _runSchedule(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+      _refresh();
+    } catch (error) {
+      if (mounted) _showMessage('操作失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<bool> _confirmScheduleDelete(String title) async {
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: Text(title),
+        confirmLabel: '删除',
+        destructive: true,
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text('之后不再生成新期次；已经发生的流水不受影响。'),
+      ),
+    );
+    return confirmed == true;
+  }
+
   /// 当前净头寸：正数对方欠我（待收），负数我欠对方（待还）。
   int _netCentsOf(LedgerView view) {
     var net = 0;
@@ -627,9 +703,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       if (rule.direction != scheduleDirection) continue;
       final cap = rule.maxOccurrences;
       if (cap == null) continue;
-      final made = widget.session.planRecurrences
-          .occurrencesOf(rule.id)
-          .length;
+      final made = widget.session.planRecurrences.occurrencesOf(rule.id).length;
       final remaining = cap - made;
       if (remaining > 0) scheduledOpen += rule.amountCents * remaining;
     }
@@ -680,11 +754,21 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
                     receivable: scheduleReceivable,
                     nodes: displayNodes,
                     rules: schedules.rules,
+                    stoppedRuleIds: widget
+                        .session
+                        .planRecurrences
+                        .stoppedOn
+                        .keys
+                        .toSet(),
                     unscheduledCents: unscheduled,
                     onAdd: _busy
                         ? null
                         : () => _addSchedule(receivable: scheduleReceivable),
                     onOpenNode: _openPlanNode,
+                    onEditRule: _editScheduleRule,
+                    onStopRule: _stopScheduleRule,
+                    onDeleteRule: _deleteScheduleRule,
+                    onDeleteNode: _deleteScheduleNode,
                   ),
                 ),
                 if (outstanding.isNotEmpty)
@@ -986,17 +1070,27 @@ class _PartySchedules extends StatelessWidget {
     required this.receivable,
     required this.nodes,
     required this.rules,
+    required this.stoppedRuleIds,
     required this.unscheduledCents,
     required this.onAdd,
     required this.onOpenNode,
+    required this.onEditRule,
+    required this.onStopRule,
+    required this.onDeleteRule,
+    required this.onDeleteNode,
   });
 
   final bool receivable;
   final List<PlanBudgetNode> nodes;
   final List<PlanRecurrenceRule> rules;
+  final Set<String> stoppedRuleIds;
   final int unscheduledCents;
   final VoidCallback? onAdd;
   final ValueChanged<String> onOpenNode;
+  final ValueChanged<PlanRecurrenceRule> onEditRule;
+  final ValueChanged<PlanRecurrenceRule> onStopRule;
+  final ValueChanged<PlanRecurrenceRule> onDeleteRule;
+  final ValueChanged<PlanBudgetNode> onDeleteNode;
 
   String _day(DateTime value) =>
       '${value.year}-${value.month.toString().padLeft(2, '0')}-'
@@ -1019,7 +1113,9 @@ class _PartySchedules extends StatelessWidget {
       PlanRecurrenceUnit.year => every == 1 ? '每年' : '每 $every 年',
     };
     final first = '${_day(rule.anchorDate)} 起';
-    final cap = rule.maxOccurrences == null ? '' : ' · ${rule.maxOccurrences} 期';
+    final cap = rule.maxOccurrences == null
+        ? ''
+        : ' · ${rule.maxOccurrences} 期';
     return '$unit · $first$cap';
   }
 
@@ -1082,18 +1178,44 @@ class _PartySchedules extends StatelessWidget {
                         ),
                       LedgerListTile(
                         key: ValueKey('party-schedule-node-${node.id}'),
-                        contentPadding:
-                            const EdgeInsets.only(left: 16, right: 8),
+                        contentPadding: const EdgeInsets.only(
+                          left: 16,
+                          right: 4,
+                        ),
                         title: Text(node.title),
                         subtitle: Text(_periodText(node)),
-                        trailing: Text(
-                          '¥ ${Money(node.amountCents)}',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: const [
-                              FontFeature.tabularFigures(),
-                            ],
-                          ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '¥ ${Money(node.amountCents)}',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            LedgerPopupMenu<String>(
+                              key: ValueKey(
+                                'party-schedule-node-menu-${node.id}',
+                              ),
+                              tooltip: '排期操作',
+                              icon: const Icon(Icons.more_vert_rounded),
+                              iconSize: 18,
+                              padding: EdgeInsets.zero,
+                              onSelected: (action) => action == 'edit'
+                                  ? onOpenNode(node.id)
+                                  : onDeleteNode(node),
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 'edit', child: Text('编辑')),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('删除'),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                         onTap: () => onOpenNode(node.id),
                       ),
@@ -1110,19 +1232,60 @@ class _PartySchedules extends StatelessWidget {
                         ),
                       LedgerListTile(
                         key: ValueKey('party-schedule-rule-${rule.id}'),
-                        contentPadding:
-                            const EdgeInsets.only(left: 16, right: 8),
-                        title: Text(rule.title),
-                        subtitle: Text(_ruleText(rule)),
-                        trailing: Text(
-                          '¥ ${Money(rule.amountCents)}',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: const [
-                              FontFeature.tabularFigures(),
-                            ],
-                          ),
+                        contentPadding: const EdgeInsets.only(
+                          left: 16,
+                          right: 4,
                         ),
+                        title: Text(rule.title),
+                        subtitle: Text(
+                          stoppedRuleIds.contains(rule.id)
+                              ? '${_ruleText(rule)} · 已停止'
+                              : _ruleText(rule),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '¥ ${Money(rule.amountCents)}',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            LedgerPopupMenu<String>(
+                              key: ValueKey(
+                                'party-schedule-rule-menu-${rule.id}',
+                              ),
+                              tooltip: '排期规则操作',
+                              icon: const Icon(Icons.more_vert_rounded),
+                              iconSize: 18,
+                              padding: EdgeInsets.zero,
+                              onSelected: (action) => switch (action) {
+                                'edit' => onEditRule(rule),
+                                'stop' => onStopRule(rule),
+                                _ => onDeleteRule(rule),
+                              },
+                              itemBuilder: (_) => [
+                                const PopupMenuItem(
+                                  value: 'edit',
+                                  child: Text('编辑'),
+                                ),
+                                if (!stoppedRuleIds.contains(rule.id))
+                                  const PopupMenuItem(
+                                    value: 'stop',
+                                    child: Text('停止'),
+                                  ),
+                                const PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('删除'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        onTap: () => onEditRule(rule),
                       ),
                     ],
                   ],

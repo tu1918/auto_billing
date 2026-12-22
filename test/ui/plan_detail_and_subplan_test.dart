@@ -64,10 +64,8 @@ void main() {
     expect(find.text('房租'), findsOneWidget);
     expect(find.text('交通'), findsNothing);
 
-    // 新增子计划：落在子计划卡里，不进明细卡。
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('expense-plan-add-sub-plan')),
-    );
+    // 新增子计划收在右上角「更多操作」里：落在子计划卡里，不进明细卡。
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('expense-plan-add-sub-plan')));
     await tester.pumpAndSettle();

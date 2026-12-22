@@ -16,8 +16,12 @@ import '../adapters/plan_editor_plan_adapter.dart';
 import '../adapters/plan_tree_adapter.dart';
 import '../account_tracking_scope.dart';
 import '../theme/page_themes.dart';
+import '../../domain/model/page_tool.dart';
+import '../adapters/plan_lifecycle_adapter.dart';
+import '../theme/ledger_theme.dart';
+import '../widgets/ledger_page_shell.dart';
+import '../widgets/page_toolbar.dart';
 import '../widgets/category_picker_sheet.dart';
-import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
@@ -48,20 +52,24 @@ final class ExpensePlanItemDraft {
 
 /// 支出计划的创建与编辑。
 ///
-/// 预算额度和支出目标共用一张表：名称、期间、明细是公共部分，各自特有的
-/// 字段按模式显示。两者最终都落到同一棵计划预算树，只是根节点的用法不同。
+/// 新建时按类型进入独立创建页：支出预算只显示预算字段，支出目标只显示
+/// 目标字段，不再用分段按钮把两种类型混在一张表里。编辑时类型由现有节点决定。
 final class ExpensePlanEditorPage extends StatefulWidget {
   const ExpensePlanEditorPage({
     super.key,
     required this.session,
     required this.initialPeriod,
     this.nodeId,
+    this.initialMode,
     this.onChanged,
   });
 
   final LedgerSession session;
   final ReportPeriod initialPeriod;
   final String? nodeId;
+
+  /// 新建时的类型；为空时默认支出预算。编辑时以现有节点的语义为准。
+  final ExpensePlanMode? initialMode;
   final VoidCallback? onChanged;
 
   @override
@@ -134,10 +142,15 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
             _items.isNotEmpty && (root.ownAmountCents ?? root.amountCents) == 0;
       }
     } else {
-      // 新计划默认今天开始，结束日可以留空不设。
+      // 新建页按类型进入：预算默认今天开始、到本月底；目标默认半年窗口。
+      _mode = widget.initialMode ?? ExpensePlanMode.budget;
       _start = _today;
-      _end = DateTime(_start.year, _start.month + 1, 0);
-      _titleController.text = '${_start.month} 月支出预算';
+      _end = _mode == ExpensePlanMode.goal
+          ? addClampedMonths(_start, 6)
+          : DateTime(_start.year, _start.month + 1, 0);
+      _titleController.text = _mode == ExpensePlanMode.goal
+          ? '${_start.month} 月支出目标'
+          : '${_start.month} 月支出预算';
     }
     _startController = TextEditingController(text: _dateText(_start));
     _endController = TextEditingController(
@@ -184,17 +197,14 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
       ? _itemTotalCents + _subPlanTotalCents
       : (_staticTotalCents ?? 0);
 
-  /// 切到支出目标时，把还没人动过的预算月份换成目标默认的半年度窗口。
-  void _setMode(ExpensePlanMode mode) {
-    setState(() {
-      _mode = mode;
-      if (_editing || mode != ExpensePlanMode.goal) return;
-      final defaultEnd = DateTime(_today.year, _today.month + 1, 0);
-      if (_start == _today && _end == defaultEnd) {
-        _end = addClampedMonths(_start, 6);
-        _endController.text = _dateText(_end!);
-      }
-    });
+  /// 这个计划是否已经封存：封存后仍可查看与编辑，重新启用后才恢复生效。
+  bool get _closed {
+    final root = _root;
+    if (root == null) return false;
+    return widget.session
+        .planBudgetLifecycleOn(widget.session.now)
+        .closedNodeIds
+        .contains(root.id);
   }
 
   int? get _goalTargetCents {
@@ -744,7 +754,9 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
         destructive: true,
         onConfirm: () => Navigator.of(dialogContext).pop(true),
         child: Text(
-          budget ? '预算和它的明细会一起关闭；已经发生的流水不会变化。' : '计划会关闭；已经发生的流水不会变化。',
+          budget
+              ? '预算连同子计划与明细会从列表移除；已经发生的流水不会变化。'
+              : '计划连同子计划与明细会从列表移除；已经发生的流水不会变化。',
         ),
       ),
     );
@@ -757,6 +769,13 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
       }
       if (mounted) Navigator.of(context).pop(true);
     });
+  }
+
+  /// 重新启用已封存的计划：节点与子树恢复为仍在形成计划。
+  Future<void> _reopenPlan() async {
+    final root = _root;
+    if (root == null) return;
+    await _run(() => reopenPlanNode(session: widget.session, nodeId: root.id));
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -816,53 +835,91 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
     final category = _categoryId == null
         ? '未分类'
         : widget.session.view.categories.pathOf(_categoryId) ?? '未分类';
-    return Scaffold(
-      appBar: LedgerAppBar(
-        title: Text(_editing ? '编辑支出计划' : '新建支出计划'),
-        actions: [
-          TextButton(
-            key: const ValueKey('expense-plan-save'),
-            onPressed: _busy ? null : _save,
-            child: const Text('保存'),
+    final pageTitle = _editing
+        ? (budget ? '编辑支出预算' : '编辑支出目标')
+        : (budget ? '新建支出预算' : '新建支出目标');
+    return LedgerPageShell(
+      title: pageTitle,
+      toolbar: PageToolbar(
+        id: 'expense-plan-toolbar',
+        pinned: const [PageTool.save],
+        separatePills: true,
+        itemKeys: const {PageTool.save: ValueKey('expense-plan-save')},
+        disabledItems: _busy ? const {PageTool.save} : const {},
+        onAction: (_) => _save(),
+        menuActions: [
+          PageToolMenuItem(
+            key: const ValueKey('expense-plan-add-item'),
+            label: '添加明细',
+            icon: Icons.playlist_add_rounded,
+            enabled: !_busy,
+            onTap: _addItem,
           ),
+          if (budget && _editing)
+            PageToolMenuItem(
+              key: const ValueKey('expense-plan-add-sub-plan'),
+              label: '新增子计划',
+              icon: Icons.account_tree_outlined,
+              enabled: !_busy,
+              onTap: _addSubPlan,
+            ),
+          if (_closed)
+            PageToolMenuItem(
+              key: const ValueKey('expense-plan-reopen'),
+              label: '重新启用',
+              icon: Icons.restore_rounded,
+              enabled: !_busy,
+              onTap: _reopenPlan,
+            ),
+          if (_editing)
+            PageToolMenuItem(
+              key: const ValueKey('expense-plan-delete'),
+              label: budget ? '删除预算' : '删除计划',
+              icon: Icons.delete_outline,
+              enabled: !_busy,
+              onTap: _deletePlan,
+            ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      body: (context, contentTopInset) => ListView(
+        padding: EdgeInsets.fromLTRB(
+          context.ledgerSpacing.pagePadding,
+          contentTopInset + 4,
+          context.ledgerSpacing.pagePadding,
+          LedgerPageShell.bottomInsetOf(context),
+        ),
         children: [
+          if (_closed) ...[
+            LedgerGlassCard(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  '已封存：保存不会重新启用；需要恢复请在右上角「更多操作」里重新启用。',
+                  key: const ValueKey('expense-plan-closed-hint'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           LedgerGlassCard(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!_editing) ...[
-                    LedgerSegmentedButton<ExpensePlanMode>(
-                      controlKey: const ValueKey('expense-plan-kind'),
-                      segments: const [
-                        ButtonSegment(
-                          value: ExpensePlanMode.budget,
-                          label: Text('预算额度'),
-                        ),
-                        ButtonSegment(
-                          value: ExpensePlanMode.goal,
-                          label: Text('支出目标'),
-                        ),
-                      ],
-                      selected: {_mode},
-                      onSelectionChanged: (value) => _setMode(value.single),
+                  Text(
+                    budget
+                        ? '定额度，按剩余额度和剩余天数算出今日还能花多少。'
+                        : '为一件要花的钱定目标金额和截止日，可以提前留存。',
+                    key: const ValueKey('expense-plan-type-hint'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      budget
-                          ? '定额度，按剩余额度和剩余天数算出今日还能花多少。'
-                          : '为一件要花的钱定目标金额和截止日，可以提前留存。',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     key: const ValueKey('expense-plan-title'),
                     controller: _titleController,
@@ -1057,18 +1114,13 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text('明细', style: theme.textTheme.titleMedium),
-                      ),
-                      TextButton.icon(
-                        key: const ValueKey('expense-plan-add-item'),
-                        onPressed: _busy ? null : _addItem,
-                        icon: const Icon(Icons.add, size: 18),
-                        label: const Text('添加明细'),
-                      ),
-                    ],
+                  Text('明细', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 2),
+                  Text(
+                    '从右上角「更多操作」添加明细。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   if (_items.isEmpty)
@@ -1155,21 +1207,13 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '子计划',
-                            style: theme.textTheme.titleMedium,
-                          ),
-                        ),
-                        TextButton.icon(
-                          key: const ValueKey('expense-plan-add-sub-plan'),
-                          onPressed: _busy ? null : _addSubPlan,
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('新增子计划'),
-                        ),
-                      ],
+                    Text('子计划', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 2),
+                    Text(
+                      '从右上角「更多操作」新增子计划。',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     if (_subPlans.isEmpty)
@@ -1246,15 +1290,6 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                 value: _createCompanion,
                 onChanged: (value) => setState(() => _createCompanion = value),
               ),
-            ),
-          ],
-          if (_editing) ...[
-            const SizedBox(height: 24),
-            OutlinedButton.icon(
-              key: const ValueKey('expense-plan-delete'),
-              onPressed: _busy ? null : _deletePlan,
-              icon: const Icon(Icons.delete_outline),
-              label: Text(budget ? '删除预算' : '删除计划'),
             ),
           ],
         ],

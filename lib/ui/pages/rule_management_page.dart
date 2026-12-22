@@ -13,13 +13,19 @@ import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
 import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
+import '../theme/page_themes.dart';
 import '../widgets/budget_pace_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
-import '../adapters/plan_editor_plan_adapter.dart';
+import '../adapters/plan_lifecycle_adapter.dart';
+import '../adapters/recurring_event_plan_adapter.dart';
+import '../widgets/ledger_dropdown.dart';
+import '../widgets/ledger_form_dialog.dart';
+import '../widgets/plan_create_tray.dart';
+import 'income_plan_create_page.dart';
 import 'expense_plan_editor_page.dart';
 import 'plan_editor_page.dart';
 import 'plan_node_detail_page.dart';
@@ -111,9 +117,8 @@ class _PlanRulesViewState extends State<PlanRulesView> {
   }
 
   Future<void> _pushEditor(Widget page) async {
-    final changed = await Navigator.of(
-      context,
-    ).push<bool>(MaterialPageRoute<bool>(builder: (_) => page));
+    final changed = await Navigator.of(context)
+        .push<bool>(MaterialPageRoute<bool>(builder: (_) => page));
     if (changed == true) await _afterChange();
   }
 
@@ -134,7 +139,8 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     final isRoot = node.parentId == null || view.byId(node.parentId!) == null;
     if (isRoot &&
         node.direction == PlanBudgetDirection.outflow &&
-        (policy?.usage == PlanUsage.budget || policy?.usage == PlanUsage.goal)) {
+        (policy?.usage == PlanUsage.budget ||
+            policy?.usage == PlanUsage.goal)) {
       await _pushEditor(
         ExpensePlanEditorPage(
           session: widget.session,
@@ -167,28 +173,42 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     );
   }
 
+  /// 一次性收入 / 收入目标：先在托盘选类型，再进对应类型的独立创建页。
   Future<void> _createIncomePlan() async {
-    final draft = await showDialog<_IncomePlanInput>(
-      context: context,
-      builder: (_) => _IncomePlanDialog(today: widget.session.now),
+    final kind = await showPlanCreateTray<IncomePlanCreateKind>(
+      context,
+      title: '新建收入计划',
+      hint: '两种类型各有一张只填必要信息的创建页。',
+      types: const [
+        PlanCreateType(
+          key: ValueKey('income-plan-create-oneOff'),
+          icon: Icons.payments_outlined,
+          title: '一次性收入',
+          subtitle: '名称、金额与预计到账日期',
+          value: IncomePlanCreateKind.oneOff,
+        ),
+        PlanCreateType(
+          key: ValueKey('income-plan-create-goal'),
+          icon: Icons.flag_outlined,
+          title: '收入目标',
+          subtitle: '名称、目标金额与起止期间',
+          value: IncomePlanCreateKind.goal,
+        ),
+      ],
     );
-    if (draft == null || !mounted) return;
-    try {
-      await createUnifiedIncomePlan(
+    if (kind == null || !mounted) return;
+    await _pushEditor(switch (kind) {
+      IncomePlanCreateKind.oneOff => IncomeOneOffCreatePage(
         session: widget.session,
-        title: draft.title,
-        amountCents: draft.amountCents,
-        day: draft.day,
-        end: draft.end,
-        target: draft.target,
-      );
-      await _afterChange();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
-    }
+        initialPeriod: _period,
+        onChanged: widget.onChanged,
+      ),
+      IncomePlanCreateKind.goal => IncomeGoalCreatePage(
+        session: widget.session,
+        initialPeriod: _period,
+        onChanged: widget.onChanged,
+      ),
+    });
   }
 
   Future<void> _createRecurring(PlanBudgetDirection direction) async {
@@ -197,6 +217,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         session: widget.session,
         initialPeriod: _period,
         initialDirection: direction,
+        directionLocked: true,
         onChanged: widget.onChanged,
       ),
     );
@@ -208,11 +229,35 @@ class _PlanRulesViewState extends State<PlanRulesView> {
   Future<void> _createExpenseRecurring() =>
       _createRecurring(PlanBudgetDirection.outflow);
 
+  /// 支出预算 / 支出目标：先在托盘选类型，再进只含该类型字段的创建页。
   Future<void> _createExpensePlan() async {
+    final mode = await showPlanCreateTray<ExpensePlanMode>(
+      context,
+      title: '新建支出计划',
+      hint: '预算定额度按天算可用；目标定金额为一件要花的钱留存。',
+      types: const [
+        PlanCreateType(
+          key: ValueKey('expense-plan-create-budget'),
+          icon: Icons.pie_chart_outline,
+          title: '支出预算',
+          subtitle: '总额度、期间、类目与今日可用；可挂明细',
+          value: ExpensePlanMode.budget,
+        ),
+        PlanCreateType(
+          key: ValueKey('expense-plan-create-goal'),
+          icon: Icons.savings_outlined,
+          title: '支出目标',
+          subtitle: '目标金额、截止日与提前留存；可挂明细',
+          value: ExpensePlanMode.goal,
+        ),
+      ],
+    );
+    if (mode == null || !mounted) return;
     await _pushEditor(
       ExpensePlanEditorPage(
         session: widget.session,
         initialPeriod: _period,
+        initialMode: mode,
         onChanged: widget.onChanged,
       ),
     );
@@ -226,6 +271,71 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         onChanged: widget.onChanged,
       ),
     );
+  }
+
+  Future<void> _stopRule(PlanRecurrenceRule rule) async {
+    await _runLifecycle(
+      () => stopRecurringActivity(session: widget.session, ruleId: rule.id),
+    );
+  }
+
+  Future<void> _deleteRule(PlanRecurrenceRule rule) async {
+    if (!await _confirmDelete(
+      title: '删除「${rule.title}」？',
+      message: '之后不再生成新期次，未结算的未来期次会一并关闭；已发生的流水不受影响。',
+    )) {
+      return;
+    }
+    await _runLifecycle(
+      () => deleteRecurringActivity(session: widget.session, ruleId: rule.id),
+    );
+  }
+
+  Future<void> _deleteNode(PlanBudgetNode node) async {
+    if (!await _confirmDelete(
+      title: '删除「${node.title}」？',
+      message: '计划连同它的子计划与明细会从列表移除；已经发生的流水不会变化。',
+    )) {
+      return;
+    }
+    await _runLifecycle(
+      () => deletePlanNode(session: widget.session, nodeId: node.id),
+    );
+  }
+
+  Future<void> _reopenNode(PlanBudgetNode node) async {
+    await _runLifecycle(
+      () => reopenPlanNode(session: widget.session, nodeId: node.id),
+    );
+  }
+
+  Future<void> _runLifecycle(Future<void> Function() action) async {
+    if (!mounted) return;
+    try {
+      await action();
+      await _afterChange();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('操作失败：$error')));
+    }
+  }
+
+  Future<bool> _confirmDelete({
+    required String title,
+    required String message,
+  }) async {
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: Text(title),
+        confirmLabel: '删除',
+        destructive: true,
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: Text(message),
+      ),
+    );
+    return confirmed == true;
   }
 
   /// 所有周期规则物化出来的期次节点（连同子树）不再作为独立规则重复列出。
@@ -283,11 +393,10 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         }
         localSeen.add(node.id);
         rows.add((node, depth));
-        final children =
-            [
-              for (final child in view.childrenOf(node.id))
-                if (allowedIds.contains(child.id)) child,
-            ]..sort(_byStartThenTitle);
+        final children = [
+          for (final child in view.childrenOf(node.id))
+            if (allowedIds.contains(child.id)) child,
+        ]..sort(_byStartThenTitle);
         for (final child in children) {
           walk(child, depth + 1);
         }
@@ -314,9 +423,11 @@ class _PlanRulesViewState extends State<PlanRulesView> {
   }
 
   List<PlanRecurrenceRule> _rules(bool Function(PlanRecurrenceRule) accepts) {
-    final current = widget.session.planRecurrences.current.values;
-    final rules = [for (final rule in current) if (accepts(rule)) rule]
-      ..sort(_byRuleAnchorThenTitle);
+    final current = widget.session.planRecurrences.visibleRules;
+    final rules = [
+      for (final rule in current)
+        if (accepts(rule)) rule,
+    ]..sort(_byRuleAnchorThenTitle);
     return rules;
   }
 
@@ -353,17 +464,41 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     ].join(' · ');
     return LedgerListTile(
       key: ValueKey('rule-${rule.id}'),
-      contentPadding: const EdgeInsets.only(left: 16, right: 12),
+      contentPadding: const EdgeInsets.only(left: 16, right: 4),
       title: Text(rule.title),
       subtitle: Text(meta),
-      trailing: Text(
-        '${rule.direction == PlanBudgetDirection.inflow ? '+' : '-'}¥ ${Money(rule.amountCents)}',
-        style: theme.textTheme.titleSmall?.copyWith(
-          fontWeight: FontWeight.w600,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '${rule.direction == PlanBudgetDirection.inflow ? '+' : '-'}¥ ${Money(rule.amountCents)}',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          LedgerPopupMenu<String>(
+            key: ValueKey('rule-menu-${rule.id}'),
+            tooltip: '周期规则操作',
+            icon: const Icon(Icons.more_vert_rounded),
+            iconSize: 18,
+            padding: EdgeInsets.zero,
+            onSelected: (action) => switch (action) {
+              'edit' => _editRule(rule),
+              'stop' => _stopRule(rule),
+              _ => _deleteRule(rule),
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'edit', child: Text('编辑')),
+              if (!stopped)
+                const PopupMenuItem(value: 'stop', child: Text('停止')),
+              const PopupMenuItem(value: 'delete', child: Text('删除')),
+            ],
+          ),
+        ],
       ),
-      onTap: stopped ? null : () => _editRule(rule),
+      // 已停止的规则也能点开编辑：保存后按新设置重新开始，或者直接删除。
+      onTap: () => _editRule(rule),
     );
   }
 
@@ -372,8 +507,12 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     final policy = widget.session.planSemantics.of(node.id);
     final envelope = _envelopeOf(node);
     final occupied = envelope?.advanceOccupiedCents ?? 0;
+    final closed = widget.session
+        .planBudgetLifecycleOn(widget.session.now)
+        .closedNodeIds
+        .contains(node.id);
     final body = Padding(
-      padding: EdgeInsets.only(left: 16 + depth * 18, right: 12),
+      padding: EdgeInsets.only(left: 16 + depth * 18, right: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -392,6 +531,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
                           _planPeriodText(node),
                           if (policy?.usage == PlanUsage.goal) '目标',
                           if (policy?.usage == PlanUsage.budget) '预算',
+                          if (closed) '已封存',
                         ].join(' · '),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
@@ -406,6 +546,24 @@ class _PlanRulesViewState extends State<PlanRulesView> {
                     fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
+                ),
+                LedgerPopupMenu<String>(
+                  key: ValueKey('rule-node-menu-${node.id}'),
+                  tooltip: '计划操作',
+                  icon: const Icon(Icons.more_vert_rounded),
+                  iconSize: 18,
+                  padding: EdgeInsets.zero,
+                  onSelected: (action) => switch (action) {
+                    'edit' => _openNode(node),
+                    'reopen' => _reopenNode(node),
+                    _ => _deleteNode(node),
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'edit', child: Text('编辑')),
+                    if (closed)
+                      const PopupMenuItem(value: 'reopen', child: Text('重新启用')),
+                    const PopupMenuItem(value: 'delete', child: Text('删除')),
+                  ],
                 ),
               ],
             ),
@@ -466,7 +624,10 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         '预算 ¥ ${Money(actual)}';
   }
 
-  Widget _rulesCard(List<_NodeSegment> segments, List<PlanRecurrenceRule> rules) {
+  Widget _rulesCard(
+    List<_NodeSegment> segments,
+    List<PlanRecurrenceRule> rules,
+  ) {
     final children = <Widget>[];
     for (final rule in rules) {
       if (children.isNotEmpty) children.add(_divider());
@@ -527,7 +688,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       key: const ValueKey('income-rules-list'),
       padding: EdgeInsets.fromLTRB(
         context.ledgerSpacing.pagePadding,
-        12 + widget.contentTopInset,
+        4 + widget.contentTopInset,
         context.ledgerSpacing.pagePadding,
         widget.bottomInset,
       ),
@@ -605,7 +766,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       key: const ValueKey('allocation-rules-list'),
       padding: EdgeInsets.fromLTRB(
         context.ledgerSpacing.pagePadding,
-        12 + widget.contentTopInset,
+        4 + widget.contentTopInset,
         context.ledgerSpacing.pagePadding,
         widget.bottomInset,
       ),
@@ -744,154 +905,6 @@ final class AllocationRulesPage extends StatelessWidget {
         bottomInset: LedgerPageShell.bottomInsetOf(context),
         onChanged: onChanged,
       ),
-    );
-  }
-}
-
-final class _IncomePlanInput {
-  const _IncomePlanInput({
-    required this.title,
-    required this.amountCents,
-    required this.day,
-    required this.daily,
-    this.end,
-    this.target = false,
-  });
-
-  final String title;
-  final int amountCents;
-  final DateTime day;
-  final DateTime? end;
-  final bool daily;
-  final bool target;
-}
-
-class _IncomePlanDialog extends StatefulWidget {
-  const _IncomePlanDialog({required this.today});
-
-  final DateTime today;
-
-  @override
-  State<_IncomePlanDialog> createState() => _IncomePlanDialogState();
-}
-
-class _IncomePlanDialogState extends State<_IncomePlanDialog> {
-  final _title = TextEditingController();
-  final _amount = TextEditingController();
-  late DateTime _start = DateTime(
-    widget.today.year,
-    widget.today.month,
-    widget.today.day,
-  );
-  DateTime? _end;
-  bool _target = false;
-
-  @override
-  void dispose() {
-    _title.dispose();
-    _amount.dispose();
-    super.dispose();
-  }
-
-  String _date(DateTime at) =>
-      '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')}';
-
-  Future<void> _pickStart() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _start,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null) setState(() => _start = picked);
-  }
-
-  Future<void> _pickEnd() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _end ?? _start,
-      firstDate: _start,
-      lastDate: DateTime(2100),
-    );
-    if (picked != null) setState(() => _end = picked);
-  }
-
-  void _submit() {
-    final title = _title.text.trim();
-    final money = Money.tryParse(_amount.text);
-    if (title.isEmpty || money == null || money.cents <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请填写名称和大于 0 的金额')),
-      );
-      return;
-    }
-    Navigator.of(context).pop(
-      _IncomePlanInput(
-        title: title,
-        amountCents: money.cents,
-        day: _start,
-        end: _target ? _end : null,
-        daily: !_target,
-        target: _target,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('新建收入计划'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('一次性收入')),
-                ButtonSegment(value: true, label: Text('收入目标')),
-              ],
-              selected: {_target},
-              onSelectionChanged: (values) =>
-                  setState(() => _target = values.first),
-            ),
-            TextField(
-              key: const ValueKey('income-plan-title'),
-              controller: _title,
-              decoration: const InputDecoration(labelText: '名称'),
-            ),
-            TextField(
-              key: const ValueKey('income-plan-amount'),
-              controller: _amount,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: '金额（元）'),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(_target ? '开始日期' : '预计到账日期'),
-              subtitle: Text(_date(_start)),
-              onTap: _pickStart,
-            ),
-            if (_target)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('结束日期'),
-                subtitle: Text(_end == null ? '不设结束日' : _date(_end!)),
-                onTap: _pickEnd,
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          key: const ValueKey('income-plan-save'),
-          onPressed: _submit,
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }

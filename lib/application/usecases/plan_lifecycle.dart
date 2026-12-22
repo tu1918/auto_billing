@@ -63,12 +63,20 @@ final class PlanLifecycleUseCase {
     await _sealBudgetTree(planId);
   }
 
-  /// 删除：从所有列表里移除。未结成员默认移出，预算子树一起关闭。
+  /// 删除：把计划从树 / 列表里真正移除。未结成员默认移出，预算子树一起删除。
   ///
-  /// 只删规划本身，已经不存在的真实流水、账户余额与结算记录都不动。
+  /// 不存在的真实流水、账户余额与结算记录都不动。
   Future<void> delete(String planId, {PlanCloseMode? mode}) async {
-    final summary = _requirePlan(planId);
-    await _sealBudgetTree(planId);
+    final budgetNode = session.planBudgetView.byId(planId);
+    final summary = session.planView.summaryById(planId);
+    if (budgetNode == null && summary == null) {
+      throw ArgumentError('计划不存在');
+    }
+    if (budgetNode != null) {
+      await PlanBudgetUseCase(session: session)
+          .deleteTree(SealPlanBudget(nodeId: planId, effectiveOn: session.now));
+    }
+    if (summary == null) return;
     final openFlows = summary.openDirectFlowIds;
     await session.run((tx) async {
       for (final flowId in openFlows) {
@@ -112,8 +120,7 @@ final class PlanLifecycleUseCase {
 
   Future<void> _sealBudgetTree(String planId) async {
     if (session.planBudgetView.byId(planId) == null) return;
-    await PlanBudgetUseCase(session: session).sealTree(
-      SealPlanBudget(nodeId: planId, effectiveOn: session.now),
-    );
+    await PlanBudgetUseCase(session: session)
+        .sealTree(SealPlanBudget(nodeId: planId, effectiveOn: session.now));
   }
 }

@@ -191,12 +191,26 @@ class _PlanManagementViewState extends State<PlanManagementView>
     return result;
   }
 
+  /// 已删除周期规则物化出来的期次节点：不再作为独立节点出现在计划列表里。
+  Set<String> _deletedRuleNodeIds() {
+    final recurrence = widget.session.planRecurrences;
+    final view = widget.session.planBudgetView;
+    final ids = <String>{};
+    for (final ruleId in recurrence.deletedIds) {
+      for (final occurrence in recurrence.occurrencesOf(ruleId)) {
+        final node = view.byId(occurrence.nodeId);
+        if (node != null) ids.addAll(_subtreeIds(node));
+      }
+    }
+    return ids;
+  }
+
   /// 该方向的周期计划：一条规则一行，带上它已物化的各期。
   List<_RecurrenceGroup> _recurrenceGroups(PlanBudgetDirection direction) {
     final recurrence = widget.session.planRecurrences;
     final view = widget.session.planBudgetView;
     final groups = <_RecurrenceGroup>[];
-    for (final rule in recurrence.current.values) {
+    for (final rule in recurrence.visibleRules) {
       if (rule.direction != direction) continue;
       // 对象排期（周期 / 分期）的期次都是待收待还，只在对象页出现。
       if (rule.defaults.usage == PlanUsage.due) continue;
@@ -273,11 +287,17 @@ class _PlanManagementViewState extends State<PlanManagementView>
 
   Widget _nodeTile(PlanBudgetNode node, int depth) {
     final theme = Theme.of(context);
+    final closed = widget.session
+        .planBudgetLifecycleOn(widget.session.now)
+        .closedNodeIds
+        .contains(node.id);
     return LedgerListTile(
       key: ValueKey('plan-node-${node.id}'),
       contentPadding: EdgeInsets.only(left: 16 + depth * 18, right: 8),
       title: Text(node.title),
-      subtitle: Text(_planPeriodText(node)),
+      subtitle: Text(
+        closed ? '${_planPeriodText(node)} · 已封存' : _planPeriodText(node),
+      ),
       trailing: Text(
         '¥ ${Money(node.amountCents)}',
         style: theme.textTheme.titleSmall?.copyWith(
@@ -297,7 +317,8 @@ class _PlanManagementViewState extends State<PlanManagementView>
       rule.id,
     );
     // 规则本身的编辑只对收支活动规则开放；预算规则有自己的修订入口。
-    final editable = !stopped && rule.defaults.usage == PlanUsage.detail;
+    // 已停止的规则同样可点开编辑（保存即重启）或删除，不再是死行。
+    final editable = rule.defaults.usage == PlanUsage.detail;
     void toggle() => setState(() {
       if (!_expandedRules.remove(rule.id)) _expandedRules.add(rule.id);
     });
@@ -367,7 +388,10 @@ class _PlanManagementViewState extends State<PlanManagementView>
     final theme = Theme.of(context);
     final income = direction == PlanBudgetDirection.inflow;
     final groups = _recurrenceGroups(direction);
-    final groupedIds = {for (final group in groups) ...group.nodeIds};
+    final groupedIds = {
+      for (final group in groups) ...group.nodeIds,
+      ..._deletedRuleNodeIds(),
+    };
     final nodeRows = _orderedNodes(direction, groupedIds);
     final entries = <_PlanListEntry>[];
     for (final group in groups) {
@@ -420,7 +444,7 @@ class _PlanManagementViewState extends State<PlanManagementView>
     return ListView(
       padding: EdgeInsets.fromLTRB(
         context.ledgerSpacing.pagePadding,
-        12,
+        4,
         context.ledgerSpacing.pagePadding,
         widget.bottomInset,
       ),

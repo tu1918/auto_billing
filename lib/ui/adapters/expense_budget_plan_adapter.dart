@@ -154,12 +154,12 @@ Future<void> deleteExpenseBudgetTree({
         policy.nodeId,
   ];
   final usecase = PlanBudgetUseCase(session: session);
-  await usecase.sealTree(
+  await usecase.deleteTree(
     SealPlanBudget(nodeId: nodeId, effectiveOn: _day(session.now)),
   );
   for (final companionId in companions) {
     if (session.planBudgetView.byId(companionId) == null) continue;
-    await usecase.sealTree(
+    await usecase.deleteTree(
       SealPlanBudget(nodeId: companionId, effectiveOn: _day(session.now)),
     );
   }

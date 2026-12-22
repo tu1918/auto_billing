@@ -183,12 +183,12 @@ Future<void> revisePlanDetail({
   );
 }
 
-/// 删除明细：封存这个节点，额度回到父级的未分配额度。
+/// 删除明细：把节点从计划树移除，额度回到父级的未分配额度。
 Future<void> deletePlanDetail({
   required LedgerSession session,
   required String nodeId,
 }) => PlanBudgetUseCase(session: session)
-    .sealTree(SealPlanBudget(nodeId: nodeId, effectiveOn: planTreeDay(session.now)));
+    .deleteTree(SealPlanBudget(nodeId: nodeId, effectiveOn: planTreeDay(session.now)));
 
 /// 父计划长出子项后不再是叶子，预计落点账户只允许留在叶子上：
 /// 把父计划原有的账户关联清掉。

@@ -94,10 +94,12 @@ enum OpKind {
   planBudgetNodeClosed,
   planBudgetNodeReopened,
   planBudgetNodeMoved,
+  planBudgetNodeDeleted,
   planSemanticsChanged,
   planRecurrenceRuleCreated,
   planRecurrenceRuleRevised,
   planRecurrenceRuleStopped,
+  planRecurrenceRuleDeleted,
   planRecurrenceMaterialized,
   planFundingNeedCreated,
   accountFundsReserved,
@@ -190,8 +192,9 @@ sealed class Op {
       OpKind.smartRepaymentPlanConfigured =>
         SmartRepaymentPlanConfigured.fromJson(json),
       OpKind.smartRepaymentRecorded => SmartRepaymentRecorded.fromJson(json),
-      OpKind.smartRepaymentChargeMoved =>
-        SmartRepaymentChargeMoved.fromJson(json),
+      OpKind.smartRepaymentChargeMoved => SmartRepaymentChargeMoved.fromJson(
+        json,
+      ),
       OpKind.recurringRuleCreated => RecurringRuleCreated.fromJson(json),
       OpKind.recurringRuleRevised => RecurringRuleRevised.fromJson(json),
       OpKind.recurringRuleStopped => RecurringRuleStopped.fromJson(json),
@@ -229,6 +232,7 @@ sealed class Op {
       OpKind.planBudgetNodeClosed => PlanBudgetNodeClosed.fromJson(json),
       OpKind.planBudgetNodeReopened => PlanBudgetNodeReopened.fromJson(json),
       OpKind.planBudgetNodeMoved => PlanBudgetNodeMoved.fromJson(json),
+      OpKind.planBudgetNodeDeleted => PlanBudgetNodeDeleted.fromJson(json),
       OpKind.planSemanticsChanged => PlanSemanticsChanged.fromJson(json),
       OpKind.planRecurrenceRuleCreated => PlanRecurrenceRuleCreated.fromJson(
         json,
@@ -237,6 +241,9 @@ sealed class Op {
         json,
       ),
       OpKind.planRecurrenceRuleStopped => PlanRecurrenceRuleStopped.fromJson(
+        json,
+      ),
+      OpKind.planRecurrenceRuleDeleted => PlanRecurrenceRuleDeleted.fromJson(
         json,
       ),
       OpKind.planRecurrenceMaterialized => PlanRecurrenceMaterialized.fromJson(
@@ -2954,6 +2961,35 @@ final class PlanBudgetNodeMoved extends Op {
       );
 }
 
+/// 永久移除一个计划节点及其整棵子树。
+///
+/// 与「封存」不同：封存保留节点和历史，只是不再形成计划；删除是把节点从
+/// 计划树的所有读取里移除，已经发生的流水与结算记录不受影响。
+final class PlanBudgetNodeDeleted extends Op {
+  const PlanBudgetNodeDeleted({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.nodeId,
+  });
+
+  final String nodeId;
+
+  @override
+  OpKind get kind => OpKind.planBudgetNodeDeleted;
+
+  @override
+  Map<String, Object?> fields() => {'nodeId': nodeId};
+
+  factory PlanBudgetNodeDeleted.fromJson(Map<String, Object?> json) =>
+      PlanBudgetNodeDeleted(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        nodeId: json['nodeId']! as String,
+      );
+}
+
 final class PlanSemanticsChanged extends Op {
   const PlanSemanticsChanged({
     required super.id,
@@ -3063,6 +3099,32 @@ final class PlanRecurrenceRuleStopped extends Op {
         recordedAt: _time(json, 'recordedAt'),
         ruleId: json['ruleId']! as String,
         effectiveOn: _time(json, 'effectiveOn'),
+      );
+}
+
+/// 永久移除一条周期规则：从规则列表里隐藏，已物化的期次与流水仍按历史保留。
+final class PlanRecurrenceRuleDeleted extends Op {
+  const PlanRecurrenceRuleDeleted({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.ruleId,
+  });
+
+  final String ruleId;
+
+  @override
+  OpKind get kind => OpKind.planRecurrenceRuleDeleted;
+
+  @override
+  Map<String, Object?> fields() => {'ruleId': ruleId};
+
+  factory PlanRecurrenceRuleDeleted.fromJson(Map<String, Object?> json) =>
+      PlanRecurrenceRuleDeleted(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        ruleId: json['ruleId']! as String,
       );
 }
 

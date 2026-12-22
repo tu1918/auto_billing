@@ -11,11 +11,14 @@ import '../../domain/rules/report.dart';
 import '../adapters/recurring_event_plan_adapter.dart';
 import '../theme/page_themes.dart';
 import '../widgets/category_picker_sheet.dart';
-import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../../domain/model/page_tool.dart';
+import '../theme/ledger_theme.dart';
+import '../widgets/ledger_page_shell.dart';
+import '../widgets/page_toolbar.dart';
 
 /// 周期事件：工资、房租、订阅等重复收支。
 ///
@@ -27,6 +30,7 @@ final class RecurringEventEditorPage extends StatefulWidget {
     required this.initialPeriod,
     this.ruleId,
     this.initialDirection = PlanBudgetDirection.outflow,
+    this.directionLocked = false,
     this.onChanged,
   });
 
@@ -36,6 +40,9 @@ final class RecurringEventEditorPage extends StatefulWidget {
 
   /// 新建时的默认方向；收入页新建周期收入时传 inflow。
   final PlanBudgetDirection initialDirection;
+
+  /// 创建页是否固定方向：从收入 / 分配页或类型托盘选好类型后不再切换方向。
+  final bool directionLocked;
   final VoidCallback? onChanged;
 
   @override
@@ -62,6 +69,11 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
 
   bool get _editing => widget.ruleId != null;
 
+  /// 正在编辑的规则是否已停止：停止后仍可编辑（保存即按新设置重启）或删除。
+  bool get _stopped =>
+      widget.ruleId != null &&
+      widget.session.planRecurrences.stoppedOn.containsKey(widget.ruleId!);
+
   DateTime get _today {
     final now = widget.session.now;
     return DateTime(now.year, now.month, now.day);
@@ -78,8 +90,13 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
       _direction = rule.direction;
       _unit = rule.unit;
       _intervalController.text = '${rule.interval}';
-      final next = _nextOccurrence(rule);
-      _first = next.isBefore(_today) ? _today : next;
+      // 已停止的规则重新开始时从今天算起；生效中的规则从下一个未生成期次起。
+      if (_stopped) {
+        _first = _today;
+      } else {
+        final next = _nextOccurrence(rule);
+        _first = next.isBefore(_today) ? _today : next;
+      }
       _end = rule.endingOn;
       _categoryId = rule.defaults.categoryId;
     } else {
@@ -278,6 +295,22 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
     }
   }
 
+  /// 停止这条周期：保留规则行并标记为已停止，可稍后编辑重启或删除。
+  Future<void> _stop() async {
+    final rule = _rule;
+    if (rule == null) return;
+    setState(() => _busy = true);
+    try {
+      await stopRecurringActivity(session: widget.session, ruleId: rule.id);
+      widget.onChanged?.call();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      _error('停止失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _error(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -290,56 +323,114 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
     final category = _categoryId == null
         ? '未分类'
         : widget.session.view.categories.pathOf(_categoryId) ?? '未分类';
-    return Scaffold(
-      appBar: LedgerAppBar(
-        title: Text(_editing ? '编辑周期事件' : '新建周期事件'),
-        actions: [
-          TextButton(
-            key: const ValueKey('recurring-event-save'),
-            onPressed: _busy ? null : _save,
-            child: const Text('保存'),
-          ),
+    final lockedDirection = widget.directionLocked || _editing;
+    final pageTitle = _editing
+        ? '编辑周期事件'
+        : (widget.directionLocked
+              ? (_direction == PlanBudgetDirection.inflow ? '新建周期收入' : '新建周期支出')
+              : '新建周期事件');
+    return LedgerPageShell(
+      title: pageTitle,
+      toolbar: PageToolbar(
+        id: 'recurring-event-toolbar',
+        pinned: const [PageTool.save],
+        separatePills: true,
+        itemKeys: const {PageTool.save: ValueKey('recurring-event-save')},
+        disabledItems: _busy ? const {PageTool.save} : const {},
+        onAction: (_) => _save(),
+        menuActions: [
+          if (_editing && !_stopped)
+            PageToolMenuItem(
+              key: const ValueKey('recurring-event-stop'),
+              label: '停止这条周期',
+              icon: Icons.pause_circle_outline_rounded,
+              enabled: !_busy,
+              onTap: _stop,
+            ),
+          if (_editing)
+            PageToolMenuItem(
+              key: const ValueKey('recurring-event-delete'),
+              label: '删除周期事件',
+              icon: Icons.delete_outline,
+              enabled: !_busy,
+              onTap: _delete,
+            ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      body: (context, contentTopInset) => ListView(
+        padding: EdgeInsets.fromLTRB(
+          context.ledgerSpacing.pagePadding,
+          contentTopInset + 4,
+          context.ledgerSpacing.pagePadding,
+          LedgerPageShell.bottomInsetOf(context),
+        ),
         children: [
+          if (_stopped) ...[
+            LedgerGlassCard(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  '这条周期已停止：保存后会按新设置从「从下次开始」重新开始，也可以直接删除。',
+                  key: const ValueKey('recurring-event-stopped-hint'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           LedgerGlassCard(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  LedgerSegmentedButton<PlanBudgetDirection>(
-                    controlKey: const ValueKey('recurring-event-direction'),
-                    segments: const [
-                      ButtonSegment(
-                        value: PlanBudgetDirection.outflow,
-                        label: Text('支出'),
+                  if (!lockedDirection) ...[
+                    LedgerSegmentedButton<PlanBudgetDirection>(
+                      controlKey: const ValueKey('recurring-event-direction'),
+                      segments: const [
+                        ButtonSegment(
+                          value: PlanBudgetDirection.outflow,
+                          label: Text('支出'),
+                        ),
+                        ButtonSegment(
+                          value: PlanBudgetDirection.inflow,
+                          label: Text('收入'),
+                        ),
+                      ],
+                      selected: {_direction},
+                      onSelectionChanged: (value) {
+                        setState(() {
+                          _direction = value.first;
+                          final node = _categoryId == null
+                              ? null
+                              : widget.session.view.categories.byId(
+                                  _categoryId,
+                                );
+                          final expected =
+                              _direction == PlanBudgetDirection.inflow
+                              ? CategoryKind.income
+                              : CategoryKind.expense;
+                          if (node != null && node.kind != expected) {
+                            _categoryId = null;
+                          }
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                  ] else ...[
+                    Text(
+                      _direction == PlanBudgetDirection.inflow
+                          ? '周期收入：工资、奖金、租金这类重复到账。'
+                          : '周期支出：房租、订阅、保费这类重复支出。',
+                      key: const ValueKey('recurring-event-direction-hint'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
-                      ButtonSegment(
-                        value: PlanBudgetDirection.inflow,
-                        label: Text('收入'),
-                      ),
-                    ],
-                    selected: {_direction},
-                    onSelectionChanged: (value) {
-                      setState(() {
-                        _direction = value.first;
-                        final node = _categoryId == null
-                            ? null
-                            : widget.session.view.categories.byId(_categoryId);
-                        final expected =
-                            _direction == PlanBudgetDirection.inflow
-                            ? CategoryKind.income
-                            : CategoryKind.expense;
-                        if (node != null && node.kind != expected) {
-                          _categoryId = null;
-                        }
-                      });
-                    },
-                  ),
-                  const SizedBox(height: 12),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   TextField(
                     key: const ValueKey('recurring-event-title'),
                     controller: _titleController,
@@ -464,15 +555,6 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
               ),
             ),
           ),
-          if (_editing) ...[
-            const SizedBox(height: 24),
-            OutlinedButton.icon(
-              key: const ValueKey('recurring-event-delete'),
-              onPressed: _busy ? null : _delete,
-              icon: const Icon(Icons.delete_outline),
-              label: const Text('删除周期事件'),
-            ),
-          ],
         ],
       ),
     );
