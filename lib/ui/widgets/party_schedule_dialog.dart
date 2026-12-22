@@ -14,6 +14,8 @@ Future<PartyScheduleDraft?> showPartyScheduleDialog(
   required bool receivable,
   required DateTime today,
   DateTime? initialStart,
+  int? initialAmountCents,
+  String? helperText,
 }) {
   return showLedgerModalBottomSheet<PartyScheduleDraft>(
     context: context,
@@ -24,6 +26,8 @@ Future<PartyScheduleDraft?> showPartyScheduleDialog(
       receivable: receivable,
       today: today,
       initialStart: initialStart,
+      initialAmountCents: initialAmountCents,
+      helperText: helperText,
     ),
   );
 }
@@ -33,11 +37,15 @@ class _PartyScheduleDialog extends StatefulWidget {
     required this.receivable,
     required this.today,
     this.initialStart,
+    this.initialAmountCents,
+    this.helperText,
   });
 
   final bool receivable;
   final DateTime today;
   final DateTime? initialStart;
+  final int? initialAmountCents;
+  final String? helperText;
 
   @override
   State<_PartyScheduleDialog> createState() => _PartyScheduleDialogState();
@@ -56,6 +64,10 @@ class _PartyScheduleDialogState extends State<_PartyScheduleDialog> {
   void initState() {
     super.initState();
     _start = widget.initialStart;
+    final initialAmount = widget.initialAmountCents;
+    if (initialAmount != null && initialAmount > 0) {
+      _amountController.text = Money(initialAmount).toString();
+    }
   }
 
   @override
@@ -170,6 +182,15 @@ class _PartyScheduleDialogState extends State<_PartyScheduleDialog> {
                 return null;
               },
             ),
+            if (widget.helperText != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                widget.helperText!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             Row(
               children: [

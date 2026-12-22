@@ -66,13 +66,24 @@ class _SmartRepaymentOccurrencePageState
       '${at.month}月${at.day}日';
 
   /// 资金转移在流水层的两条腿：out 是资金池流出，in 是负债账户流入。
+  /// 核销待入账写进来的还款直接引用那条流水本身，不再包一层资金转移。
   Txn? _fundingLegOf(SmartRepaymentPayment payment) {
     final transferId = payment.transferId;
     if (transferId == null) return null;
-    return widget.session.view
-        .txnsOf()
-        .where((txn) => txn.id == 'transfer:$transferId:out')
-        .firstOrNull;
+    final txns = widget.session.view.txnsOf();
+    return txns
+            .where(
+              (txn) =>
+                  txn.id == transferId || txn.id == 'transfer:$transferId:out',
+            )
+            .firstOrNull ??
+        txns
+            .where(
+              (txn) =>
+                  txn.id == 'transfer:$transferId:in' ||
+                  txn.id == 'transferMark:$transferId:other',
+            )
+            .firstOrNull;
   }
 
   Future<void> _openTxn(Txn txn) async {

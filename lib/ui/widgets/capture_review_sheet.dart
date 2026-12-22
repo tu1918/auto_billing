@@ -14,6 +14,7 @@ import '../../core/money.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
+import '../../application/usecases/plan_funding.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/category.dart';
@@ -27,10 +28,13 @@ import 'ledger_dropdown.dart';
 import 'ledger_glass_button.dart';
 import 'ledger_glass_card.dart';
 import 'ledger_undo_snackbar.dart';
+import 'linked_plan_dropdown.dart';
 import 'recurring_params_dialog.dart';
 import 'swipe_card_stack.dart';
 import 'txn_edit_sheets.dart';
+import 'txn_plan_link.dart';
 import 'txn_planning_menu.dart';
+import 'txn_write_off.dart';
 
 /// 首页「N 笔待入账」提醒卡片和待入账复核卡片之间的 Hero 飞行标签。
 const captureReviewHeroTag = 'capture-review-active-card';
@@ -265,8 +269,14 @@ class _CaptureReviewPageState extends State<_CaptureReviewPage> {
                       );
                       // 表单已由回车提交，不再为底部按钮预留高度；有账户
                       // 选择时多一行，两处都保持内容上下各约 16 的留白。
+                      final hasPlanRow = _items.any(
+                        (txn) =>
+                            txn.flow == FlowKind.income ||
+                            txn.flow == FlowKind.expense,
+                      );
                       final preferredCardHeight =
                           (widget.accountTrackingEnabled ? 524.0 : 422.0) +
+                          (hasPlanRow ? 79.0 : 0.0) +
                           (_items.any((txn) => txn.needsAmountChoice)
                               ? 72.0
                               : 0.0);
@@ -467,6 +477,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
   late String _accountId = widget.txn.accountId ?? '';
   late FlowKind _flow = widget.txn.flow;
   late String? _categoryId = widget.txn.categoryId;
+  TxnPlanCandidate? _planCandidate;
   bool _saving = false;
 
   @override
@@ -484,6 +495,43 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
           .firstOrNull ??
       widget.txn;
 
+  /// 把卡片当前编辑值写回流水；[completeReview] 为 true 时同时结束复核。
+  Future<void> _submitCardEdits({
+    required String txnId,
+    required String accountId,
+    required FlowKind targetFlow,
+    required bool completeReview,
+  }) async {
+    final sheet = _sheet;
+    final txn = _currentTxn;
+    // 滑动是显式改方向。如果选中的类目与新方向冲突，就退回未分类，
+    // 避免一次手势被类目锁否决。
+    final targetCategory = _categoryKindFor(targetFlow) == null
+        ? null
+        : _categoryId;
+    final categoryKind = _categoryKindFor(targetFlow);
+    final selectedCategoryKind = targetCategory == null
+        ? null
+        : sheet.session.view.categories.byId(targetCategory)?.kind;
+    final useCategory = selectedCategoryKind == null
+        ? null
+        : selectedCategoryKind == categoryKind
+        ? targetCategory
+        : null;
+    await sheet.editTxn(
+      txnId: txnId,
+      flow: targetFlow == txn.flow ? null : targetFlow,
+      amountCents: _amountCents == txn.amountCents ? null : _amountCents,
+      occurredAt: _occurredAt == txn.occurredAt ? null : _occurredAt,
+      accountId: sheet.accountTrackingEnabled ? accountId : null,
+      counterparty: _counterparty.text.trim(),
+      description: _description.text.trim(),
+      categoryId: useCategory,
+      clearCategory: useCategory == null,
+      completeReview: completeReview,
+    );
+  }
+
   /// [notify] 为 false 时由 Dismissible 在滑动动画结束后统一移除，
   /// 避免 confirm 和 dismiss 同时改列表。
   Future<bool> confirm({bool notify = true, FlowKind? flowOverride}) async {
@@ -500,41 +548,117 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
       return false;
     }
 
-    // 滑动是显式改方向。如果选中的类目与新方向冲突，就退回未分类，
-    // 避免一次手势被类目锁否决。
     final targetFlow = flowOverride ?? _flow;
-    final targetCategory = _categoryKindFor(targetFlow) == null
-        ? null
-        : _categoryId;
-    final categoryKind = _categoryKindFor(targetFlow);
-    final selectedCategoryKind = targetCategory == null
-        ? null
-        : sheet.session.view.categories.byId(targetCategory)?.kind;
-    final useCategory = selectedCategoryKind == null
-        ? null
-        : selectedCategoryKind == categoryKind
-        ? targetCategory
-        : null;
-
     setState(() => _saving = true);
     try {
-      await sheet.editTxn(
+      await _submitCardEdits(
         txnId: txn.id,
-        flow: targetFlow == txn.flow ? null : targetFlow,
-        amountCents: _amountCents == txn.amountCents ? null : _amountCents,
-        occurredAt: _occurredAt == txn.occurredAt ? null : _occurredAt,
-        accountId: sheet.accountTrackingEnabled ? accountId : null,
-        counterparty: _counterparty.text.trim(),
-        description: _description.text.trim(),
-        categoryId: useCategory,
-        clearCategory: useCategory == null,
+        accountId: accountId,
+        targetFlow: targetFlow,
         completeReview: true,
       );
+      final plan = _planCandidate;
+      if (plan != null) {
+        try {
+          await PlanFundingUseCase(session: sheet.session).setExistingTxnPlan(
+            txnId: txn.id,
+            nodeId: plan.nodeId,
+            amountCents: _amountCents,
+          );
+        } catch (error) {
+          if (mounted) _message('已入账，但关联计划失败：$error');
+        }
+      }
       if (notify) widget.onCompleted?.call();
       return true;
     } catch (error) {
       if (mounted) _message('确认入账失败：$error');
       return false;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  List<TxnPlanCandidate> get _planOptions => planCandidatesForEntry(
+    _sheet.session,
+    flow: _flow,
+    occurredAt: _occurredAt,
+  );
+
+  String get _planValue => _planCandidate?.title ?? '选一个收支计划';
+
+  Future<void> _pickPlan() async {
+    if (_saving) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final session = _sheet.session;
+    final flow = _flow;
+    final candidates = _planOptions;
+    if (candidates.isEmpty) {
+      _message('还没有可选的收支计划');
+      return;
+    }
+    final paging = entryPlanPagingFor(session);
+    final choice = await showLinkedPlanPicker(
+      context,
+      candidates: candidates,
+      selectedNodeId: _planCandidate?.nodeId,
+      showClear: _planCandidate != null,
+      now: session.now,
+      nextPlanMonth: (afterMonth) => paging.nextMonth(flow, afterMonth),
+      loadPlanMonth: (month) => paging.loadMonth(flow, _occurredAt, month),
+    );
+    if (choice == null || !mounted) return;
+    setState(() => _planCandidate = choice.candidate);
+  }
+
+  /// 核销前先把卡片上的金额 / 方向 / 账户落库（不结束复核），核销用最终值。
+  Future<bool> _persistDraft() async {
+    try {
+      await _submitCardEdits(
+        txnId: widget.txn.id,
+        accountId: _accountId,
+        targetFlow: _flow,
+        completeReview: false,
+      );
+      return true;
+    } catch (error) {
+      if (mounted) _message('保存修改失败：$error');
+      return false;
+    }
+  }
+
+  /// 右上角「更多操作 → 核销」：收入核销待收，支出核销待还。
+  Future<void> _writeOff() async {
+    if (_saving) return;
+    final income = _flow == FlowKind.income;
+    final expense = _flow == FlowKind.expense;
+    if (!income && !expense) return;
+    if (widget.txn.needsAmountChoice && _amountCents <= 0) {
+      _message('请选择实际支付金额');
+      return;
+    }
+    if (_sheet.accountTrackingEnabled && _accountId.isEmpty) {
+      _message('请选择入账账户');
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _saving = true);
+    try {
+      if (!await _persistDraft()) return;
+      if (!mounted) return;
+      final ok = await runCaptureTxnWriteOff(
+        context,
+        session: _sheet.session,
+        txnId: widget.txn.id,
+        income: income,
+        amountCents: _amountCents,
+      );
+      if (!ok || !mounted) return;
+      await _sheet.editTxn(txnId: widget.txn.id, completeReview: true);
+      if (!mounted) return;
+      widget.onCompleted?.call();
+    } catch (error) {
+      if (mounted) _message('核销失败：$error');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -633,6 +757,9 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
       setState(() {
         _flow = flow;
         _categoryId = categoryId;
+        if (flow != FlowKind.income && flow != FlowKind.expense) {
+          _planCandidate = null;
+        }
       });
       widget.onSessionChanged?.call();
     } catch (error) {
@@ -858,7 +985,12 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                 planKindOfTxnFlow(_flow) != PlanKind.transfer));
     final recurringRule = sheet.recurringActions?.ruleOf?.call(planningTxn);
     final recurringVersion = recurringRule?.versionAt(planningTxn.occurredAt);
-    final showMoreMenu = canMarkAdvance || canInstallment || canRecurring;
+    final canWriteOff =
+        sheet.advanceActions != null &&
+        planningTxn.advanceId == null &&
+        (_flow == FlowKind.income || _flow == FlowKind.expense);
+    final showMoreMenu =
+        canMarkAdvance || canWriteOff || canInstallment || canRecurring;
     final classificationValue = categoryKind == null
         ? '不计入'
         : categoryPath ?? '未分类';
@@ -1041,6 +1173,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                             'capture-review-receivable',
                           ),
                           payableKey: const ValueKey('capture-review-payable'),
+                          writeOffKey: const ValueKey('capture-review-write-off'),
                           installmentKey: const ValueKey(
                             'capture-review-installment',
                           ),
@@ -1051,6 +1184,10 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                               canMarkAdvance && _flow == FlowKind.expense,
                           canPayable:
                               canMarkAdvance && _flow == FlowKind.income,
+                          canWriteOff: canWriteOff,
+                          writeOffSubtitle: _flow == FlowKind.income
+                              ? '待收 · 选对象'
+                              : '待还 · 选对象',
                           canInstallment: canInstallment,
                           canRecurring: canRecurring,
                           recurringStatus: recurringVersion == null
@@ -1064,6 +1201,9 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                                 break;
                               case TxnPlanningAction.payable:
                                 unawaited(_markAdvance(payable: true));
+                                break;
+                              case TxnPlanningAction.writeOff:
+                                unawaited(_writeOff());
                                 break;
                               case TxnPlanningAction.installment:
                                 unawaited(
@@ -1169,6 +1309,61 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                   decoration: const InputDecoration(
                     labelText: '预算',
                     prefixIcon: Icon(Icons.savings_outlined),
+                  ),
+                ),
+              ],
+              if (_flow == FlowKind.income || _flow == FlowKind.expense) ...[
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  key: ValueKey('capture-review-plan-${txn.id}'),
+                  onPressed: _saving ? null : _pickPlan,
+                  style: OutlinedButton.styleFrom(
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.account_tree_outlined, size: 20),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  '计划',
+                                  style: theme.textTheme.labelMedium
+                                      ?.copyWith(
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                ),
+                                const Spacer(),
+                                Text(
+                                  _planCandidate == null ? '不关联' : '已关联',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: colors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _planValue,
+                              key: ValueKey(
+                                'capture-review-plan-value-${txn.id}',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right),
+                    ],
                   ),
                 ),
               ],

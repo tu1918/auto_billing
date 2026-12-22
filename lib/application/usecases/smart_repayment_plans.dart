@@ -328,6 +328,49 @@ final class SmartRepaymentPlanUseCase {
     });
   }
 
+  /// 用一条已经存在的流水记一次计划还款。
+  ///
+  /// 调用方已经把流水改成还款形态（资金转移或不计入），这里只按金额冲到
+  /// 未结期次上，不再额外写账户流水，避免同一次还款被记两遍。
+  Future<void> recordTxnRepayment({
+    required String profileId,
+    required String txnId,
+    required int amountCents,
+    required DateTime occurredOn,
+  }) async {
+    if (amountCents <= 0) throw ArgumentError('还款金额必须大于 0');
+    final view = session.smartRepaymentPlans;
+    final profile =
+        view.profileById(profileId) ??
+        builtInSmartRepaymentPlanProfileById(profileId);
+    if (profile == null) throw ArgumentError('还款计划不存在');
+    if (profile.direction != SmartRepaymentDirection.payable) {
+      throw ArgumentError('只有待还计划可以记还款');
+    }
+    final remaining = view
+        .occurrencesOf(profile.id)
+        .where((item) => !item.isSettled)
+        .fold<int>(0, (sum, item) => sum + item.remainingCents);
+    if (remaining <= 0) throw ArgumentError('这个信贷产品没有待还金额');
+    if (amountCents > remaining) {
+      throw ArgumentError('还款金额不能超过当前剩余应还');
+    }
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => SmartRepaymentRecorded(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          profileId: profile.id,
+          statementDate: null,
+          amountCents: amountCents,
+          occurredOn: occurredOn,
+          transferId: txnId,
+        ),
+      );
+    });
+  }
+
   int _openingForAssignment(String accountId, Txn current, DateTime now) {
     var signed = 0;
     for (final item in session.view.txnsOf()) {

@@ -10,7 +10,14 @@ import 'ledger_glass_adaptation.dart';
 ///
 /// 待收是对外垫付、之后要收回的钱；待还既指收入侧的借入，
 /// 也指支出侧把消费记入智能还款计划（见各处调用）。
-enum TxnPlanningAction { receivable, payable, installment, recurring, transfer }
+enum TxnPlanningAction {
+  receivable,
+  payable,
+  writeOff,
+  installment,
+  recurring,
+  transfer,
+}
 
 final class TxnPlanningMenu extends StatelessWidget {
   const TxnPlanningMenu({
@@ -20,6 +27,7 @@ final class TxnPlanningMenu extends StatelessWidget {
     this.payableKey,
     this.canReceivable = false,
     this.canPayable = false,
+    this.canWriteOff = false,
     required this.installmentKey,
     required this.recurringKey,
     required this.canInstallment,
@@ -28,6 +36,8 @@ final class TxnPlanningMenu extends StatelessWidget {
     required this.onSelected,
     this.receivableSubtitle,
     this.payableSubtitle,
+    this.writeOffKey,
+    this.writeOffSubtitle,
     this.recurringStatus,
     this.installmentStatus,
     this.selectedAction,
@@ -44,12 +54,15 @@ final class TxnPlanningMenu extends StatelessWidget {
   final Key recurringKey;
   final bool canReceivable;
   final bool canPayable;
+  final bool canWriteOff;
   final bool canInstallment;
   final bool canRecurring;
   final bool enabled;
   final ValueChanged<TxnPlanningAction> onSelected;
   final String? receivableSubtitle;
   final String? payableSubtitle;
+  final Key? writeOffKey;
+  final String? writeOffSubtitle;
   final String? recurringStatus;
   final String? installmentStatus;
   final TxnPlanningAction? selectedAction;
@@ -62,6 +75,7 @@ final class TxnPlanningMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!canReceivable &&
         !canPayable &&
+        !canWriteOff &&
         !canInstallment &&
         !canRecurring &&
         !canTransfer) {
@@ -95,6 +109,15 @@ final class TxnPlanningMenu extends StatelessWidget {
           isSelected: isSelected(TxnPlanningAction.payable),
           trailing: selectedMark(TxnPlanningAction.payable),
           onTap: () => onSelected(TxnPlanningAction.payable),
+        ),
+      if (canWriteOff)
+        GlassMenuItem(
+          key: writeOffKey,
+          title: '核销',
+          icon: const Icon(Icons.price_check_outlined),
+          subtitle: writeOffSubtitle,
+          enabled: enabled,
+          onTap: () => onSelected(TxnPlanningAction.writeOff),
         ),
       if (canInstallment)
         GlassMenuItem(
