@@ -94,7 +94,6 @@ import 'spending_plan_calculator_page.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../theme/theme_edit_scope.dart';
-import '../widgets/background_preset_page.dart';
 import '../widgets/theme_edit_tray.dart';
 import '../account_tracking_scope.dart';
 import '../widgets/glass_effect.dart';
@@ -206,7 +205,7 @@ final class HomePage extends StatefulWidget {
     this.onCancelThemeEdit,
     this.onConfirmThemeEdit,
     this.themeEditSaving = false,
-    this.themeEditBackgroundOnly = false,
+    this.pageSwitchRequest,
     this.onStartBackgroundEdit,
     this.pageThemes,
   });
@@ -264,8 +263,8 @@ final class HomePage extends StatefulWidget {
   final VoidCallback? onConfirmThemeEdit;
   final bool themeEditSaving;
 
-  /// 背景编辑走整页预览：页面只用来预览，不提供组件点击与组件面板。
-  final bool themeEditBackgroundOnly;
+  /// 外部（如背景预设页应用单页）请求切到某个主页签。
+  final ValueNotifier<ThemePageKind?>? pageSwitchRequest;
 
   /// 设置页「应用背景」入口。
   final VoidCallback? onStartBackgroundEdit;
@@ -486,6 +485,7 @@ class _HomePageState extends State<HomePage>
     };
     _tabs = TabController(length: _tabPageKinds.length, vsync: this);
     _tabs.addListener(_onTabChanged);
+    widget.pageSwitchRequest?.addListener(_handlePageSwitchRequest);
     _captureSub = widget.capture?.reports.listen((report) {
       if (!mounted) return;
       setState(() {});
@@ -513,16 +513,27 @@ class _HomePageState extends State<HomePage>
       _clearReveal();
     }
     // 编辑态换页签就换编辑目标页，否则第一笔改动会写到进入时的页面。
-    final edit = context.getInheritedWidgetOfExactType<ThemeEditScope>();
+    final edit = ThemeEditScope.read(context);
     if (edit != null) {
-      edit.notifier?.page = kind;
+      edit.page = kind;
     }
     setState(() {});
+  }
+
+  void _handlePageSwitchRequest() {
+    final request = widget.pageSwitchRequest?.value;
+    if (request == null) return;
+    widget.pageSwitchRequest?.value = null;
+    _gotoTabPage(request);
   }
 
   @override
   void didUpdateWidget(HomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.pageSwitchRequest != widget.pageSwitchRequest) {
+      oldWidget.pageSwitchRequest?.removeListener(_handlePageSwitchRequest);
+      widget.pageSwitchRequest?.addListener(_handlePageSwitchRequest);
+    }
     final request = widget.reveal;
     if (request != null && !identical(request, oldWidget.reveal)) {
       _startReveal(request);
@@ -613,6 +624,7 @@ class _HomePageState extends State<HomePage>
     WidgetsBinding.instance.removeObserver(this);
     _captureReviewBar.dispose();
     widget.capture?.stop();
+    widget.pageSwitchRequest?.removeListener(_handlePageSwitchRequest);
     _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
     for (final controller in _pageScrollControllers.values) {
@@ -1832,7 +1844,7 @@ class _HomePageState extends State<HomePage>
 
   /// 系统返回：先结束编辑、回到首页页签，已在首页时连按两次才退出应用。
   void _handleBack() {
-    if (context.getInheritedWidgetOfExactType<ThemeEditScope>() != null) {
+    if (ThemeEditScope.read(context) != null) {
       widget.onCancelThemeEdit?.call();
       return;
     }
@@ -2365,9 +2377,6 @@ class _HomePageState extends State<HomePage>
     };
 
     final edit = editSession;
-    final editing = edit != null;
-    // 背景编辑只预览：页面不再响应点击与长按，换页仍由外层 TabBarView 处理。
-    final backgroundOnly = editing && widget.themeEditBackgroundOnly;
     // 只有底部托盘会读取玻璃档位与参数。托盘有透明或模糊时，让页面
     // 内容延伸到它后面，否则材质只能采到 Scaffold 的纯色底。
     final trayEffects = context.ledgerEffects;
@@ -2418,15 +2427,7 @@ class _HomePageState extends State<HomePage>
                   physics: ledgerTabSwipePhysics,
                   children: [
                     for (var i = 0; i < tabPages.length; i++)
-                      _withPageScroll(
-                        i,
-                        _themedPage(
-                          i,
-                          backgroundOnly
-                              ? IgnorePointer(child: tabPages[i])
-                              : tabPages[i],
-                        ),
-                      ),
+                      _withPageScroll(i, _themedPage(i, tabPages[i])),
                   ],
                 ),
               ),
@@ -2443,18 +2444,7 @@ class _HomePageState extends State<HomePage>
     final content = Stack(
       children: [
         Positioned.fill(child: scaffold),
-        if (edit != null && backgroundOnly)
-          Positioned.fill(
-            child: BackgroundPresetPage(
-              session: edit,
-              device: widget.device,
-              saving: widget.themeEditSaving,
-              onCancel: widget.onCancelThemeEdit ?? () {},
-              onConfirm: widget.onConfirmThemeEdit ?? () {},
-              onPageSelected: (page) => _gotoTabPage(page),
-            ),
-          )
-        else if (edit != null)
+        if (edit != null)
           Positioned(
             left: 0,
             right: 0,

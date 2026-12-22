@@ -26,6 +26,7 @@ import 'package:flowledger/application/usecases/mail_settings.dart';
 import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
 import 'package:flowledger/application/usecases/edit_txn.dart';
+import 'package:flowledger/application/usecases/theme_extensions.dart';
 import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/core/mail_account.dart';
@@ -134,6 +135,7 @@ final class MemoryBillPasswordStore implements BillPasswordStore {
 Future<BootData> testBootData({
   bool permissionSetupComplete = true,
   bool consented = true,
+  ThemeExtensionService? themePacks,
 }) async {
   final session = LedgerSession(
     store: MemoryStore(),
@@ -208,6 +210,7 @@ Future<BootData> testBootData({
     ),
     billArchive: BillArchive(store: MemoryBillArchiveStore()),
     localData: FakeLocalData(),
+    themePacks: themePacks,
   );
 }
 
