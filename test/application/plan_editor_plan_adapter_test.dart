@@ -88,6 +88,7 @@ void main() {
     await lifecycle.delete(rootId);
     expect(session.planView.summaryById(rootId), isNull);
     expect(session.planView.summaries, isEmpty);
-    expect(session.planBudgetView.byId(rootId), isNotNull);
+    // 删除把节点连同子树从计划树移除（封存不再代替删除）。
+    expect(session.planBudgetView.byId(rootId), isNull);
   });
 }

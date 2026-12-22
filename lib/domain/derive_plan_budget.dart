@@ -41,6 +41,22 @@ PlanBudgetView _derivePlanBudgetView(
         if (node != null) {
           nodes[nodeId] = _withParent(node, parentId);
         }
+      case PlanBudgetNodeDeleted(:final nodeId):
+        // 永久删除：把节点连同它的整棵子树从计划树里移除。
+        final removed = <String>{nodeId};
+        var expanded = true;
+        while (expanded) {
+          expanded = false;
+          for (final node in nodes.values.toList(growable: false)) {
+            final parentId = node.parentId;
+            if (parentId != null &&
+                removed.contains(parentId) &&
+                removed.add(node.id)) {
+              expanded = true;
+            }
+          }
+        }
+        nodes.removeWhere((id, _) => removed.contains(id));
       default:
         break;
     }
@@ -77,6 +93,7 @@ List<Op> _orderedTreeOperations(Evidence evidence) {
 
 DateTime? _treeOrderDay(Op op) => switch (op) {
   PlanBudgetNodeCreated() => DateTime.utc(0),
+  PlanBudgetNodeDeleted() => DateTime.utc(0),
   PlanBudgetNodeRevised(:final effectiveOn) => planBudgetDay(
     effectiveOn ?? op.recordedAt,
   ),

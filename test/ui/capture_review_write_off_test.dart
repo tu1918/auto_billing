@@ -344,7 +344,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('write-off-method-installment')));
     await tester.pumpAndSettle();
 
-    // 还款排期弹窗：每期金额预填剩余未结 38.00，开始日默认下月同一天。
+    // 先在托盘选「周期 / 分期排期」，再进只填该类型字段的创建页。
+    await tester.tap(
+      find.byKey(const ValueKey('party-schedule-kind-recurring')),
+    );
+    await tester.pumpAndSettle();
+    // 还款排期创建页：每期金额预填剩余未结 38.00，开始日默认下月同一天。
     expect(find.byKey(const ValueKey('party-schedule-save')), findsOneWidget);
     expect(find.text('38.00'), findsOneWidget);
     await tester.enterText(

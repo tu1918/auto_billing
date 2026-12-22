@@ -11,10 +11,12 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan_funding.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/planning.dart';
+import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/plan_settlement_link.dart';
+import '../adapters/plan_lifecycle_adapter.dart';
 import '../adapters/plan_tree_adapter.dart';
 import '../widgets/plan_tree_dialogs.dart';
 import 'plan_actual_transactions_page.dart';
@@ -374,7 +376,19 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
               onPressed: _busy ? null : _seal,
               child: const Text('封存这个计划'),
             ),
+          ] else ...[
+            FilledButton(
+              key: const ValueKey('plan-node-reopen'),
+              onPressed: _busy ? null : _reopen,
+              child: const Text('重新启用'),
+            ),
           ],
+          const SizedBox(height: 8),
+          TextButton(
+            key: const ValueKey('plan-node-delete'),
+            onPressed: _busy ? null : _delete,
+            child: const Text('删除这个计划'),
+          ),
         ],
       ),
     );
@@ -601,6 +615,32 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _reopen() async {
+    await _run(
+      () => reopenPlanNode(session: widget.session, nodeId: widget.nodeId),
+    );
+  }
+
+  Future<void> _delete() async {
+    final node = _node;
+    if (node == null) return;
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: const Text('删除这个计划？'),
+        confirmLabel: '删除',
+        destructive: true,
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text('计划连同子计划与明细会从列表移除；已经发生的流水不会变化。'),
+      ),
+    );
+    if (confirmed != true) return;
+    await _run(() async {
+      await deletePlanNode(session: widget.session, nodeId: node.id);
+      if (mounted) Navigator.of(context).pop(true);
+    });
   }
 
   Future<void> _openChild(String nodeId) async {

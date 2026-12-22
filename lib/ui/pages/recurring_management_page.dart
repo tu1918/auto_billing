@@ -16,6 +16,7 @@ import '../widgets/ledger_page_shell.dart';
 import '../widgets/monthly_recurring_sheet.dart';
 import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
+import '../widgets/plan_create_tray.dart';
 import 'recurring_event_editor_page.dart';
 
 /// 周期管理：工资、房租、订阅等重复收支的规则列表。
@@ -44,13 +45,18 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
   ReportPeriod get _period =>
       ReportPeriod.covering(widget.session.now, ReportPeriodUnit.month);
 
-  Future<void> _openEditor({String? ruleId}) async {
+  Future<void> _openEditor({
+    String? ruleId,
+    PlanBudgetDirection? direction,
+  }) async {
     await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => RecurringEventEditorPage(
           session: widget.session,
           initialPeriod: _period,
           ruleId: ruleId,
+          initialDirection: direction ?? PlanBudgetDirection.outflow,
+          directionLocked: ruleId == null && direction != null,
           onChanged: widget.onChanged,
         ),
       ),
@@ -60,10 +66,38 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
     widget.onChanged?.call();
   }
 
+  /// 新建周期：先在托盘选类型，再进固定方向的创建页。
+  Future<void> _create() async {
+    final direction = await showPlanCreateTray<PlanBudgetDirection>(
+      context,
+      title: '新建周期',
+      hint: '两类周期收支各有一张只填必要字段的创建页。',
+      types: const [
+        PlanCreateType(
+          key: ValueKey('recurring-create-income'),
+          icon: Icons.trending_up_outlined,
+          title: '周期收入',
+          subtitle: '工资、奖金、租金这类重复到账',
+          value: PlanBudgetDirection.inflow,
+        ),
+        PlanCreateType(
+          key: ValueKey('recurring-create-expense'),
+          icon: Icons.trending_down_outlined,
+          title: '周期支出',
+          subtitle: '房租、订阅、保费这类重复支出',
+          value: PlanBudgetDirection.outflow,
+        ),
+      ],
+    );
+    if (direction == null || !mounted) return;
+    await _openEditor(direction: direction);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final rules = activeActivityRules(widget.session);
+    final rules = visibleActivityRules(widget.session);
+    final stoppedOn = widget.session.planRecurrences.stoppedOn;
     rules.sort((a, b) {
       final byDirection = a.direction.index.compareTo(b.direction.index);
       return byDirection != 0 ? byDirection : a.title.compareTo(b.title);
@@ -71,7 +105,7 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
     return ListView(
       padding: EdgeInsets.fromLTRB(
         context.ledgerSpacing.pagePadding,
-        20 + widget.contentTopInset,
+        4 + widget.contentTopInset,
         context.ledgerSpacing.pagePadding,
         widget.bottomInset,
       ),
@@ -88,7 +122,7 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
             ),
             TextButton.icon(
               key: const ValueKey('recurring-add'),
-              onPressed: () => _openEditor(),
+              onPressed: _create,
               icon: const Icon(Icons.add),
               label: const Text('新建周期'),
             ),
@@ -126,7 +160,8 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
                     title: Text(rule.title),
                     subtitle: Text(
                       '${rule.direction == PlanBudgetDirection.inflow ? '收入' : '支出'}'
-                      ' · ${recurrenceLabel(rule)}',
+                      ' · ${recurrenceLabel(rule)}'
+                      '${stoppedOn.containsKey(rule.id) ? ' · 已停止' : ''}',
                     ),
                     trailing: Text(
                       '${rule.direction == PlanBudgetDirection.inflow ? '+' : '-'}¥ ${Money(rule.amountCents)}',

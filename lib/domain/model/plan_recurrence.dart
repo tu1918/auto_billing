@@ -267,10 +267,12 @@ final class PlanRecurrenceView {
     required Map<String, PlanRecurrenceRule> current,
     required Map<String, List<PlanRecurrenceRule>> versions,
     required Map<String, DateTime> stoppedOn,
+    Iterable<String> deletedIds = const [],
     required Map<String, List<PlanRecurrenceOccurrence>> occurrences,
   }) : current = Map.unmodifiable(current),
        versions = Map.unmodifiable(versions),
        stoppedOn = Map.unmodifiable(stoppedOn),
+       deletedIds = Set.unmodifiable(deletedIds),
        occurrences = Map.unmodifiable(occurrences);
 
   /// 最近一版规则，用于展示当前计划模板。
@@ -278,9 +280,21 @@ final class PlanRecurrenceView {
 
   final Map<String, List<PlanRecurrenceRule>> versions;
   final Map<String, DateTime> stoppedOn;
+
+  /// 已被删除的规则：从规则管理里隐藏，已物化的期次仍按历史保留。
+  final Set<String> deletedIds;
   final Map<String, List<PlanRecurrenceOccurrence>> occurrences;
 
-  PlanRecurrenceRule? byId(String id) => current[id];
+  /// 未删除的规则（含已停止）。
+  Iterable<PlanRecurrenceRule> get visibleRules =>
+      current.values.where((rule) => !deletedIds.contains(rule.id));
+
+  /// 未删除且未停止的规则。
+  Iterable<PlanRecurrenceRule> get activeRules =>
+      visibleRules.where((rule) => !stoppedOn.containsKey(rule.id));
+
+  PlanRecurrenceRule? byId(String id) =>
+      deletedIds.contains(id) ? null : current[id];
 
   PlanRecurrenceRule? versionAt(String ruleId, DateTime occurrenceStart) {
     final day = planBudgetDay(occurrenceStart);

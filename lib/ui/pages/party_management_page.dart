@@ -346,7 +346,7 @@ class _PartyManagementViewState extends State<PartyManagementView>
     return ListView(
       padding: EdgeInsets.fromLTRB(
         context.ledgerSpacing.pagePadding,
-        12,
+        4,
         context.ledgerSpacing.pagePadding,
         widget.bottomInset,
       ),

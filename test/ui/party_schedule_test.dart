@@ -82,8 +82,11 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('party-schedule-add')));
     await tester.pumpAndSettle();
+    // 先在托盘选类型，再进入一次性排期的独立创建页。
     expect(find.text('添加收款排期'), findsWidgets);
-
+    await tester.tap(find.byKey(const ValueKey('party-schedule-kind-once')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('party-schedule-amount')), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey('party-schedule-amount')),
       '100',

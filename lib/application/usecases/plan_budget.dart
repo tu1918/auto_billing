@@ -410,6 +410,86 @@ final class PlanBudgetUseCase {
     return closed;
   }
 
+  /// 永久删除节点及其子树：先封存仍在形成计划的节点，再从计划树移除。
+  ///
+  /// 删除后节点不再出现在任何计划列表里；已经发生的流水与结算记录不动。
+  Future<int> deleteTree(SealPlanBudget command) async {
+    final effectiveOn = _effectiveDay(command.effectiveOn);
+    var closed = 0;
+    await session.run((tx) async {
+      final view = derivePlanBudgetView(tx.evidence);
+      final root = _requireNode(view, command.nodeId);
+      final lifecycle = derivePlanBudgetLifecycleView(
+        evidence: tx.evidence,
+        day: effectiveOn,
+      );
+      final ids = <String>[];
+      final pending = <PlanBudgetNode>[root];
+      while (pending.isNotEmpty) {
+        final node = pending.removeLast();
+        ids.add(node.id);
+        pending.addAll(view.childrenOf(node.id));
+      }
+      for (final id in ids) {
+        if (!lifecycle.isActive(view, id)) continue;
+        closed++;
+        tx.append(
+          (opId, now) => PlanBudgetNodeClosed(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            nodeId: id,
+            effectiveOn: effectiveOn,
+          ),
+        );
+      }
+      tx.append(
+        (opId, now) => PlanBudgetNodeDeleted(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          nodeId: root.id,
+        ),
+      );
+    });
+    return closed;
+  }
+
+  /// 重新启用节点及其子树里仍处于封存状态的成员。
+  Future<int> reopenTree(ReopenPlanBudget command) async {
+    final effectiveOn = _effectiveDay(command.effectiveOn);
+    var reopened = 0;
+    await session.run((tx) async {
+      final view = derivePlanBudgetView(tx.evidence);
+      final root = _requireNode(view, command.nodeId);
+      final lifecycle = derivePlanBudgetLifecycleView(
+        evidence: tx.evidence,
+        day: effectiveOn,
+      );
+      final ids = <String>[];
+      final pending = <PlanBudgetNode>[root];
+      while (pending.isNotEmpty) {
+        final node = pending.removeLast();
+        ids.add(node.id);
+        pending.addAll(view.childrenOf(node.id));
+      }
+      for (final id in ids) {
+        if (!lifecycle.closedNodeIds.contains(id)) continue;
+        reopened++;
+        tx.append(
+          (opId, now) => PlanBudgetNodeReopened(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            nodeId: id,
+            effectiveOn: effectiveOn,
+          ),
+        );
+      }
+    });
+    return reopened;
+  }
+
   Future<void> reopen(ReopenPlanBudget command) async {
     final effectiveOn = _effectiveDay(command.effectiveOn);
     await session.run((tx) async {

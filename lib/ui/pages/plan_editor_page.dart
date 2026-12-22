@@ -1,22 +1,25 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../application/usecases/plan_lifecycle.dart';
+
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_recurrence.dart';
+import '../../domain/model/page_tool.dart';
 import '../adapters/plan_editor_plan_adapter.dart';
 import '../adapters/recurring_event_plan_adapter.dart';
 import '../../domain/plan_effects.dart';
 import '../../domain/rules/report.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
-import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_form_dialog.dart';
-import '../widgets/ledger_glass_button.dart';
+import '../widgets/ledger_page_shell.dart';
+import '../widgets/page_toolbar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/planning_calendar_card.dart';
 
@@ -443,6 +446,33 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     }
   }
 
+  /// 删除这个攒钱计划：连同它的明细从列表移除，已经发生的流水不变。
+  Future<void> _deletePlan() async {
+    final planId = widget.planId;
+    if (planId == null) return;
+    final confirmed = await showLedgerDialog<bool>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: const Text('删除这个计划？'),
+        confirmLabel: '删除',
+        destructive: true,
+        onConfirm: () => Navigator.of(dialogContext).pop(true),
+        child: const Text('计划与明细会从列表移除；已经发生的流水不会变化。'),
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _busy = true);
+    try {
+      await PlanLifecycleUseCase(session: widget.session).delete(planId);
+      widget.onChanged?.call();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      _showError('删除失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _showError(Object error) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -462,15 +492,42 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
               : _deadlineMonthlyCents)
         : 0;
 
-    return Scaffold(
+    return LedgerPageShell(
       key: const ValueKey('plan-editor-page'),
-      // 保存只有一个入口：底部主按钮。顶栏右侧不再放第二颗确认，
-      // 免得和「保存修改」重复，也免得误以为点完要再点一次。
-      appBar: LedgerAppBar(
-        title: Text(widget.planId == null ? '新建计划' : '编辑计划'),
+      title: widget.planId == null ? '新建攒钱计划' : '编辑攒钱计划',
+      toolbar: PageToolbar(
+        id: 'plan-editor-toolbar',
+        pinned: const [PageTool.save],
+        separatePills: true,
+        itemKeys: const {PageTool.save: ValueKey('plan-editor-save')},
+        disabledItems: _busy ? const {PageTool.save} : const {},
+        onAction: (_) => _save(),
+        menuActions: [
+          if (!saving)
+            PageToolMenuItem(
+              key: const ValueKey('plan-add-item'),
+              label: '添加明细',
+              icon: Icons.playlist_add_rounded,
+              enabled: !_busy,
+              onTap: _addItem,
+            ),
+          if (widget.planId != null)
+            PageToolMenuItem(
+              key: const ValueKey('plan-editor-delete'),
+              label: '删除计划',
+              icon: Icons.delete_outline,
+              enabled: !_busy,
+              onTap: _deletePlan,
+            ),
+        ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
+      body: (context, contentTopInset) => ListView(
+        padding: EdgeInsets.fromLTRB(
+          context.ledgerSpacing.pagePadding,
+          contentTopInset + 4,
+          context.ledgerSpacing.pagePadding,
+          LedgerPageShell.bottomInsetOf(context),
+        ),
         children: [
           LedgerGlassCard(
             child: Padding(
@@ -688,21 +745,6 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
             ),
           ],
         ],
-      ),
-      bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: SizedBox(
-          width: double.infinity,
-          child: LedgerGlassButton(
-            key: const ValueKey('plan-editor-save'),
-            onPressed: _busy ? null : _save,
-            height: 48,
-            variant: LedgerGlassButtonVariant.prominent,
-            child: Text(
-              _busy ? '保存中…' : (widget.planId == null ? '创建计划' : '保存修改'),
-            ),
-          ),
-        ),
       ),
     );
   }

@@ -64,6 +64,7 @@ extension _PageToolVisuals on PageTool {
     PageTool.createPlan => '创建计划',
     PageTool.smartRepayment => '智能还款计划',
     PageTool.spendingCalculator => '支出规划计算器',
+    PageTool.save => '保存',
   };
 
   IconData get icon => switch (this) {
@@ -89,6 +90,7 @@ extension _PageToolVisuals on PageTool {
     PageTool.createPlan => Icons.add_rounded,
     PageTool.smartRepayment => Icons.autorenew_rounded,
     PageTool.spendingCalculator => Icons.calculate_outlined,
+    PageTool.save => Icons.check_rounded,
   };
 }
 
@@ -118,15 +120,17 @@ final class PageToolbar extends StatelessWidget {
     this.popoverLabel,
     this.extraItem,
     this.showExtraItem = false,
+    this.itemKeys = const {},
+    this.separatePills = false,
   });
 
   final List<PageTool> pinned;
   final List<PageTool> collapsed;
   final Map<PageTool, int> badgeCounts;
 
-
   /// 收进「更多操作」的本页动作；排在 [collapsed] 工具之后，顺序即菜单顺序。
   final List<PageToolMenuItem> menuActions;
+
   /// 当前动作不可用的工具；批量态未选择流水时用于保持玻璃层形状稳定。
   final Set<PageTool> disabledItems;
   final ValueChanged<PageTool>? onAction;
@@ -135,6 +139,13 @@ final class PageToolbar extends StatelessWidget {
   final bool showScrollToTop;
   final VoidCallback? onScrollToTop;
   final bool singleGroup;
+
+  /// 个别工具自定义的 key（例如编辑页沿用 `expense-plan-save` 这类旧 key）。
+  final Map<PageTool, Key> itemKeys;
+
+  /// 每项各自一颗药丸、共用同一层液态融合层（首页搜索与报表那样）：
+  /// 静态是并排的独立按钮，按压向外撑开后才黏连。
+  final bool separatePills;
 
   /// 某一项由外部提供玻璃弹窗内容时，不只是回调 [onAction]，而是让整颗
   /// 工具药丸作为 [GlassPopover] 的触发器；其余工具仍各走各的点击逻辑。
@@ -257,7 +268,7 @@ final class PageToolbar extends StatelessWidget {
       icon: _icon(
         context,
         item,
-        key: ValueKey('page-tool-${item.name}'),
+        key: itemKeys[item] ?? ValueKey('page-tool-${item.name}'),
         size: iconSize,
       ),
       label: item.label,
@@ -308,18 +319,12 @@ final class PageToolbar extends StatelessWidget {
 
   /// 「更多操作」触发钮上的角标：收起工具与本页动作的角标之和。
   int get _moreMenuBadge =>
-      collapsed.fold<int>(
-        0,
-        (sum, item) => sum + (badgeCounts[item] ?? 0),
-      ) +
+      collapsed.fold<int>(0, (sum, item) => sum + (badgeCounts[item] ?? 0)) +
       menuActions.fold<int>(0, (sum, action) => sum + action.badge);
 
   @override
   Widget build(BuildContext context) {
-    if (!singleGroup &&
-        pinned.isEmpty &&
-        !_hasMoreMenu &&
-        !showScrollToTop) {
+    if (!singleGroup && pinned.isEmpty && !_hasMoreMenu && !showScrollToTop) {
       return const SizedBox.shrink();
     }
     final navStyle = context.ledgerComponentStyle(
@@ -438,11 +443,13 @@ final class PageToolbar extends StatelessWidget {
     }
 
     final itemCount = itemSpecs(null).length;
-    final groupSizes = switch (itemCount) {
-      4 => const [1, 1, 2],
-      3 => const [1, 2],
-      _ => [itemCount],
-    };
+    final groupSizes = separatePills && itemCount > 1
+        ? List<int>.filled(itemCount, 1)
+        : switch (itemCount) {
+            4 => const [1, 1, 2],
+            3 => const [1, 2],
+            _ => [itemCount],
+          };
     final groups = <Widget>[];
     var itemOffset = 0;
     for (var groupIndex = 0; groupIndex < groupSizes.length; groupIndex++) {

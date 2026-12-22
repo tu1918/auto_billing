@@ -25,4 +25,5 @@ enum PageTool {
   createPlan,
   smartRepayment,
   spendingCalculator,
+  save,
 }

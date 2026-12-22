@@ -6,6 +6,7 @@ PlanRecurrenceView derivePlanRecurrenceView(Evidence evidence) {
   final current = <String, PlanRecurrenceRule>{};
   final versions = <String, List<PlanRecurrenceRule>>{};
   final stoppedOn = <String, DateTime>{};
+  final deleted = <String>{};
   final occurrences = <String, List<PlanRecurrenceOccurrence>>{};
 
   for (final op in evidence.decisions) {
@@ -21,6 +22,8 @@ PlanRecurrenceView derivePlanRecurrenceView(Evidence evidence) {
         ];
       case PlanRecurrenceRuleStopped(:final ruleId, :final effectiveOn):
         stoppedOn[ruleId] = effectiveOn;
+      case PlanRecurrenceRuleDeleted(:final ruleId):
+        deleted.add(ruleId);
       case PlanRecurrenceMaterialized(
         :final ruleId,
         occurrences: final created,
@@ -37,6 +40,7 @@ PlanRecurrenceView derivePlanRecurrenceView(Evidence evidence) {
     current: current,
     versions: versions,
     stoppedOn: stoppedOn,
+    deletedIds: deleted,
     occurrences: occurrences,
   );
 }

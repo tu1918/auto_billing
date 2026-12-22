@@ -24,14 +24,22 @@ Future<void> pumpRules(
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: PlanRulesView(session: session, category: category, bottomInset: 0),
+        body: PlanRulesView(
+          session: session,
+          category: category,
+          bottomInset: 0,
+        ),
       ),
     ),
   );
   await tester.pumpAndSettle();
 }
 
-Future<void> openCreate(WidgetTester tester, String choiceKey) async {
+Future<void> openCreate(
+  WidgetTester tester,
+  String choiceKey, {
+  String? typeKey,
+}) async {
   final key = switch (choiceKey) {
     'plan-create-expensePlan' => 'allocation-add-expense',
     'plan-create-savingPlan' => 'allocation-add-saving',
@@ -47,6 +55,18 @@ Future<void> openCreate(WidgetTester tester, String choiceKey) async {
   );
   await tester.pumpAndSettle();
   await tester.tap(target);
+  await tester.pumpAndSettle();
+  if (typeKey != null) {
+    await tester.tap(find.byKey(ValueKey(typeKey)));
+    await tester.pumpAndSettle();
+  }
+}
+
+/// 编辑器页的页面级动作收在右上角「更多操作」里，先展开菜单再点动作。
+Future<void> tapMoreAction(WidgetTester tester, String actionKey) async {
+  await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey(actionKey)));
   await tester.pumpAndSettle();
 }
 
@@ -75,7 +95,11 @@ void main() {
   testWidgets('新建静态支出预算', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
-    await openCreate(tester, 'plan-create-expensePlan');
+    await openCreate(
+      tester,
+      'plan-create-expensePlan',
+      typeKey: 'expense-plan-create-budget',
+    );
 
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
@@ -101,7 +125,11 @@ void main() {
   testWidgets('新建支出计划可清空结束日；动态今日可用要先有结束日', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
-    await openCreate(tester, 'plan-create-expensePlan');
+    await openCreate(
+      tester,
+      'plan-create-expensePlan',
+      typeKey: 'expense-plan-create-budget',
+    );
 
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
@@ -138,7 +166,11 @@ void main() {
   testWidgets('新建动态预算按明细反推总额', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
-    await openCreate(tester, 'plan-create-expensePlan');
+    await openCreate(
+      tester,
+      'plan-create-expensePlan',
+      typeKey: 'expense-plan-create-budget',
+    );
 
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
@@ -147,7 +179,7 @@ void main() {
     await tester.tap(find.text('动态预算'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('expense-plan-add-item')));
+    await tapMoreAction(tester, 'expense-plan-add-item');
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('budget-item-title')),
@@ -160,7 +192,7 @@ void main() {
     await tester.tap(find.text('保存').last);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('expense-plan-add-item')));
+    await tapMoreAction(tester, 'expense-plan-add-item');
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('budget-item-title')),
@@ -245,6 +277,9 @@ void main() {
     await pumpRules(tester, session, category: PlanRuleCategory.income);
     await tester.tap(find.byKey(const ValueKey('income-add-plan')));
     await tester.pumpAndSettle();
+    // 一次性收入 / 收入目标先在托盘里选类型。
+    await tester.tap(find.byKey(const ValueKey('income-plan-create-oneOff')));
+    await tester.pumpAndSettle();
 
     await tester.enterText(
       find.byKey(const ValueKey('income-plan-title')),
@@ -299,7 +334,11 @@ void main() {
   testWidgets('支出预算可以打开编辑器修订和删除', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
-    await openCreate(tester, 'plan-create-expensePlan');
+    await openCreate(
+      tester,
+      'plan-create-expensePlan',
+      typeKey: 'expense-plan-create-budget',
+    );
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
       '可编辑预算',
@@ -322,10 +361,7 @@ void main() {
     expect(session.budgetNow.envelopes.single.allocatedCents, 150000);
 
     await tapNode(tester, envelope.planId);
-    final deleteButton = find.byKey(const ValueKey('expense-plan-delete'));
-    await revealInList(tester, deleteButton);
-    await tester.tap(deleteButton);
-    await tester.pumpAndSettle();
+    await tapMoreAction(tester, 'expense-plan-delete');
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
     expect(session.budgetNow.envelopes, isEmpty);
@@ -362,10 +398,7 @@ void main() {
 
     await tester.tap(find.byKey(ValueKey('rule-${active.id}')));
     await tester.pumpAndSettle();
-    final delete = find.byKey(const ValueKey('recurring-event-delete'));
-    await revealInList(tester, delete);
-    await tester.tap(delete);
-    await tester.pumpAndSettle();
+    await tapMoreAction(tester, 'recurring-event-delete');
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
     expect(
@@ -431,7 +464,11 @@ void main() {
   testWidgets('静态预算编辑时可以追加明细并从自己负责额度让出', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
-    await openCreate(tester, 'plan-create-expensePlan');
+    await openCreate(
+      tester,
+      'plan-create-expensePlan',
+      typeKey: 'expense-plan-create-budget',
+    );
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
       '静态预算',
@@ -445,10 +482,7 @@ void main() {
 
     final envelope = session.budgetNow.envelopes.single;
     await tapNode(tester, envelope.planId);
-    final addItem = find.byKey(const ValueKey('expense-plan-add-item'));
-    await revealInList(tester, addItem);
-    await tester.tap(addItem);
-    await tester.pumpAndSettle();
+    await tapMoreAction(tester, 'expense-plan-add-item');
     await tester.enterText(
       find.byKey(const ValueKey('budget-item-title')),
       '房租',
@@ -467,20 +501,24 @@ void main() {
     expect(find.text('房租'), findsOneWidget);
   });
 
-  testWidgets('支出目标在同一个编辑器里创建', (tester) async {
+  testWidgets('支出目标从托盘进入独立创建页，只填目标字段', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
-    await openCreate(tester, 'plan-create-expensePlan');
+    await openCreate(
+      tester,
+      'plan-create-expensePlan',
+      typeKey: 'expense-plan-create-goal',
+    );
 
-    expect(find.text('预算额度'), findsOneWidget);
-    expect(find.text('支出目标'), findsOneWidget);
+    // 目标创建页不再混入预算额度分段与预算总额字段。
+    expect(find.text('新建支出目标'), findsOneWidget);
+    expect(find.byKey(const ValueKey('expense-plan-kind')), findsNothing);
+    expect(find.byKey(const ValueKey('expense-plan-amount')), findsNothing);
 
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-title')),
       '换手机',
     );
-    await tester.tap(find.text('支出目标'));
-    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-target')),
       '5000',

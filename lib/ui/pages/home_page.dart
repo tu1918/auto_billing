@@ -2578,6 +2578,8 @@ class _HomePageState extends State<HomePage>
         unawaited(_txnsKey.currentState?.deleteBatch());
       case PageTool.themeEdit:
         _enterThemeEdit();
+      case PageTool.save:
+        break;
     }
   }
 

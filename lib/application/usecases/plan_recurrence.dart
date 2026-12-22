@@ -188,15 +188,46 @@ final class PlanRecurrenceUseCase {
     return closed;
   }
 
+  /// 删除一条周期规则：未停止的先停止并关闭未来未结算期次，再把规则从
+  /// 规则列表里隐藏。已经发生的期次、结算记录与流水都不受影响。
+  ///
+  /// 已经停止的规则同样可以删除；重复删除会被拒绝。
+  Future<void> deleteRule({
+    required String ruleId,
+    required DateTime effectiveOn,
+  }) async {
+    final view = session.planRecurrences;
+    final rule = view.byId(ruleId);
+    if (rule == null) throw ArgumentError('周期规则不存在');
+    if (!view.stoppedOn.containsKey(ruleId)) {
+      final anchor = planBudgetDay(rule.anchorDate);
+      final effective = planBudgetDay(rule.effectiveFrom);
+      var day = planBudgetDay(effectiveOn);
+      if (day.isBefore(effective)) day = effective;
+      if (day.isBefore(anchor)) day = anchor;
+      await stopAndCloseFuture(ruleId: ruleId, effectiveOn: day);
+    }
+    await session.run((tx) async {
+      tx.append(
+        (id, now) => PlanRecurrenceRuleDeleted(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          ruleId: ruleId,
+        ),
+      );
+    });
+  }
+
   /// 把每条规则截至 [throughDay] 开始且尚未生成的期次一次补齐。
   ///
   /// 列表与日历只渲染节点、不渲染规则，所以读某个区间之前要先保证该区间的
   /// 期次都已经物化。物化按 key 去重，重复调用不会重复生成。
   Future<int> materializeAllThrough(DateTime throughDay) async {
     var created = 0;
-    for (final ruleId in session.planRecurrences.current.keys) {
+    for (final rule in session.planRecurrences.visibleRules) {
       created += await materialize(
-        MaterializePlanRecurrence(ruleId: ruleId, throughDay: throughDay),
+        MaterializePlanRecurrence(ruleId: rule.id, throughDay: throughDay),
       );
     }
     return created;
