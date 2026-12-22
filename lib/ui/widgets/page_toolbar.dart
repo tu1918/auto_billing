@@ -468,10 +468,22 @@ final class PageToolbar extends StatelessWidget {
       itemOffset += groupSize;
     }
 
-    return Row(
+    final row = Row(
       key: ValueKey(id),
       mainAxisSize: MainAxisSize.min,
       children: groups,
+    );
+    // 多颗药丸共用一个液态融合层：静态仍是各自独立的药丸与分桶间距，
+    // 只有按压把玻璃向外撑近之后，相邻药丸才会像底部托盘那样连成一片。
+    // blend 沿用 GlassTabBar 的规则（不超过间距的 0.9），静止时不会提前
+    // 黏出连接；常规档位 quality 降到 minimal，走直通路径，形状也不变。
+    if (groups.length < 2) return row;
+    return AdaptiveLiquidGlassLayer(
+      settings: ledgerTraySurfaceSettingsOf(context, tint: navColor),
+      quality: ledgerGlassQualityOf(context),
+      blendAmount: math.min(10, groupGap * 0.9),
+      clipExpansion: const EdgeInsets.all(20),
+      child: row,
     );
   }
 }
