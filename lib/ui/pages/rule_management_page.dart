@@ -14,7 +14,7 @@ import '../../domain/rules/report.dart';
 import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
-import '../widgets/budget_pace_bar.dart';
+import '../widgets/progress_card.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_page_shell.dart';
@@ -570,12 +570,10 @@ class _PlanRulesViewState extends State<PlanRulesView> {
           ),
           if (envelope != null && node.direction == PlanBudgetDirection.outflow)
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.only(right: 12, bottom: 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  BudgetPaceBar(envelope: envelope),
-                  const SizedBox(height: 6),
                   Text(
                     _budgetLine(envelope),
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -624,25 +622,100 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         '预算 ¥ ${Money(actual)}';
   }
 
-  Widget _rulesCard(
-    List<_NodeSegment> segments,
-    List<PlanRecurrenceRule> rules,
-  ) {
+  /// 周期规则：仍是同一张卡里的若干行。
+  Widget _rulesCard(List<PlanRecurrenceRule> rules) {
     final children = <Widget>[];
     for (final rule in rules) {
       if (children.isNotEmpty) children.add(_divider());
       children.add(_ruleTile(rule));
     }
-    for (final segment in segments) {
-      for (final (index, (node, depth)) in segment.rows.indexed) {
-        if (children.isNotEmpty && (index == 0 || depth == 0)) {
-          children.add(_divider());
-        }
-        children.add(_nodeTile(node, depth));
-      }
-    }
     if (children.isEmpty) return const SizedBox.shrink();
     return LedgerGlassCard(child: Column(children: children));
+  }
+
+  /// 每个计划一张独立卡片；卡片之间留 itemGap。
+  Widget _planCards(List<_NodeSegment> segments) {
+    final gap = context.ledgerSpacing.itemGap;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, segment) in segments.indexed) ...[
+          if (index > 0) SizedBox(height: gap),
+          _planCard(segment),
+        ],
+      ],
+    );
+  }
+
+  /// 一个计划（根节点连同子节点）一张卡。带进度的卡片交给
+  /// [LedgerProgressCard] 呈现进度，其余计划只是普通卡片。
+  Widget _planCard(_NodeSegment segment) {
+    final root = segment.root;
+    final rows = <Widget>[];
+    for (final (index, (node, depth)) in segment.rows.indexed) {
+      if (index > 0) rows.add(_divider());
+      rows.add(_nodeTile(node, depth));
+    }
+    final content = Column(children: rows);
+    final progress = _progressOf(root);
+    final key = ValueKey('plan-card:${root.id}');
+    if (progress == null) {
+      return LedgerGlassCard(key: key, child: content);
+    }
+    return LedgerProgressCard(key: key, progress: progress, child: content);
+  }
+
+  /// 规则与计划混排的一节：规则一张卡，每个计划各自一张卡。
+  Widget _plansSection(
+    List<_NodeSegment> segments,
+    List<PlanRecurrenceRule> rules,
+  ) {
+    if (rules.isEmpty && segments.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (rules.isNotEmpty) _rulesCard(rules),
+        if (rules.isNotEmpty && segments.isNotEmpty)
+          SizedBox(height: context.ledgerSpacing.itemGap),
+        if (segments.isNotEmpty) _planCards(segments),
+      ],
+    );
+  }
+
+  /// 卡片底部的进度：支出预算沿用节奏分段条；攒钱计划与收入目标按比例。
+  LedgerCardProgress? _progressOf(PlanBudgetNode node) {
+    final policy = widget.session.planSemantics.of(node.id);
+    if (policy == null) return null;
+    final inflow = node.direction == PlanBudgetDirection.inflow;
+    final envelope = _envelopeOf(node);
+    if (envelope != null && !inflow) {
+      return BudgetCardProgress(envelope);
+    }
+    if (!inflow) return null;
+    if (_isSavingPolicy(policy)) {
+      // 攒钱计划：目标型按「已攒 / 目标」给比例进度；没有目标就不画进度。
+      final funding = widget.session.planView.summaryById(node.id)?.funding;
+      final target = funding?.needCents ?? node.amountCents;
+      final saved = funding?.savedCents ?? policy.initialSavedCents;
+      if (target <= 0) return null;
+      return RatioCardProgress(
+        ratio: saved / target,
+        label: '已攒 ¥ ${Money(saved)} / ¥ ${Money(target)}',
+      );
+    }
+    if (policy.usage == PlanUsage.budget && node.parentId == null) {
+      // 收入目标：按「已收 / 目标」给比例进度。
+      final target = envelope?.allocatedCents ?? node.amountCents;
+      final received =
+          envelope?.actualCents ??
+          widget.session.projectionQueries.effectiveReceivedCentsOf(node.id);
+      if (target <= 0) return null;
+      return RatioCardProgress(
+        ratio: received / target,
+        label: '已收 ¥ ${Money(received)} / ¥ ${Money(target)}',
+      );
+    }
+    return null;
   }
 
   Widget _divider() {
@@ -719,7 +792,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         if (rules.isEmpty)
           _emptyCard('还没有周期收入规则。工资、奖金、租金这类重复收入从这里新建。')
         else
-          _rulesCard(const [], rules),
+          _rulesCard(rules),
         _sectionTitle(
           '一次性收入与收入目标',
           actions: [
@@ -734,7 +807,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         if (segments.isEmpty)
           _emptyCard('还没有收入计划。年终奖、退税这类预计到账或收入目标从这里新建。')
         else
-          _rulesCard(segments, const []),
+          _planCards(segments),
       ],
     );
   }
@@ -791,7 +864,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         if (savingRules.isEmpty && savingSegments.isEmpty)
           _emptyCard('还没有攒钱计划。有目标攒钱、按月存或为某笔支出提前留存从这里新建。')
         else
-          _rulesCard(savingSegments, savingRules),
+          _plansSection(savingSegments, savingRules),
         _sectionTitle(
           '支出预算与支出计划',
           actions: [
@@ -806,7 +879,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         if (expenseSegments.isEmpty)
           _emptyCard('还没有支出预算或支出计划。生活费预算、旅游经费、大额支出目标从这里新建。')
         else
-          _rulesCard(expenseSegments, const []),
+          _planCards(expenseSegments),
         _sectionTitle(
           '周期支出规则',
           actions: [
@@ -821,7 +894,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         if (expenseRules.isEmpty)
           _emptyCard('还没有周期支出规则。房租、订阅、保费这类重复支出从这里新建。')
         else
-          _rulesCard(const [], expenseRules),
+          _rulesCard(expenseRules),
       ],
     );
   }

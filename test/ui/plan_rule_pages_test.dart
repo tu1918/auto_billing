@@ -15,6 +15,7 @@ import 'package:flowledger/ui/adapters/plan_editor_plan_adapter.dart';
 import 'package:flowledger/ui/adapters/recurring_event_plan_adapter.dart';
 import 'package:flowledger/ui/pages/rule_management_page.dart';
 import 'package:flowledger/ui/widgets/budget_pace_bar.dart';
+import 'package:flowledger/ui/widgets/progress_card.dart';
 
 import '../support/planning_test_support.dart';
 
@@ -30,7 +31,11 @@ Future<void> _pumpRules(
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: PlanRulesView(session: session, category: category, bottomInset: 0),
+        body: PlanRulesView(
+          session: session,
+          category: category,
+          bottomInset: 0,
+        ),
       ),
     ),
   );
@@ -175,5 +180,65 @@ void main() {
     );
     expect(envelope.actualBudgetCents, 70000);
     expect(envelope.spendableAvailableCents, 50000);
+  });
+  testWidgets('攒钱计划、支出预算、收入目标各自一张独立卡片，底部各有进度', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
+    final savingId = await createUnifiedGoalFromEditor(
+      session: session,
+      spec: PlanSpec(
+        title: '旅行基金',
+        startAt: DateTime(2026, 12, 1),
+        endAt: DateTime(2027, 6, 1),
+        targetCents: 500000,
+        targetDirection: PlanTargetDirection.inflow,
+      ),
+      initialSavedCents: 100000,
+    );
+    final budgetId = await createExpenseBudgetTree(
+      session: session,
+      title: '生活费',
+      period: PlanBudgetPeriod(
+        start: DateTime(2026, 12, 1),
+        end: DateTime(2026, 12, 31),
+      ),
+      totalCents: 200000,
+      ownCents: 200000,
+      items: const [],
+    );
+    final incomeId = await createUnifiedIncomePlan(
+      session: session,
+      title: '年终奖目标',
+      amountCents: 400000,
+      day: DateTime(2026, 12, 1),
+      end: DateTime(2027, 3, 31),
+      target: true,
+    );
+
+    await _pumpRules(tester, session, PlanRuleCategory.allocation);
+    // 每个计划一张独立卡片，而不是同一张卡里的若干行。
+    final savingCard = find.byKey(ValueKey('plan-card:$savingId'));
+    final budgetCard = find.byKey(ValueKey('plan-card:$budgetId'));
+    expect(savingCard, findsOneWidget);
+    expect(budgetCard, findsOneWidget);
+    expect(tester.widget(savingCard), isA<LedgerProgressCard>());
+    expect(tester.widget(budgetCard), isA<LedgerProgressCard>());
+    final savingBar = tester.widget<LinearProgressIndicator>(
+      find.descendant(
+        of: savingCard,
+        matching: find.byType(LinearProgressIndicator),
+      ),
+    );
+    expect(savingBar.value, closeTo(0.2, 0.001));
+    expect(find.text('已攒 ¥ 1000.00 / ¥ 5000.00'), findsOneWidget);
+    expect(
+      find.descendant(of: budgetCard, matching: find.byType(BudgetPaceBar)),
+      findsOneWidget,
+    );
+
+    await _pumpRules(tester, session, PlanRuleCategory.income);
+    final incomeCard = find.byKey(ValueKey('plan-card:$incomeId'));
+    expect(incomeCard, findsOneWidget);
+    expect(tester.widget(incomeCard), isA<LedgerProgressCard>());
+    expect(find.text('已收 ¥ 0.00 / ¥ 4000.00'), findsOneWidget);
   });
 }
