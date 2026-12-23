@@ -684,6 +684,8 @@ final class LedgerView {
     this.accountAttributions = const [],
     this.expenseAdjustments = const [],
     this.mergeSurvivorOf = const {},
+    this.totalFundsBaselineCents = 0,
+    this.totalFundsBaselineAt,
   }) : _txns = txns;
 
   factory LedgerView.empty() => const LedgerView(
@@ -775,6 +777,39 @@ final class LedgerView {
   int get fundsBalanceCents => accounts
       .where((account) => account.kind == AccountKind.funds && !account.deleted)
       .fold(0, (sum, account) => sum + (balancesCents[account.id] ?? 0));
+
+  /// 用户级默认账户的期初基线与生效时刻。
+  final int totalFundsBaselineCents;
+  final DateTime? totalFundsBaselineAt;
+
+  /// 默认绑定的用户级账户余额：基线 + 基线时刻之后的无账户流水。
+  int get defaultAccountFundsCents {
+    var delta = 0;
+    final anchor = totalFundsBaselineAt;
+    for (final txn in txnsOf()) {
+      if (txn.accountId != null) continue;
+      if (txn.isClosed || txn.isAccountUnread || !txn.affectsBalance) continue;
+      if (anchor != null && !txn.occurredAt.isAfter(anchor)) continue;
+      delta +=
+          txn.direction == Direction.inflow ? txn.amountCents : -txn.amountCents;
+    }
+    return totalFundsBaselineCents + delta;
+  }
+
+  /// 规划口径的总资金：有账户时是计入现金池的账户余额合计（不含理财）；
+  /// 没有账户时退回默认绑定的用户级账户（基线 + 流水）。
+  int get totalFundsCents {
+    if (accounts.isEmpty) return defaultAccountFundsCents;
+    return accounts
+        .where(
+          (account) =>
+              account.kind == AccountKind.funds &&
+              account.countsAsAsset &&
+              !account.deleted &&
+              !account.isInvestment,
+        )
+        .fold(0, (sum, account) => sum + (balancesCents[account.id] ?? 0));
+  }
 
   /// 已登记、有期初锚点的常规账户余额。这个值仍供预算 / 支出建议使用，
   /// 不是包含应收、溢缴款和负债的财务报表总资产。

@@ -167,7 +167,7 @@ final class LedgerSession {
   SpendingGuidance get spendingGuidance => deriveSpendingGuidance(
     evidence: _evidence,
     ledger: _view,
-    planning: _planning,
+    planning: planning,
     budget: budgetNow,
     accountTrackingEnabled: _config.accountTrackingEnabled,
     at: now,
@@ -176,7 +176,7 @@ final class LedgerSession {
   FinancialTimeline cashTimeline({required DateTime end}) => deriveCashTimeline(
     evidence: _evidence,
     ledger: _view,
-    planning: _planning,
+    planning: planning,
     budget: budgetNow,
     accountTrackingEnabled: _config.accountTrackingEnabled,
     now: now,
@@ -332,9 +332,14 @@ final class LedgerSession {
   }) => deriveSpendingPlan(
     evidence: _evidence,
     ledger: _view,
-    planning: _planning,
+    planning: planning,
     now: now,
     accountTrackingEnabled: _config.accountTrackingEnabled,
+    planView: planView,
+    budget: budgetNow,
+    planBudgetTree: planBudgetView,
+    planSemantics: planSemantics,
+    recurrence: planRecurrences,
     scopePlanId: planId,
     rangeStart: rangeStart,
     rangeEnd: rangeEnd,

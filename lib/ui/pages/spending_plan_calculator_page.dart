@@ -41,13 +41,20 @@ class _SpendingPlanCalculatorPageState
   String? _planId;
 
   /// 可选作规划对象的支出型计划：未结束、设了支出目标额度。
-  List<Plan> get _scopePlans => [
-    for (final plan in widget.session.planning.plans)
-      if (!plan.closed &&
-          plan.spec.targetCents != null &&
-          plan.spec.targetDirection == PlanTargetDirection.outflow)
-        plan,
-  ];
+  List<Plan> get _scopePlans {
+    final byId = <String, Plan>{
+      for (final plan in widget.session.planning.plans) plan.id: plan,
+      for (final summary in widget.session.planView.summaries)
+        summary.plan.id: summary.plan,
+    };
+    return [
+      for (final plan in byId.values)
+        if (!plan.closed &&
+            plan.spec.targetCents != null &&
+            plan.spec.targetDirection == PlanTargetDirection.outflow)
+          plan,
+    ];
+  }
 
   String? get _scopeId {
     final id = _planId;

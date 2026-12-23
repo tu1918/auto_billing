@@ -9,6 +9,15 @@ import 'model/planning.dart';
 import 'model/planning_view.dart';
 import 'model/spending_plan_view.dart';
 import 'plan_effects.dart';
+import 'derive_plan_budget.dart';
+import 'derive_plan_recurrence.dart';
+import 'derive_plan_semantics.dart';
+import 'model/budget_view.dart';
+import 'model/plan_budget.dart';
+import 'model/plan_budget_lifecycle.dart';
+import 'model/plan_recurrence.dart';
+import 'model/plan_semantics.dart';
+import 'plan_recurrence_schedule.dart';
 
 const _openStates = {
   FutureFlowState.planned,
@@ -77,6 +86,11 @@ SpendingPlanView deriveSpendingPlan({
   required PlanningView planning,
   required DateTime now,
   required bool accountTrackingEnabled,
+  PlanView? planView,
+  BudgetView? budget,
+  PlanBudgetView? planBudgetTree,
+  PlanSemanticsView? planSemantics,
+  PlanRecurrenceView? recurrence,
   String? scopePlanId,
   required DateTime rangeStart,
   List<SpendingPlanDraft> drafts = const [],
@@ -92,6 +106,15 @@ SpendingPlanView deriveSpendingPlan({
     today.month,
     today.day + _budgetHorizonDays,
   );
+  final tree = planBudgetTree ?? derivePlanBudgetView(evidence);
+  final semanticsView = planSemantics ?? derivePlanSemantics(evidence);
+  final recurrenceView = recurrence ?? derivePlanRecurrenceView(evidence);
+  final lifecycle = derivePlanBudgetLifecycleView(
+    evidence: evidence,
+    day: today,
+  );
+  Plan? planOf(String id) =>
+      planView?.summaryById(id)?.plan ?? planning.planById(id);
 
   // ---- 起点 ----------------------------------------------------------
   final poolAccountIds = <String>{
@@ -109,7 +132,7 @@ SpendingPlanView deriveSpendingPlan({
   String? planScopeId;
 
   if (scopePlanId != null) {
-    final plan = planning.planById(scopePlanId);
+    final plan = planOf(scopePlanId);
     final spec = plan?.spec;
     if (plan != null &&
         spec != null &&
@@ -119,22 +142,20 @@ SpendingPlanView deriveSpendingPlan({
       anchorKind = SpendingAnchorKind.plan;
       anchorTitle = spec.title;
       planScopeId = plan.id;
-      final spent = planning.settledByPlan[plan.id]?.outCents ?? 0;
+      final legacySettled = planning.settledByPlan[plan.id];
+      final spent = legacySettled != null
+          ? legacySettled.outCents
+          : planView?.summaryById(plan.id)?.actualSpentCents ?? 0;
       final left = spec.targetCents! - spent;
       poolCents = left > 0 ? left : 0;
     } else {
       unavailableReason = '这个计划没有可用的支出额度';
     }
-  } else if (!accountTrackingEnabled) {
-    unavailableReason = '未启用账户，选择账本计划后可按计划额度规划';
-  } else if (poolAccountIds.isEmpty) {
+  } else if (ledger.accounts.isNotEmpty && poolAccountIds.isEmpty) {
     unavailableReason = '还没有计入现金池的账户，选择账本计划后可按计划额度规划';
   } else {
     anchorKind = SpendingAnchorKind.account;
-    var totalPool = 0;
-    for (final accountId in poolAccountIds) {
-      totalPool += ledger.balancesCents[accountId] ?? 0;
-    }
+    final totalPool = ledger.totalFundsCents;
     var reservedSaved = 0;
     for (final funding in planning.fundings) {
       reservedSaved += funding.savedCents;
@@ -178,6 +199,11 @@ SpendingPlanView deriveSpendingPlan({
       evidence: evidence,
       ledger: ledger,
       planning: planning,
+      budget: budget,
+      tree: tree,
+      semantics: semanticsView,
+      recurrenceView: recurrenceView,
+      lifecycle: lifecycle,
       now: now,
       today: today,
       generationEnd: generationEnd,
@@ -187,6 +213,7 @@ SpendingPlanView deriveSpendingPlan({
     _addSavingEvents(
       events,
       planning: planning,
+      planView: planView,
       fundingById: fundingById,
       today: today,
       generationEnd: generationEnd,
@@ -572,6 +599,11 @@ void _addBudgetEvents({
   required LedgerView ledger,
   required PlanningView planning,
   required DateTime now,
+  BudgetView? budget,
+  required PlanBudgetView tree,
+  required PlanSemanticsView semantics,
+  required PlanRecurrenceView recurrenceView,
+  required PlanBudgetLifecycleView lifecycle,
   required DateTime today,
   required DateTime generationEnd,
   required List<_Ev> hard,
@@ -590,16 +622,18 @@ void _addBudgetEvents({
     activeOutflowIds.add(plan.id);
     if (version.scope == BudgetScope.total) totalOutflowIds.add(plan.id);
   }
-  if (activeOutflowIds.isEmpty) return;
+  // 旧预算为空时仍要继续处理统一计划树的预算节点。
   final hasTotalOutflow = totalOutflowIds.isNotEmpty;
 
   final currentEnvelopes = {
-    for (final envelope in deriveBudgetView(
-      evidence: evidence,
-      ledger: ledger,
-      planning: planning,
-      at: now,
-    ).envelopes)
+    for (final envelope in (budget ??
+            deriveBudgetView(
+              evidence: evidence,
+              ledger: ledger,
+              planning: planning,
+              at: now,
+            ))
+        .envelopes)
       envelope.planId: envelope,
   };
 
@@ -675,10 +709,149 @@ void _addBudgetEvents({
       );
     }
   }
+  _addUnifiedBudgetEvents(
+    budget: budget,
+    tree: tree,
+    semantics: semantics,
+    recurrenceView: recurrenceView,
+    lifecycle: lifecycle,
+    today: today,
+    generationEnd: generationEnd,
+    hard: hard,
+    soft: soft,
+  );
+}
+
+/// 把统一计划预算树（PlanBudgetNode + PlanSemantics + 周期规则）的预算占位
+/// 加入可支配曲线。已物化的根节点按当前信封扣掉实际与已匹配计划；尚未物化
+/// 的周期预算期次按规则版本生成未来占位，规则停止后不再产生。
+void _addUnifiedBudgetEvents({
+  required BudgetView? budget,
+  required PlanBudgetView tree,
+  required PlanSemanticsView semantics,
+  required PlanRecurrenceView recurrenceView,
+  required PlanBudgetLifecycleView lifecycle,
+  required DateTime today,
+  required DateTime generationEnd,
+  required List<_Ev> hard,
+  required List<_Ev> soft,
+}) {
+  final envelopesById = <String, BudgetEnvelope>{
+    for (final envelope in budget?.envelopes ?? const <BudgetEnvelope>[])
+      envelope.planId: envelope,
+  };
+  final handledStarts = <String, Set<DateTime>>{};
+  for (final entry in recurrenceView.occurrences.entries) {
+    final starts = handledStarts.putIfAbsent(entry.key, () => <DateTime>{});
+    for (final occurrence in entry.value) {
+      starts.add(planBudgetDay(occurrence.period.start));
+    }
+  }
+
+  int descendantsMatched(PlanBudgetNode root) {
+    var total = 0;
+    void visit(PlanBudgetNode node) {
+      for (final child in tree.childrenOf(node.id)) {
+        final usage = semantics.of(child.id)?.usage ?? PlanUsage.budget;
+        if (usage == PlanUsage.detail || usage == PlanUsage.subPlan) {
+          total += tree.ownAmountAt(child.id);
+        }
+        visit(child);
+      }
+    }
+
+    visit(root);
+    return total;
+  }
+
+  void addPair({
+    required DateTime anchor,
+    required String id,
+    required int amountCents,
+    required String title,
+  }) {
+    if (amountCents <= 0) return;
+    hard.add(
+      _Ev(
+        anchor,
+        id,
+        amountCents,
+        _Kind.budgetFloor,
+        title: title,
+        isBudget: true,
+      ),
+    );
+    soft.add(
+      _Ev(
+        anchor,
+        id,
+        amountCents,
+        _Kind.budgetFloor,
+        title: title,
+        isBudget: true,
+      ),
+    );
+  }
+
+  // 已物化的统一预算根节点（含周期已物化的期次）。
+  for (final node in tree.nodes) {
+    if (node.parentId != null) continue;
+    if (node.direction != PlanBudgetDirection.outflow) continue;
+    final policy = semantics.of(node.id);
+    if ((policy?.usage ?? PlanUsage.budget) != PlanUsage.budget) continue;
+    if (!lifecycle.isActive(tree, node.id)) continue;
+    final period = node.period;
+    if (period.end != null && period.end!.isBefore(today)) continue;
+    if (period.start.isAfter(generationEnd)) continue;
+    final isCurrent = period.containsDay(today);
+    final envelope = isCurrent ? envelopesById[node.id] : null;
+    final int amount;
+    if (envelope != null) {
+      final matched = envelope.committedCents + envelope.forecastCents;
+      final left = envelope.spendableCents - envelope.actualCents - matched;
+      amount = left > 0 ? left : 0;
+    } else {
+      final left = node.amountCents - descendantsMatched(node);
+      amount = left > 0 ? left : 0;
+    }
+    final anchor = isCurrent ? today : period.start;
+    if (!anchor.isBefore(generationEnd)) continue;
+    addPair(
+      anchor: anchor,
+      id: 'budget:${node.id}@${anchor.toIso8601String()}',
+      amountCents: amount,
+      title: node.title.isEmpty ? '预算' : node.title,
+    );
+  }
+
+  // 周期预算规则未来尚未物化的期次。
+  for (final rule in recurrenceView.activeRules) {
+    if (rule.direction != PlanBudgetDirection.outflow) continue;
+    if (rule.defaults.usage != PlanUsage.budget) continue;
+    final handled = handledStarts[rule.id] ?? const <DateTime>{};
+    for (final slot in planRecurrenceSlots(rule, generationEnd)) {
+      final start = planBudgetDay(slot.period.start);
+      if (handled.contains(start)) continue;
+      if (recurrenceView.isStoppedOn(rule.id, start)) continue;
+      final version = recurrenceView.versionAt(rule.id, start);
+      if (version == null) continue;
+      final isCurrent = slot.period.containsDay(today);
+      final anchor = isCurrent ? today : start;
+      if (anchor.isBefore(today)) continue;
+      if (!anchor.isBefore(generationEnd)) continue;
+      addPair(
+        anchor: anchor,
+        id: 'budget:rule:${rule.id}@${slot.key}',
+        amountCents: version.amountCents,
+        title: version.title.isEmpty ? '预算' : version.title,
+      );
+    }
+  }
 }
 
 void _addSavingEvents(
   List<_Ev> events, {
+  required PlanView? planView,
   required PlanningView planning,
   required Map<String, PlanFunding> fundingById,
   required DateTime today,
@@ -686,7 +859,9 @@ void _addSavingEvents(
   required List<SpendingSavingHint> hints,
 }) {
   for (final funding in planning.fundings) {
-    final plan = planning.planById(funding.planId);
+    final plan =
+        planView?.summaryById(funding.planId)?.plan ??
+        planning.planById(funding.planId);
     if (plan == null) continue;
     final periodic = plan.spec.periodicSaveCents;
     if (periodic == null) {

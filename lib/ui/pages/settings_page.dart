@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/money.dart';
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/account_prefs.dart';
@@ -8,6 +9,7 @@ import '../../application/usecases/page_extensions.dart';
 import '../../application/usecases/replay_wechat_transfers.dart';
 import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
+import '../../application/usecases/total_funds.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../ports/device_bridge.dart';
@@ -353,6 +355,12 @@ final class SettingsPage extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (!accountTrackingEnabled ||
+                      session!.view.accounts.isEmpty)
+                    _TotalFundsBaselineRow(
+                      session: session!,
+                      onChanged: onChanged,
+                    ),
                   if (accountTrackingEnabled)
                     _StatsBasisCard(
                       value: statsBasis,
@@ -1474,6 +1482,131 @@ final class _ValueChevron extends StatelessWidget {
         ),
         const Icon(Icons.chevron_right),
       ],
+    );
+  }
+}
+
+/// 用户级默认账户（总资金）的基线入口：只在没有账户时展示。
+final class _TotalFundsBaselineRow extends StatefulWidget {
+  const _TotalFundsBaselineRow({required this.session, this.onChanged});
+
+  final LedgerSession session;
+  final VoidCallback? onChanged;
+
+  @override
+  State<_TotalFundsBaselineRow> createState() => _TotalFundsBaselineRowState();
+}
+
+class _TotalFundsBaselineRowState extends State<_TotalFundsBaselineRow> {
+  bool _busy = false;
+
+  Future<void> _edit() async {
+    if (_busy) return;
+    final result = await showLedgerDialog<int>(
+      context: context,
+      builder: (_) => _TotalFundsBaselineDialog(
+        initialCents: widget.session.view.totalFundsBaselineCents,
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await SetTotalFundsBaselineUseCase(session: widget.session)(
+        amountCents: result,
+      );
+      widget.onChanged?.call();
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('总资金基线已更新')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('保存总资金基线失败：$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final baseline = widget.session.view.totalFundsBaselineCents;
+    return LedgerListTile(
+      key: const ValueKey('settings-total-funds-baseline'),
+      leading: const _SettingsIcon(
+        Icons.savings_outlined,
+        SettingsIconColors.teal,
+      ),
+      title: Text('总资金基线', style: theme.settingsCardTitle),
+      subtitle: const Text('资金追踪未启用时按基线 + 流水推算总资金'),
+      trailing: _ValueChevron('¥ ${Money(baseline)}'),
+      dense: true,
+      onTap: _busy ? null : _edit,
+    );
+  }
+}
+
+final class _TotalFundsBaselineDialog extends StatefulWidget {
+  const _TotalFundsBaselineDialog({required this.initialCents});
+
+  final int initialCents;
+
+  @override
+  State<_TotalFundsBaselineDialog> createState() =>
+      _TotalFundsBaselineDialogState();
+}
+
+class _TotalFundsBaselineDialogState
+    extends State<_TotalFundsBaselineDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: Money(widget.initialCents).toString(),
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final money = Money.tryParse(_controller.text);
+    if (money == null || money.cents < 0) {
+      setState(() => _error = '请输入有效的金额');
+      return;
+    }
+    Navigator.of(context).pop(money.cents);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LedgerFormDialog(
+      title: const Text('总资金基线'),
+      confirmLabel: '保存',
+      confirmKey: const ValueKey('total-funds-baseline-confirm'),
+      onConfirm: _submit,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('没有账户时，总资金 = 基线 + 基线之后的无账户流水。'),
+          TextField(
+            key: const ValueKey('total-funds-baseline-input'),
+            controller: _controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: '基线金额（元）',
+              prefixText: '¥ ',
+              errorText: _error,
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
     );
   }
 }

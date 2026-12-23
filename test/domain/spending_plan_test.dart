@@ -6,6 +6,7 @@ import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/advances.dart';
 import 'package:flowledger/application/usecases/plan.dart';
 import 'package:flowledger/application/usecases/planning.dart';
+import 'package:flowledger/application/usecases/total_funds.dart';
 import 'package:flowledger/domain/derivation_config.dart';
 import 'package:flowledger/domain/model/budget.dart';
 import 'package:flowledger/domain/model/draft.dart';
@@ -174,10 +175,19 @@ void main() {
     expect(hintOnly.savingHints.single.monthlyCents, greaterThan(0));
   });
 
-  test('SP-04 没有账户且未选计划：不给可支配金额，只提示原因', () async {
-    final (session, _) = await planningSession(
+  test('SP-04 没有账户且未选计划：按用户级默认账号（基线 + 流水）给出可支配金额', () async {
+    final (session, clock) = await planningSession(
       now: DateTime(2026, 12, 1, 12),
       config: const DerivationConfig(accountTrackingEnabled: false),
+    );
+    await SetTotalFundsBaselineUseCase(session: session)(amountCents: 300000);
+    clock.value = DateTime(2026, 12, 2, 12);
+    await AddTxnUseCase(session: session).call(
+      accountHint: null,
+      amountCents: 20000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 2, 12),
     );
 
     final view = session.spendingPlan(
@@ -185,10 +195,10 @@ void main() {
       rangeEnd: _dec31Exclusive,
     );
 
-    expect(view.anchorKind, SpendingAnchorKind.unavailable);
-    expect(view.maxSpendableCents, isNull);
-    expect(view.unavailableReason, isNotNull);
-    expect(view.maxSpendableOn(DateTime(2026, 12, 1)), isNull);
+    expect(view.anchorKind, SpendingAnchorKind.account);
+    expect(view.poolCents, 280000);
+    expect(view.maxSpendableCents, 280000);
+    expect(view.unavailableReason, isNull);
   });
 
   test('SP-05 选在计划下规划：起点 = 计划额度 − 已花，成员支出从池里扣', () async {
