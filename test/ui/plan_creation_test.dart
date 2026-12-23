@@ -596,4 +596,40 @@ void main() {
     await tapNode(tester, planId);
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
   });
+
+  testWidgets('新建支出预算超出收入负债比上限时先确认，确认后仍可保存', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await pumpRules(tester, session);
+    await openCreate(
+      tester,
+      'plan-create-expensePlan',
+      typeKey: 'expense-plan-create-budget',
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('expense-plan-title')),
+      '超前消费预算',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('expense-plan-amount')),
+      '1000',
+    );
+    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
+    await tester.pumpAndSettle();
+
+    // 没有收入计划与实际收入，任何缺口都算超出上限，先弹出确认。
+    expect(find.text('超出收入负债比上限'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('income-leverage-rebalance')),
+      findsOneWidget,
+    );
+    expect(session.budgetNow.envelopes, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('income-leverage-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(session.budgetNow.envelopes, hasLength(1));
+    expect(session.budgetNow.envelopes.single.allocatedCents, 100000);
+    expect(find.text('超前消费预算'), findsOneWidget);
+  });
 }

@@ -664,4 +664,38 @@ void main() {
     expect(session.view.totalFundsCents, 123456);
     expect(find.text('¥ 1234.56'), findsOneWidget);
   });
+
+  testWidgets('设置里可以修改收入负债比上限', (tester) async {
+    tester.view.physicalSize = const Size(1600, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final session = await emptyLedgerSession();
+    await tester.pumpWidget(
+      settings(
+        showMaintenance: false,
+        session: session,
+        accountTrackingEnabled: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const ValueKey('settings-income-leverage-limit'));
+    await scrollToSettingsRow(tester, row);
+    expect(session.view.incomeLeverageLimitPercent, 20);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('income-leverage-limit-input')),
+      '35',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('income-leverage-limit-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(session.view.incomeLeverageLimitPercent, 35);
+    expect(find.text('35%'), findsOneWidget);
+  });
 }
