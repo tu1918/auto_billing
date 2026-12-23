@@ -53,6 +53,7 @@ final class RecurringEventEditorPage extends StatefulWidget {
 class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
   final _titleController = TextEditingController();
   final _amountController = TextEditingController();
+  final _baselineController = TextEditingController();
   final _intervalController = TextEditingController(text: '1');
   late final TextEditingController _firstController;
   late final TextEditingController _endController;
@@ -99,6 +100,9 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
       }
       _end = rule.endingOn;
       _categoryId = rule.defaults.categoryId;
+      if (rule.defaults.baselineCents case final baseline?) {
+        _baselineController.text = Money(baseline).toString();
+      }
     } else {
       final start = widget.initialPeriod.start;
       _first = start.isAfter(_today) ? start : _today;
@@ -113,6 +117,7 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
   void dispose() {
     _titleController.dispose();
     _amountController.dispose();
+    _baselineController.dispose();
     _intervalController.dispose();
     _firstController.dispose();
     _endController.dispose();
@@ -144,6 +149,7 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
         windowDays: rule.defaults.windowDays,
         sourceTxnId: rule.defaults.sourceTxnId,
         savingPlan: rule.defaults.savingPlan,
+        baselineCents: _baselineForSave,
       );
 
   /// 新规则要接着生成的期数：原上限减去 [_first] 之前已经发生的期次。
@@ -205,6 +211,13 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
     setState(() => _categoryId = choice.clear ? null : choice.id);
   }
 
+  /// 只有收入方向才有基准金额；支出清空。
+  int? get _baselineForSave {
+    if (_direction != PlanBudgetDirection.inflow) return null;
+    final money = Money.tryParse(_baselineController.text);
+    return money != null && money.cents > 0 ? money.cents : null;
+  }
+
   Future<void> _save() async {
     if (_busy) return;
     final title = _titleController.text.trim();
@@ -222,6 +235,11 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
       _error('结束日不能早于首次发生日');
       return;
     }
+    final baseline = _baselineForSave;
+    if (baseline != null && baseline > money.cents) {
+      _error('基准金额不能高于每次金额');
+      return;
+    }
 
     setState(() => _busy = true);
     try {
@@ -237,6 +255,7 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
           firstDate: _first,
           endingOn: _end,
           categoryId: _categoryId,
+          baselineCents: baseline,
         );
       } else {
         final remaining = _remainingOccurrences(current);
@@ -451,6 +470,20 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
                       prefixText: '¥ ',
                     ),
                   ),
+                  if (_direction == PlanBudgetDirection.inflow) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const ValueKey('recurring-event-baseline'),
+                      controller: _baselineController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: '基准金额（用于分配规划，可不填）',
+                        prefixText: '¥ ',
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     children: [

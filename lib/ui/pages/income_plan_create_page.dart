@@ -44,6 +44,7 @@ final class IncomeOneOffCreatePage extends StatefulWidget {
 class _IncomeOneOffCreatePageState extends State<IncomeOneOffCreatePage> {
   final _titleController = TextEditingController();
   final _amountController = TextEditingController();
+  final _baselineController = TextEditingController();
   late final TextEditingController _dateController;
   late DateTime _date;
   bool _busy = false;
@@ -62,6 +63,7 @@ class _IncomeOneOffCreatePageState extends State<IncomeOneOffCreatePage> {
   void dispose() {
     _titleController.dispose();
     _amountController.dispose();
+    _baselineController.dispose();
     _dateController.dispose();
     super.dispose();
   }
@@ -89,6 +91,14 @@ class _IncomeOneOffCreatePageState extends State<IncomeOneOffCreatePage> {
       _error('请填写名称和大于 0 的金额');
       return;
     }
+    final baseline = Money.tryParse(_baselineController.text);
+    final baselineCents = baseline != null && baseline.cents > 0
+        ? baseline.cents
+        : null;
+    if (baselineCents != null && baselineCents > money.cents) {
+      _error('基准金额不能高于金额');
+      return;
+    }
     setState(() => _busy = true);
     try {
       await createUnifiedIncomePlan(
@@ -96,6 +106,7 @@ class _IncomeOneOffCreatePageState extends State<IncomeOneOffCreatePage> {
         title: title,
         amountCents: money.cents,
         day: _date,
+        baselineCents: baselineCents,
       );
       widget.onChanged?.call();
       if (mounted) Navigator.of(context).pop(true);
@@ -159,6 +170,18 @@ class _IncomeOneOffCreatePageState extends State<IncomeOneOffCreatePage> {
                     ),
                     decoration: const InputDecoration(
                       labelText: '金额',
+                      prefixText: '¥ ',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const ValueKey('income-plan-baseline'),
+                    controller: _baselineController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: '基准金额（用于分配规划，可不填）',
                       prefixText: '¥ ',
                     ),
                   ),

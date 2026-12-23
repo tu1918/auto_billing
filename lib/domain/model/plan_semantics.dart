@@ -55,6 +55,7 @@ final class PlanSemantics {
     this.sourceTxnId,
     this.servesBudgetId,
     this.savingPlan = false,
+    this.baselineCents,
   });
 
   final String nodeId;
@@ -84,6 +85,10 @@ final class PlanSemantics {
   /// 无目标的存钱计划；用于把周期存钱从普通收支中区分出来。
   final bool savingPlan;
 
+  /// 收入计划的基准金额：分配规划只按它计算预期收入。
+  /// 为空表示沿用计划金额本身；收入目标（`amountCents`）只作期望值展示。
+  final int? baselineCents;
+
   Map<String, Object?> toJson() => {
     'nodeId': nodeId,
     if (categoryId != null) 'categoryId': categoryId,
@@ -107,6 +112,7 @@ final class PlanSemantics {
     if (sourceTxnId != null) 'sourceTxnId': sourceTxnId,
     if (servesBudgetId != null) 'servesBudgetId': servesBudgetId,
     if (savingPlan) 'savingPlan': true,
+    if (baselineCents != null) 'baselineCents': baselineCents,
   };
 
   factory PlanSemantics.fromJson(Map<String, Object?> json) => PlanSemantics(
@@ -139,6 +145,7 @@ final class PlanSemantics {
     sourceTxnId: json['sourceTxnId'] as String?,
     servesBudgetId: json['servesBudgetId'] as String?,
     savingPlan: json['savingPlan'] as bool? ?? false,
+    baselineCents: json['baselineCents'] as int?,
   );
 }
 
@@ -166,6 +173,7 @@ final class ConfigurePlanSemantics {
     this.sourceTxnId,
     this.servesBudgetId,
     this.savingPlan = false,
+    this.baselineCents,
   });
 
   final String nodeId;
@@ -190,6 +198,9 @@ final class ConfigurePlanSemantics {
   final String? sourceTxnId;
   final String? servesBudgetId;
   final bool savingPlan;
+
+  /// 收入计划的基准金额；为空表示不设置基准。
+  final int? baselineCents;
 }
 
 final class PlanSemanticsView {

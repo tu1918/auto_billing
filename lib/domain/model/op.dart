@@ -10,6 +10,7 @@ import 'plan.dart';
 import 'plan_budget.dart';
 import 'plan_semantics.dart';
 import 'plan_saving.dart';
+import 'pool_deficit.dart';
 import 'plan_recurrence.dart';
 import 'plan_funding.dart';
 import 'internal_loan.dart';
@@ -117,6 +118,7 @@ enum OpKind {
   fundingAllocationRevoked,
   totalFundsBaselineSet,
   incomeLeverageLimitSet,
+  poolDeficitHandled,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -275,6 +277,7 @@ sealed class Op {
       ),
       OpKind.totalFundsBaselineSet => TotalFundsBaselineSet.fromJson(json),
       OpKind.incomeLeverageLimitSet => IncomeLeverageLimitSet.fromJson(json),
+      OpKind.poolDeficitHandled => PoolDeficitHandled.fromJson(json),
     };
   }
 }
@@ -3638,5 +3641,52 @@ final class IncomeLeverageLimitSet extends Op {
         deviceId: json['deviceId']! as String,
         recordedAt: _time(json, 'recordedAt'),
         percent: json['percent']! as int,
+      );
+}
+
+/// 上一个结账周期超额消耗资金池的处理决定：安排补回（生成补回目标）或暂不补回。
+final class PoolDeficitHandled extends Op {
+  const PoolDeficitHandled({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.periodMonth,
+    required this.deficitCents,
+    required this.mode,
+    this.goalId,
+    this.installments,
+  });
+
+  /// 结账周期，`YYYY-MM`。
+  final String periodMonth;
+  final int deficitCents;
+  final PoolDeficitMode mode;
+  final String? goalId;
+  final int? installments;
+
+  @override
+  OpKind get kind => OpKind.poolDeficitHandled;
+
+  @override
+  Map<String, Object?> fields() => {
+    'periodMonth': periodMonth,
+    'deficitCents': deficitCents,
+    'mode': mode.name,
+    if (goalId != null) 'goalId': goalId,
+    if (installments != null) 'installments': installments,
+  };
+
+  factory PoolDeficitHandled.fromJson(Map<String, Object?> json) =>
+      PoolDeficitHandled(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        periodMonth: json['periodMonth']! as String,
+        deficitCents: json['deficitCents']! as int,
+        mode:
+            PoolDeficitMode.values.asNameMap()[json['mode']] ??
+            PoolDeficitMode.dismissed,
+        goalId: json['goalId'] as String?,
+        installments: json['installments'] as int?,
       );
 }
