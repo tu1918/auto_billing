@@ -36,24 +36,19 @@ SpendingGuidance deriveSpendingGuidance({
     );
   }
 
-  final GuidanceValue freeFunds;
-  if (!accountTrackingEnabled) {
-    freeFunds = const GuidanceValue.unknown();
-  } else {
-    final saved = planning.fundings.fold<int>(
-      0,
-      (sum, funding) => sum + funding.savedCents,
-    );
-    final allocations = remainingFreeFundsReservations(
-      evidence: evidence,
-      ledger: ledger,
-      planning: planning,
-      at: at,
-    ).values.fold<int>(0, (sum, cents) => sum + cents);
-    freeFunds = GuidanceValue.value(
-      math.max(0, ledger.assetsCents - saved - allocations),
-    );
-  }
+  final saved = planning.fundings.fold<int>(
+    0,
+    (sum, funding) => sum + funding.savedCents,
+  );
+  final allocations = remainingFreeFundsReservations(
+    evidence: evidence,
+    ledger: ledger,
+    planning: planning,
+    at: at,
+  ).values.fold<int>(0, (sum, cents) => sum + cents);
+  final freeFunds = GuidanceValue.value(
+    math.max(0, ledger.totalFundsCents - saved - allocations),
+  );
 
   final usableNow = switch ((freeFunds.state, totalAllowance.state)) {
     (GuidanceValueState.unknown, _) => const GuidanceValue.unknown(),

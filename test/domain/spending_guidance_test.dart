@@ -33,7 +33,7 @@ void main() {
     expect(guidance.usableNow.cents, 50000);
   });
 
-  test('没有账户数据时可用资金保持未知，不伪造为零', () async {
+  test('没有账户时按用户级默认账号（基线 + 流水）推算可用资金', () async {
     final (session, _) = await planningSession();
     await claimBudget(session, 50000);
     await session.setAccountTrackingEnabled(false);
@@ -41,8 +41,9 @@ void main() {
     final guidance = session.spendingGuidance;
 
     expect(guidance.totalAllowance.state, GuidanceValueState.value);
-    expect(guidance.freeFunds.state, GuidanceValueState.unknown);
-    expect(guidance.usableNow.state, GuidanceValueState.unknown);
+    expect(guidance.freeFunds.state, GuidanceValueState.value);
+    expect(guidance.freeFunds.cents, 0);
+    expect(guidance.usableNow.cents, 0);
   });
 
   test('预算和资金都有值时取两者中较小的约束', () async {

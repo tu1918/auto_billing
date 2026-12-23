@@ -368,6 +368,7 @@ LedgerView derive(
   final confirmedGroups = <List<String>>[];
   final rejectedId = <String>{};
   final adjustments = <AdjustmentAdded>[];
+  TotalFundsBaselineSet? fundsBaseline;
   final borrowedOps = <Borrowed>[];
   final repayOps = <BorrowRepaid>[];
   final manualTxns = <TxnAdded>[];
@@ -416,6 +417,8 @@ LedgerView derive(
         rejectedId.addAll(decision.txnIds);
       case AdjustmentAdded():
         adjustments.add(decision);
+      case TotalFundsBaselineSet():
+        fundsBaseline = decision;
       case Borrowed():
         borrowedOps.add(decision);
       case BorrowRepaid():
@@ -2103,6 +2106,11 @@ LedgerView derive(
     ),
     balancesCents: accountTracking ? balances : const {},
     netInvestedCents: accountTracking ? netInvested : const {},
+    totalFundsBaselineCents: fundsBaseline?.amountCents ?? 0,
+    totalFundsBaselineAt:
+        fundsBaseline == null
+            ? null
+            : (fundsBaseline.occurredOn ?? fundsBaseline.recordedAt),
     categories: categoryTree,
     parties: partyBook,
     paths: pathMatch.paths,

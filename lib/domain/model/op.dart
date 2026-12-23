@@ -114,6 +114,7 @@ enum OpKind {
   planMigrationLinkRecorded,
   fundingAllocationCreated,
   fundingAllocationRevoked,
+  totalFundsBaselineSet,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -270,6 +271,7 @@ sealed class Op {
       OpKind.fundingAllocationRevoked => FundingAllocationRevoked.fromJson(
         json,
       ),
+      OpKind.totalFundsBaselineSet => TotalFundsBaselineSet.fromJson(json),
     };
   }
 }
@@ -3536,5 +3538,42 @@ final class FundingAllocationRevoked extends Op {
         recordedAt: _time(json, 'recordedAt'),
         allocationId: json['allocationId']! as String,
         effectiveFrom: _time(json, 'effectiveFrom'),
+      );
+}
+
+/// 用户级默认账户（总资金）的期初基线。
+///
+/// 没有账户时，总资金 = 基线 + 基线生效时刻之后的无账户流水。时间取
+/// [occurredOn]，缺省用记录时刻，与账户期初余额的锚点语义一致。
+final class TotalFundsBaselineSet extends Op {
+  const TotalFundsBaselineSet({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.amountCents,
+    this.occurredOn,
+  });
+
+  final int amountCents;
+  final DateTime? occurredOn;
+
+  @override
+  OpKind get kind => OpKind.totalFundsBaselineSet;
+
+  @override
+  Map<String, Object?> fields() => {
+    'amountCents': amountCents,
+    if (occurredOn != null) 'occurredOn': occurredOn!.toIso8601String(),
+  };
+
+  factory TotalFundsBaselineSet.fromJson(Map<String, Object?> json) =>
+      TotalFundsBaselineSet(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        amountCents: json['amountCents']! as int,
+        occurredOn: json['occurredOn'] == null
+            ? null
+            : _time(json, 'occurredOn'),
       );
 }
