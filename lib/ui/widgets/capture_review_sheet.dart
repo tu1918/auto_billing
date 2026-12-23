@@ -15,8 +15,6 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
 import '../../application/usecases/plan_funding.dart';
-import '../../domain/model/budget.dart';
-import '../../domain/model/budget_view.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
@@ -24,7 +22,6 @@ import '../../domain/model/planning.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import 'account_picker.dart';
-import 'ledger_dropdown.dart';
 import 'ledger_glass_button.dart';
 import 'ledger_glass_card.dart';
 import 'ledger_undo_snackbar.dart';
@@ -460,8 +457,6 @@ final class _CaptureReviewCard extends StatefulWidget {
 }
 
 class _CaptureReviewCardState extends State<_CaptureReviewCard> {
-  static const _unselectedBudget = '__unselected-budget__';
-
   late final TextEditingController _counterparty = TextEditingController(
     text: widget.txn.counterparty,
   );
@@ -682,51 +677,6 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     _ => null,
   };
 
-  PlanDirection get _budgetDirection => switch (_flow) {
-    FlowKind.income || FlowKind.yieldIncome => PlanDirection.inflow,
-    FlowKind.expense => PlanDirection.outflow,
-    _ =>
-      widget.txn.direction == Direction.inflow
-          ? PlanDirection.inflow
-          : PlanDirection.outflow,
-  };
-
-  /// 预算和流水之间当前用类目归属建立关系。这里只列与方向一致的类目预算；
-  /// 选择预算就是把这笔流水归到该预算的类目范围。
-  List<BudgetEnvelope> get _budgetOptions {
-    final tree = _sheet.session.view.categories;
-    final options = <BudgetEnvelope>[];
-    final seen = <String>{};
-    for (final envelope in _sheet.session.budgetNow.envelopes) {
-      final categoryId = envelope.categoryId;
-      if (envelope.direction != _budgetDirection) continue;
-      if (envelope.scope != BudgetScope.category ||
-          categoryId == null ||
-          !seen.add(categoryId)) {
-        continue;
-      }
-      final node = tree.byId(categoryId);
-      if (node == null || node.kind != _categoryKind) continue;
-      options.add(envelope);
-    }
-    return options;
-  }
-
-  String? get _matchedBudgetCategoryId {
-    final tree = _sheet.session.view.categories;
-    for (final envelope in _budgetOptions) {
-      final budgetId = envelope.categoryId;
-      if (budgetId == null) continue;
-      var current = tree.byId(_categoryId);
-      final seen = <String>{};
-      while (current != null && seen.add(current.id)) {
-        if (current.id == budgetId) return budgetId;
-        current = tree.byId(current.parentId);
-      }
-    }
-    return null;
-  }
-
   Future<void> _pickClassification() async {
     if (_saving) return;
     final choice = await showTxnClassificationChoice(
@@ -767,14 +717,6 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  void _selectBudget(String? value) {
-    if (value == null || value == _unselectedBudget) return;
-    final tree = _sheet.session.view.categories;
-    final node = tree.byId(value);
-    if (node == null || node.kind != _categoryKind) return;
-    setState(() => _categoryId = value);
   }
 
   Future<void> _editAmount() async {
@@ -1284,34 +1226,6 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                   ],
                 ),
               ),
-              if (categoryKind != null) ...[
-                const SizedBox(height: 12),
-                LedgerSelect<String?>(
-                  key: ValueKey('capture-review-budget-${txn.id}'),
-                  initialValue: _matchedBudgetCategoryId ?? _unselectedBudget,
-                  items: [
-                    for (final envelope in _budgetOptions)
-                      if (envelope.categoryId != null)
-                        LedgerSelectItem(
-                          value: envelope.categoryId!,
-                          label:
-                              sheet.session.view.categories.pathOf(
-                                envelope.categoryId,
-                              ) ??
-                              '预算类目',
-                        ),
-                    const LedgerSelectItem(
-                      value: _unselectedBudget,
-                      label: '计入总预算',
-                    ),
-                  ],
-                  onChanged: _selectBudget,
-                  decoration: const InputDecoration(
-                    labelText: '预算',
-                    prefixIcon: Icon(Icons.savings_outlined),
-                  ),
-                ),
-              ],
               if (_flow == FlowKind.income || _flow == FlowKind.expense) ...[
                 const SizedBox(height: 12),
                 OutlinedButton(
