@@ -50,8 +50,16 @@ void main() {
     await _pumpRules(tester, session, PlanRuleCategory.allocation);
 
     expect(find.textContaining('已停止'), findsOneWidget);
-    // 已停止的规则行仍可点开编辑。
+    // 点规则行先看详情；编辑收在详情页的「更多操作 → 编辑」里。
     await tester.tap(find.byKey(ValueKey('rule-$ruleId')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('recurring-rule-detail-page')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('recurring-rule-detail-edit')));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('recurring-event-stopped-hint')),
@@ -196,5 +204,66 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('expense-plan-delete')), findsOneWidget);
+  });
+
+  testWidgets('周期规则详情把具体期次列成卡片，未开始写开始时间、进行中与未完成写结束时间', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
+    final ruleId = await createRecurringActivity(
+      session: session,
+      title: '房租',
+      direction: PlanBudgetDirection.outflow,
+      amountCents: 300000,
+      unit: PlanRecurrenceUnit.month,
+      interval: 1,
+      firstDate: DateTime(2026, 11, 15),
+      endingOn: DateTime(2027, 3, 15),
+    );
+    await _pumpRules(tester, session, PlanRuleCategory.allocation);
+    await tester.tap(find.byKey(ValueKey('rule-$ruleId')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('recurring-rule-detail-page')),
+      findsOneWidget,
+    );
+    // 起止时间来自规则锚点与结束日；下一次是当前期之后的 1 月那一期。
+    expect(find.textContaining('2026.11.15 ~ 2027.03.15'), findsOneWidget);
+    expect(find.textContaining('2027.01.15 · '), findsOneWidget);
+    expect(find.text('进行中'), findsWidgets);
+    // 未完成 1 期（11.15 那一期）；物化到一年后的 5 期里只列 3 张卡片：
+    // 未完成、进行中、最近一期未开始。
+    expect(find.text('1 期未完成'), findsOneWidget);
+    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
+    expect(occurrences, hasLength(5));
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'recurring-rule-detail-occurrence-',
+            ) &&
+            !(widget.key! as ValueKey<String>).value.contains(
+              'recurring-rule-detail-occurrence-time-',
+            ),
+      ),
+      findsNWidgets(3),
+    );
+    expect(
+      find.byKey(
+        ValueKey('recurring-rule-detail-occurrence-${occurrences[0].key}'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('结束 2026.12.14'), findsOneWidget);
+    expect(find.text('结束 2027.01.14'), findsOneWidget);
+    final upcoming = find.text('开始 2027.01.15');
+    await tester.scrollUntilVisible(
+      upcoming,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(upcoming, findsOneWidget);
+    // 更远的未开始期次不铺出来。
+    expect(find.text('开始 2027.02.15'), findsNothing);
   });
 }

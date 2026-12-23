@@ -11,13 +11,14 @@ import '../adapters/party_schedule_plan_adapter.dart';
 import '../theme/page_themes.dart';
 import 'party_schedule_dialog.dart';
 
-/// 待入账卡片里点「核销」后的完整流程：
+/// 流水上点「核销」后的完整流程（待入账卡片与流水详情共用）：
 /// 选对象 → 校验金额 → 金额小于欠款时按对象支持的还款方式选 → 写入核销。
 ///
 /// 收入核销待收：不区分超出 / 不足，按未收余额封顶记收回，差额留在对象页
-/// 手动结清。支出核销待还：金额等于实际欠款直接核销；金额小于欠款才需要选
-/// 部分还款或分期；超出待还金额直接拒绝。
-Future<bool> runCaptureTxnWriteOff(
+/// 手动结清；支出核销待还：金额等于实际欠款直接核销；金额小于欠款才需要选
+/// 部分还款或分期；超出待还金额直接拒绝。计划期次 / 待收待还节点同样走这里，
+/// 只写计划结算记录。
+Future<bool> runTxnWriteOff(
   BuildContext context, {
   required LedgerSession session,
   required String txnId,
@@ -26,7 +27,9 @@ Future<bool> runCaptureTxnWriteOff(
 }) async {
   final targets = writeOffTargets(
     session,
-    direction: income ? WriteOffDirection.receivable : WriteOffDirection.payable,
+    direction: income
+        ? WriteOffDirection.receivable
+        : WriteOffDirection.payable,
   );
   if (targets.isEmpty) {
     _snack(context, income ? '没有可核销的待收对象' : '没有可核销的待还对象');
@@ -60,10 +63,7 @@ Future<bool> runCaptureTxnWriteOff(
   }
 
   if (amountCents > picked.outstandingCents) {
-    _snack(
-      context,
-      '超出待还金额 ¥ ${Money(picked.outstandingCents)}，不能核销',
-    );
+    _snack(context, '超出待还金额 ¥ ${Money(picked.outstandingCents)}，不能核销');
     return false;
   }
 
@@ -90,8 +90,7 @@ Future<bool> runCaptureTxnWriteOff(
 
   PartyScheduleDraft? schedule;
   String? schedulePartyId;
-  if (method == RepaymentMethod.installment &&
-      picked is WriteOffBorrowTarget) {
+  if (method == RepaymentMethod.installment && picked is WriteOffBorrowTarget) {
     final remaining = picked.outstandingCents - amountCents;
     final draft = await showPartyScheduleDialog(
       context,
@@ -99,17 +98,15 @@ Future<bool> runCaptureTxnWriteOff(
       today: session.now,
       initialStart: _nextMonthSameDay(session.now),
       initialAmountCents: remaining,
-      helperText: '本次先核销 ¥ ${Money(amountCents)}，剩余未结 ¥ ${Money(remaining)} '
+      helperText:
+          '本次先核销 ¥ ${Money(amountCents)}，剩余未结 ¥ ${Money(remaining)} '
           '会按下面的排期在「${picked.title}」名下生成还款期次。',
     );
     if (draft == null || !context.mounted) return false;
     schedule = draft;
     final partyName = picked.borrow.externalParty?.trim() ?? '';
     if (partyName.isNotEmpty) {
-      schedulePartyId = await _ensurePartyId(
-        session: session,
-        name: partyName,
-      );
+      schedulePartyId = await _ensurePartyId(session: session, name: partyName);
     }
     if (!context.mounted) return false;
     if (schedulePartyId == null) {
@@ -234,14 +231,18 @@ Future<WriteOffTarget?> showWriteOffTargetPicker(
                     for (final target in targets)
                       ListTile(
                         key: ValueKey('write-off-target-${target.id}'),
-                        leading: Icon(
-                          target is WriteOffCreditProductTarget
-                              ? Icons.credit_card_outlined
-                              : income
-                              ? Icons.call_received_outlined
-                              : Icons.assignment_return_outlined,
-                          color: colors.onSurfaceVariant,
-                        ),
+                        leading: Icon(switch (target) {
+                          WriteOffCreditProductTarget() =>
+                            Icons.credit_card_outlined,
+                          WriteOffPlanTarget(:final isRecurring) =>
+                            isRecurring
+                                ? Icons.event_repeat_outlined
+                                : Icons.event_note_outlined,
+                          WriteOffBorrowTarget() =>
+                            income
+                                ? Icons.call_received_outlined
+                                : Icons.assignment_return_outlined,
+                        }, color: colors.onSurfaceVariant),
                         title: Text(target.title),
                         subtitle: Text(_targetSubtitle(target)),
                         trailing: Text(
@@ -341,6 +342,14 @@ String _targetSubtitle(WriteOffTarget target) {
       parts.add('$openOccurrences 期未结');
       final dueDay = profile.dueDay;
       if (dueDay != null) parts.add('每月 $dueDay 日还款');
+    case WriteOffPlanTarget(:final node, :final isRecurring):
+      final end = node.period.end;
+      parts.add(
+        end == null
+            ? '${_shortDate(node.period.start)} 起'
+            : '${_shortDate(node.period.start)} ~ ${_shortDate(end)}',
+      );
+      parts.add(isRecurring ? '周期期次' : '待收待还');
   }
   return parts.join(' · ');
 }

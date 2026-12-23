@@ -18,6 +18,7 @@ import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/plan_create_tray.dart';
 import 'recurring_event_editor_page.dart';
+import 'recurring_rule_detail_page.dart';
 
 /// 周期管理：工资、房租、订阅等重复收支的规则列表。
 final class RecurringManagementView extends StatefulWidget {
@@ -44,6 +45,22 @@ final class RecurringManagementView extends StatefulWidget {
 class _RecurringManagementViewState extends State<RecurringManagementView> {
   ReportPeriod get _period =>
       ReportPeriod.covering(widget.session.now, ReportPeriodUnit.month);
+
+  /// 点规则行先看详情；编辑收在详情页的「更多操作 → 编辑」里。
+  Future<void> _openRuleDetail(String ruleId) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => RecurringRuleDetailPage(
+          session: widget.session,
+          ruleId: ruleId,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
+  }
 
   Future<void> _openEditor({
     String? ruleId,
@@ -170,7 +187,7 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    onTap: () => _openEditor(ruleId: rule.id),
+                    onTap: () => _openRuleDetail(rule.id),
                   ),
                 ],
               ],

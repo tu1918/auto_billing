@@ -119,6 +119,14 @@ void main() {
 
     await tester.tap(find.byKey(ValueKey('plan-rule-$ruleId')));
     await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('recurring-rule-detail-page')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('recurring-rule-detail-edit')));
+    await tester.pumpAndSettle();
     expect(find.text('编辑周期事件'), findsOneWidget);
 
     await tester.enterText(

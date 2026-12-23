@@ -23,7 +23,7 @@ import 'expense_plan_editor_page.dart';
 import '../adapters/plan_editor_plan_adapter.dart';
 import 'plan_editor_page.dart';
 import 'plan_node_detail_page.dart';
-import 'recurring_event_editor_page.dart';
+import 'recurring_rule_detail_page.dart';
 
 String _planPeriodText(PlanBudgetNode node) {
   final start = node.period.start;
@@ -235,12 +235,11 @@ class _PlanManagementViewState extends State<PlanManagementView>
     return groups;
   }
 
-  Future<void> _editRule(PlanRecurrenceRule rule) async {
+  Future<void> _openRuleDetail(PlanRecurrenceRule rule) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => RecurringEventEditorPage(
+        builder: (_) => RecurringRuleDetailPage(
           session: widget.session,
-          initialPeriod: _period,
           ruleId: rule.id,
           onChanged: widget.onChanged,
         ),
@@ -338,7 +337,6 @@ class _PlanManagementViewState extends State<PlanManagementView>
     );
     // 规则本身的编辑只对收支活动规则开放；预算规则有自己的修订入口。
     // 已停止的规则同样可点开编辑（保存即重启）或删除，不再是死行。
-    final editable = rule.defaults.usage == PlanUsage.detail;
     void toggle() => setState(() {
       if (!_expandedRules.remove(rule.id)) _expandedRules.add(rule.id);
     });
@@ -387,8 +385,8 @@ class _PlanManagementViewState extends State<PlanManagementView>
               ),
             ],
           ),
-          // 点规则行是改规则（只影响未生成期次）；展开各期由右侧箭头负责。
-          onTap: editable ? () => _editRule(rule) : toggle,
+          // 点规则行先看详情；编辑收在详情页的「更多操作 → 编辑」里。展开各期由右侧箭头负责。
+          onTap: () => _openRuleDetail(rule),
         ),
         if (expanded)
           for (final (node, depth) in childRows) ...[

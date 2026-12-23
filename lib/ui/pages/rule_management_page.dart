@@ -13,6 +13,7 @@ import '../../domain/model/pool_deficit.dart';
 import '../../domain/model/tray_page.dart';
 import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
+import '../planning/plan_editor_route.dart';
 import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
@@ -33,6 +34,7 @@ import 'expense_plan_editor_page.dart';
 import 'plan_editor_page.dart';
 import 'plan_node_detail_page.dart';
 import 'recurring_event_editor_page.dart';
+import 'recurring_rule_detail_page.dart';
 
 /// 计划规则三页里的「收入」与「分配」。
 ///
@@ -60,17 +62,6 @@ int _byStartThenTitle(PlanBudgetNode a, PlanBudgetNode b) {
 int _byRuleAnchorThenTitle(PlanRecurrenceRule a, PlanRecurrenceRule b) {
   final byAnchor = a.anchorDate.compareTo(b.anchorDate);
   return byAnchor != 0 ? byAnchor : a.title.compareTo(b.title);
-}
-
-/// 攒钱语义：目标型、每月留存、无目标存钱、伴生攒钱，方向虽然是流入，
-/// 但归分配页，不算收入规则。
-bool _isSavingPolicy(PlanSemantics? policy) {
-  if (policy == null) return false;
-  return policy.savingPlan ||
-      policy.usage == PlanUsage.goal ||
-      policy.periodicSaveCents != null ||
-      policy.goalTargetCents != null ||
-      policy.servesBudgetId != null;
 }
 
 bool _isDueRule(PlanRecurrenceRule rule) =>
@@ -135,7 +126,8 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         title: const Text('上期超额消耗了资金池'),
         confirmLabel: '下期一次性补回',
         confirmKey: const ValueKey('pool-deficit-one-off'),
-        onConfirm: () => Navigator.of(dialogContext).pop(PoolDeficitMode.oneOff),
+        onConfirm: () =>
+            Navigator.of(dialogContext).pop(PoolDeficitMode.oneOff),
         contentWidth: 400,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -153,16 +145,16 @@ class _PlanRulesViewState extends State<PlanRulesView> {
               children: [
                 TextButton(
                   key: const ValueKey('pool-deficit-installment'),
-                  onPressed: () => Navigator.of(
-                    dialogContext,
-                  ).pop(PoolDeficitMode.installment),
+                  onPressed: () =>
+                      Navigator.of(dialogContext)
+                          .pop(PoolDeficitMode.installment),
                   child: const Text('分 3 期慢慢补回'),
                 ),
                 TextButton(
                   key: const ValueKey('pool-deficit-dismiss'),
-                  onPressed: () => Navigator.of(
-                    dialogContext,
-                  ).pop(PoolDeficitMode.dismissed),
+                  onPressed: () =>
+                      Navigator.of(dialogContext)
+                          .pop(PoolDeficitMode.dismissed),
                   child: const Text('暂不补回'),
                 ),
               ],
@@ -177,15 +169,13 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       if (!mounted) return;
       await _afterChange();
       if (mode != PoolDeficitMode.dismissed) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已生成资金池补回目标')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('已生成资金池补回目标')));
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('保存失败：$error')));
     }
   }
 
@@ -201,6 +191,17 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     if (changed == true) await _afterChange();
   }
 
+  /// 点周期规则行先看详情：进行中、未完成、下一次与起止时间；编辑在「更多操作」里。
+  Future<void> _openRuleDetail(PlanRecurrenceRule rule) async {
+    await _pushEditor(
+      RecurringRuleDetailPage(
+        session: widget.session,
+        ruleId: rule.id,
+        onChanged: widget.onChanged,
+      ),
+    );
+  }
+
   Future<void> _editRule(PlanRecurrenceRule rule) async {
     await _pushEditor(
       RecurringEventEditorPage(
@@ -212,37 +213,8 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     );
   }
 
+  /// 点计划卡片是查看详情。
   Future<void> _openNode(PlanBudgetNode node) async {
-    final policy = widget.session.planSemantics.of(node.id);
-    final view = widget.session.planBudgetView;
-    final isRoot = node.parentId == null || view.byId(node.parentId!) == null;
-    if (isRoot &&
-        node.direction == PlanBudgetDirection.outflow &&
-        (policy?.usage == PlanUsage.budget ||
-            policy?.usage == PlanUsage.goal)) {
-      await _pushEditor(
-        ExpensePlanEditorPage(
-          session: widget.session,
-          initialPeriod: _period,
-          nodeId: node.id,
-          onChanged: widget.onChanged,
-        ),
-      );
-      return;
-    }
-    if (isRoot &&
-        node.direction == PlanBudgetDirection.inflow &&
-        _isSavingPolicy(policy)) {
-      await _pushEditor(
-        PlanEditorPage(
-          session: widget.session,
-          initialPeriod: _period,
-          planId: node.id,
-          onChanged: widget.onChanged,
-        ),
-      );
-      return;
-    }
     await _pushEditor(
       PlanNodeDetailPage(
         session: widget.session,
@@ -250,6 +222,22 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         onChanged: widget.onChanged,
       ),
     );
+  }
+
+  /// 编辑页面收在「更多操作 → 编辑」里：攒钱计划走攒钱编辑器，顶层支出预算 /
+  /// 支出目标走支出计划编辑器。
+  Future<void> _editNode(PlanBudgetNode node) async {
+    final editor = planEditorPageForNode(
+      session: widget.session,
+      node: node,
+      initialPeriod: _period,
+      onChanged: widget.onChanged,
+    );
+    if (editor == null) {
+      await _openNode(node);
+      return;
+    }
+    await _pushEditor(editor);
   }
 
   /// 一次性收入 / 收入目标：先在托盘选类型，再进对应类型的独立创建页。
@@ -579,8 +567,8 @@ class _PlanRulesViewState extends State<PlanRulesView> {
           ),
         ],
       ),
-      // 已停止的规则也能点开编辑：保存后按新设置重新开始，或者直接删除。
-      onTap: () => _editRule(rule),
+      // 点规则行先看详情；编辑收在「更多操作 → 编辑」里。
+      onTap: () => _openRuleDetail(rule),
     );
   }
 
@@ -642,12 +630,13 @@ class _PlanRulesViewState extends State<PlanRulesView> {
                   iconSize: 18,
                   padding: EdgeInsets.zero,
                   onSelected: (action) => switch (action) {
-                    'edit' => _openNode(node),
+                    'edit' => _editNode(node),
                     'reopen' => _reopenNode(node),
                     _ => _deleteNode(node),
                   },
                   itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'edit', child: Text('编辑')),
+                    if (planNodeHasEditor(widget.session, node))
+                      const PopupMenuItem(value: 'edit', child: Text('编辑')),
                     if (closed)
                       const PopupMenuItem(value: 'reopen', child: Text('重新启用')),
                     const PopupMenuItem(value: 'delete', child: Text('删除')),
@@ -780,7 +769,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       return BudgetCardProgress(envelope);
     }
     if (!inflow) return null;
-    if (_isSavingPolicy(policy)) {
+    if (isSavingPlanPolicy(policy)) {
       // 攒钱计划：目标型按「已攒 / 目标」给比例进度；没有目标就不画进度。
       final funding = widget.session.planView.summaryById(node.id)?.funding;
       final target = funding?.needCents ?? node.amountCents;
@@ -843,7 +832,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     final segments = _segments(
       direction: PlanBudgetDirection.inflow,
       excluded: occurrenceIds,
-      accepts: (policy) => !_isSavingPolicy(policy),
+      accepts: (policy) => !isSavingPlanPolicy(policy),
     );
     return ListView(
       key: const ValueKey('income-rules-list'),
@@ -912,7 +901,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     final savingSegments = _segments(
       direction: PlanBudgetDirection.inflow,
       excluded: occurrenceIds,
-      accepts: _isSavingPolicy,
+      accepts: isSavingPlanPolicy,
     );
     final expenseSegments = _segments(
       direction: PlanBudgetDirection.outflow,

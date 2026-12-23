@@ -79,6 +79,7 @@ import '../widgets/theme_edit_target.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txn_edit_sheets.dart';
 import '../widgets/txn_plan_link.dart';
+import '../widgets/txn_write_off.dart';
 import '../widgets/txns_view.dart';
 import '../widgets/wechat_transfer_sheet.dart';
 import 'account_detail_page.dart';
@@ -747,9 +748,7 @@ class _HomePageState extends State<HomePage>
   /// 识别到的内容被合并进已有流水时，说清并到了哪一条，
   /// 不要再让用户以为截图没识别出来。
   String _mergedIntoExistingMessage(CaptureCommit report) {
-    final byId = {
-      for (final txn in widget.session.view.txnsOf()) txn.id: txn,
-    };
+    final byId = {for (final txn in widget.session.view.txnsOf()) txn.id: txn};
     final targets = [
       for (final id in report.mergedIntoExistingIds)
         if (byId[id] != null) byId[id]!,
@@ -1231,6 +1230,15 @@ class _HomePageState extends State<HomePage>
       recurringActions: _recurringActions,
       planLinkActions: txnPlanLinkActionsFor(widget.session),
       onOpenTxn: _openTxnDetail,
+      onWriteOff: (target) => runTxnWriteOff(
+        context,
+        session: widget.session,
+        txnId: target.id,
+        income: target.flow == FlowKind.income,
+        amountCents: target.amountCents,
+      ),
+      onConfirmEntry: (target) =>
+          widget.editTxn(txnId: target.id, completeReview: true),
     );
     if (mounted) _refresh();
   }
@@ -2698,9 +2706,7 @@ class _HomePageState extends State<HomePage>
         ? pinned
         : pinned.skip(leadingPinned.length).toList(growable: false);
     final showScrollToTop = _topChromeCompact;
-    final badgeCounts = <PageTool, int>{
-      PageTool.notifications: unreadTodos,
-    };
+    final badgeCounts = <PageTool, int>{PageTool.notifications: unreadTodos};
     final leadingVisibleCount =
         leadingPinned.length + (showScrollToTop ? 1 : 0);
     final Widget? leadingToolbar;
@@ -2739,9 +2745,7 @@ class _HomePageState extends State<HomePage>
     ];
 
     final trailingToolbar =
-        trailingPinned.isEmpty &&
-            collapsed.isEmpty &&
-            pageMoreActions.isEmpty
+        trailingPinned.isEmpty && collapsed.isEmpty && pageMoreActions.isEmpty
         ? null
         : PageToolbar(
             pinned: trailingPinned,
@@ -2786,9 +2790,7 @@ class _HomePageState extends State<HomePage>
           ? TabBar(
               key: const ValueKey('shell-top-tabs'),
               controller: _tabs,
-              tabs: [
-                for (final page in _trayPages) Tab(text: page.label),
-              ],
+              tabs: [for (final page in _trayPages) Tab(text: page.label)],
             )
           : null,
     );

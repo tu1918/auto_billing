@@ -134,6 +134,17 @@ void main() {
       find.byKey(const ValueKey('plan-actual-transactions')),
       findsOneWidget,
     );
+    // 支出计划详情直接看关联流水，不只有入口按钮。
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('plan-node-linked-transactions')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('关联流水'), findsOneWidget);
+    expect(find.textContaining('12 月房租'), findsWidgets);
+    expect(find.textContaining('房东'), findsWidgets);
+    expect(find.textContaining('-¥ 80.00'), findsWidgets);
   });
   testWidgets('旧计划详情也有实际收支入口', (tester) async {
     final (session, planId) = await sessionWithLegacyLinkedExpense();

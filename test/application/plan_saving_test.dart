@@ -1,4 +1,5 @@
 import 'package:flowledger/application/usecases/plan_budget.dart';
+import 'package:flowledger/application/usecases/plan_lifecycle.dart';
 import 'package:flowledger/application/usecases/plan_saving.dart';
 import 'package:flowledger/application/usecases/plan_semantics.dart';
 import 'package:flowledger/domain/model/op.dart';
@@ -33,10 +34,7 @@ void main() {
     expect(records.single.trigger, PlanSavingTrigger.opening);
     expect(records.single.source.kind, PlanSavingSourceKind.opening);
     expect(session.planSavingLedger.savedCentsOf(goalId), 200000);
-    expect(
-      session.planView.summaryById(goalId)!.funding!.savedCents,
-      200000,
-    );
+    expect(session.planView.summaryById(goalId)!.funding!.savedCents, 200000);
   });
 
   test('SAV-02 手记存入与调出按明细合计，来源被记下，调出不能超过已攒', () async {
@@ -87,10 +85,7 @@ void main() {
     expect(records[1].source.refId, budgetId);
     expect(records[1].note, '本月预算结余');
     expect(records[2].deltaCents, -30000);
-    expect(
-      session.planView.summaryById(goalId)!.funding!.savedCents,
-      120000,
-    );
+    expect(session.planView.summaryById(goalId)!.funding!.savedCents, 120000);
 
     await expectLater(
       saving.record(
@@ -268,5 +263,88 @@ void main() {
         .where((record) => record.trigger == PlanSavingTrigger.auto)
         .toList();
     expect(autoRecords, hasLength(2));
+  });
+  test('SAV-07 删除攒钱计划：占用的预算释放回来源计划', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    final budgetId = (await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '吃饭',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 300000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 31),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    )).id;
+    final goalId = await createUnifiedSavingPlan(
+      session: session,
+      title: '随手攒',
+      mode: SavingPlanCreateMode.free,
+      startAt: DateTime(2026, 12, 15),
+    );
+    final saving = PlanSavingUseCase(session: session);
+    await saving.depositFromBudget(
+      goalId: goalId,
+      sourceNodeId: budgetId,
+      amountCents: 80000,
+    );
+    expect(session.planBudgetView.byId(budgetId)!.amountCents, 220000);
+    expect(session.planBudgetView.ownAmountAt(budgetId), 220000);
+
+    await PlanLifecycleUseCase(session: session).delete(goalId);
+
+    expect(session.planBudgetView.byId(goalId), isNull);
+    expect(session.planBudgetView.byId(budgetId)!.amountCents, 300000);
+    expect(session.planBudgetView.ownAmountAt(budgetId), 300000);
+  });
+
+  test('SAV-08 删除攒钱计划：来源计划还在的释放回预算，已经结束的原地释放', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    Future<String> makeBudget(String title, int cents) async =>
+        (await PlanBudgetUseCase(session: session).create(
+          CreatePlanBudget(
+            title: title,
+            direction: PlanBudgetDirection.outflow,
+            amountCents: cents,
+            period: PlanBudgetPeriod(
+              start: DateTime(2026, 12, 1),
+              end: DateTime(2026, 12, 31),
+            ),
+            projection: const PlanBudgetStraightLineProjection(),
+          ),
+        )).id;
+    final activeId = await makeBudget('还在的预算', 300000);
+    final endedId = await makeBudget('结束的预算', 200000);
+    final goalId = await createUnifiedSavingPlan(
+      session: session,
+      title: '旅行基金',
+      mode: SavingPlanCreateMode.free,
+      startAt: DateTime(2026, 12, 15),
+    );
+    final saving = PlanSavingUseCase(session: session);
+    await saving.depositFromBudget(
+      goalId: goalId,
+      sourceNodeId: activeId,
+      amountCents: 50000,
+    );
+    await saving.depositFromBudget(
+      goalId: goalId,
+      sourceNodeId: endedId,
+      amountCents: 60000,
+    );
+    await PlanBudgetUseCase(session: session)
+        .seal(SealPlanBudget(nodeId: endedId, effectiveOn: session.now));
+
+    await PlanLifecycleUseCase(session: session).delete(goalId);
+
+    expect(session.planBudgetView.byId(goalId), isNull);
+    // 还在的来源计划拿回被占用的额度。
+    expect(session.planBudgetView.byId(activeId)!.amountCents, 300000);
+    expect(session.planBudgetView.ownAmountAt(activeId), 300000);
+    // 已经结束的来源计划原地释放：预算不动，金额留在资金池。
+    expect(session.planBudgetView.byId(endedId)!.amountCents, 140000);
+    expect(session.planBudgetView.ownAmountAt(endedId), 140000);
   });
 }

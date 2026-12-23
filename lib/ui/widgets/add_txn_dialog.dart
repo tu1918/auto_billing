@@ -372,8 +372,11 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
         if (_group == LedgerEntryGroup.expense) {
           unawaited(_pickSmartRepaymentPlan());
         }
+      case TxnPlanningAction.confirmEntry:
+        // 记一笔保存时本来就「入账」，不需要再确认。
+        return;
       case TxnPlanningAction.writeOff:
-        // 记一笔里没有已落账的流水可核销，入口只在待入账卡片上。
+        // 记一笔里没有已落账的流水可核销，入口在待入账卡片与流水详情上。
         return;
       case TxnPlanningAction.installment:
         setState(() {

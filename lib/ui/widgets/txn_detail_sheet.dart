@@ -60,6 +60,8 @@ Future<void> showTxnDetailSheet(
   RecurringActions? recurringActions,
   TxnPlanLinkActions? planLinkActions,
   void Function(Txn txn)? onOpenTxn,
+  Future<bool> Function(Txn txn)? onWriteOff,
+  Future<void> Function(Txn txn)? onConfirmEntry,
   bool accountTrackingEnabled = true,
 }) {
   final pageTheme = ledgerPageThemeOf(context);
@@ -76,6 +78,8 @@ Future<void> showTxnDetailSheet(
           advanceActions: advanceActions,
           recurringActions: recurringActions,
           planLinkActions: planLinkActions,
+          onWriteOff: onWriteOff,
+          onConfirmEntry: onConfirmEntry,
           onOpenTxn: onOpenTxn,
           accountTrackingEnabled: accountTrackingEnabled,
         );
@@ -101,6 +105,8 @@ class _TxnDetailSheet extends StatefulWidget {
     this.advanceActions,
     this.recurringActions,
     this.planLinkActions,
+    this.onWriteOff,
+    this.onConfirmEntry,
     this.onOpenTxn,
     this.accountTrackingEnabled = true,
   });
@@ -120,6 +126,12 @@ class _TxnDetailSheet extends StatefulWidget {
 
   /// 流水详情里「选计划」的查询与写操作；不传就不显示入口。
   final TxnPlanLinkActions? planLinkActions;
+
+  /// 右上角「更多操作 → 核销」：收入核销待收、支出核销待还；返回是否写入成功。
+  final Future<bool> Function(Txn txn)? onWriteOff;
+
+  /// 右上角「更多操作 → 确认入账」：把待入账（待复核）流水确认记入。
+  final Future<void> Function(Txn txn)? onConfirmEntry;
   final void Function(Txn txn)? onOpenTxn;
   final bool accountTrackingEnabled;
 
@@ -791,6 +803,15 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       widget.advanceActions != null &&
       (_txn.flow == FlowKind.expense || _txn.flow == FlowKind.income);
 
+  bool get _canWriteOff =>
+      _advance == null &&
+      widget.onWriteOff != null &&
+      _txn.amountCents > 0 &&
+      (_txn.flow == FlowKind.expense || _txn.flow == FlowKind.income);
+
+  bool get _canConfirmEntry =>
+      _txn.needsReview && widget.onConfirmEntry != null;
+
   Widget? _moreActionsMenu(BuildContext context) {
     if (!_hasBottomActions) return null;
     final isExpense = _txn.flow == FlowKind.expense;
@@ -801,8 +822,14 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         : null;
     return TxnPlanningMenu(
       menuKey: const ValueKey('txn-actions-menu'),
+      confirmEntryKey: const ValueKey('txn-confirm-entry'),
+      canConfirmEntry: _canConfirmEntry,
+      confirmEntrySubtitle: '按当前内容记入流水',
       receivableKey: const ValueKey('txn-mark-receivable'),
       payableKey: const ValueKey('txn-mark-payable'),
+      writeOffKey: const ValueKey('txn-write-off'),
+      canWriteOff: _canWriteOff,
+      writeOffSubtitle: isIncome ? '待收 · 选对象' : '待还 · 选对象',
       installmentKey: const ValueKey('txn-installment'),
       recurringKey: const ValueKey('txn-recurring'),
       canReceivable: canMark && isExpense,
@@ -817,6 +844,9 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       enabled: !_busy,
       onSelected: (action) {
         switch (action) {
+          case TxnPlanningAction.confirmEntry:
+            unawaited(_confirmEntry());
+            break;
           case TxnPlanningAction.receivable:
             unawaited(_markAdvance(payable: false));
             break;
@@ -824,6 +854,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
             unawaited(_markAdvance(payable: true));
             break;
           case TxnPlanningAction.writeOff:
+            unawaited(_writeOffTxn());
             break;
           case TxnPlanningAction.installment:
             unawaited(
@@ -840,6 +871,53 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         }
       },
     );
+  }
+
+  /// 右上角「更多操作 → 核销」：收入核销待收、支出核销待还。
+  ///
+  /// 选对象弹层打开期间不挂 [_busy]：弹层盖住详情，不需要进度条，也让
+  /// 「已核销」只在真正写入后出现。
+  Future<void> _writeOffTxn() async {
+    final action = widget.onWriteOff;
+    if (action == null || _busy) return;
+    try {
+      final ok = await action(_txn);
+      if (!ok || !mounted) return;
+      // 待入账的流水核销后同样算确认入账，不再挂在待入账卡片上。
+      if (_txn.needsReview && widget.onConfirmEntry != null) {
+        try {
+          await widget.onConfirmEntry!(_txn);
+          if (mounted) setState(() => _txn = _txn.copyWith(needsReview: false));
+        } catch (error) {
+          if (mounted) _message('已核销，但确认入账失败：$error');
+        }
+      }
+      if (!mounted) return;
+      setState(() {});
+      _actions?.onChanged?.call();
+      _message('已核销');
+    } catch (error) {
+      if (mounted) _message('核销失败：$error');
+    }
+  }
+
+  /// 右上角「更多操作 → 确认入账」：按当前内容把待入账流水记入。
+  Future<void> _confirmEntry() async {
+    final action = widget.onConfirmEntry;
+    if (action == null || _busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _busy = true);
+    try {
+      await action(_txn);
+      if (!mounted) return;
+      setState(() => _txn = _txn.copyWith(needsReview: false));
+      _actions?.onChanged?.call();
+      _message('已确认入账');
+    } catch (error) {
+      if (mounted) _message('确认入账失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   /// 底栏的周期记法：以流水为模板创建周期事件，或修改 / 停止规则。

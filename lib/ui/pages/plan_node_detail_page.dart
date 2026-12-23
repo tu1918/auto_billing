@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../application/queries/plan_actual_transactions.dart';
 import '../../application/session/ledger_session.dart';
 import '../account_tracking_scope.dart';
 import '../../application/usecases/plan_budget.dart';
@@ -8,15 +9,19 @@ import '../../application/usecases/plan_funding.dart';
 import '../../application/usecases/plan_saving.dart';
 import '../../domain/derive_plan_saving.dart';
 import '../../core/money.dart';
+import '../../domain/model/draft.dart';
+import '../../domain/model/plan_saving.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan_funding.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/planning.dart';
+import '../planning/plan_editor_route.dart';
 import '../theme/page_themes.dart';
-import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../widgets/ledger_page_shell.dart';
+import '../widgets/page_toolbar.dart';
 import '../widgets/plan_settlement_link.dart';
 import '../adapters/plan_lifecycle_adapter.dart';
 import '../adapters/plan_tree_adapter.dart';
@@ -66,9 +71,8 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
 
   Future<void> _runAutoSave() async {
     try {
-      final created = await PlanSavingUseCase(
-        session: widget.session,
-      ).autoSaveDue(goalId: widget.nodeId);
+      final created = await PlanSavingUseCase(session: widget.session)
+          .autoSaveDue(goalId: widget.nodeId);
       if (!mounted) return;
       if (created > 0) {
         setState(() {});
@@ -90,7 +94,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
     widget.onChanged?.call();
   }
 
-  /// 攒钱计划：已攒、每月攒、来源与存入明细，加一笔「攒一笔」。
+  /// 攒钱计划：已攒、每月攒、来源与「攒一笔」，下面单独一张卡看攒钱流水详情。
   Widget _savingCard(ThemeData theme, PlanSemantics semantics, bool closed) {
     final saved = widget.session.planSavingLedger.savedCentsOf(widget.nodeId);
     final records = widget.session.planSavingLedger.recordsOf(widget.nodeId);
@@ -99,78 +103,155 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
       for (final item in widget.session.planBudgetView.nodes)
         item.id: item.title,
     };
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('攒钱进度', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text(
-              '已攒 ¥ ${Money(saved)}',
-              key: const ValueKey('plan-node-saved'),
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            if (semantics.periodicSaveCents case final monthly?) ...[
-              const SizedBox(height: 4),
-              Text(
-                '每月攒 ¥ ${Money(monthly)}'
-                '${semantics.savingAuto ? ' · 每月自动攒' : ''}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LedgerGlassCard(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('攒钱进度', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Text(
+                  '已攒 ¥ ${Money(saved)}',
+                  key: const ValueKey('plan-node-saved'),
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
-              ),
-            ],
-            if (sources.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                '每月从 ${sources.entries.map((entry) => '「${titles[entry.key] ?? '计划'}」¥ ${Money(entry.value)}').join('、')} 占用',
-                key: const ValueKey('plan-node-saving-sources'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            for (final record in records)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        [
-                          _date(record.occurredOn),
-                          planSavingSourceLabel(record.source),
-                          if (record.note != null && record.note!.isNotEmpty)
-                            record.note!,
-                        ].join(' · '),
-                        style: theme.textTheme.bodySmall,
-                      ),
+                if (semantics.periodicSaveCents case final monthly?) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '每月攒 ¥ ${Money(monthly)}'
+                    '${semantics.savingAuto ? ' · 每月自动攒' : ''}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
+                  ),
+                ],
+                if (sources.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '每月从 ${sources.entries.map((entry) => '「${titles[entry.key] ?? '计划'}」¥ ${Money(entry.value)}').join('、')} 占用',
+                    key: const ValueKey('plan-node-saving-sources'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (!closed) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    key: const ValueKey('plan-save-one'),
+                    onPressed: _busy ? null : _depositOne,
+                    icon: const Icon(Icons.savings_outlined),
+                    label: const Text('攒一笔'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        LedgerGlassCard(
+          key: const ValueKey('plan-node-saving-records'),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text('攒钱流水', style: theme.textTheme.titleMedium),
+                    const Spacer(),
                     Text(
-                      '${record.isDeposit ? '+' : '−'}¥ ${Money(record.amountCents)}',
-                      style: theme.textTheme.bodySmall,
+                      '${records.length} 笔',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
-              ),
-            if (!closed) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                key: const ValueKey('plan-save-one'),
-                onPressed: _busy ? null : _depositOne,
-                icon: const Icon(Icons.savings_outlined),
-                label: const Text('攒一笔'),
-              ),
-            ],
-          ],
+                const SizedBox(height: 8),
+                if (records.isEmpty)
+                  Text(
+                    '还没有攒钱流水。攒一笔或每月自动攒后会出现在这里。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  )
+                else
+                  for (final record in records)
+                    Padding(
+                      key: ValueKey('plan-saving-record-${record.id}'),
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${_date(record.occurredOn)} · '
+                                  '${_savingTriggerLabel(record.trigger)}',
+                                  style: theme.textTheme.bodyMedium,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  [
+                                    _savingSourceText(titles, record.source),
+                                    if (record.note != null &&
+                                        record.note!.isNotEmpty)
+                                      record.note!,
+                                  ].join(' · '),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${record.isDeposit ? '+' : '−'}¥ ${Money(record.amountCents)}',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+              ],
+            ),
+          ),
         ),
-      ),
+      ],
     );
+  }
+
+  String _savingTriggerLabel(PlanSavingTrigger trigger) => switch (trigger) {
+    PlanSavingTrigger.auto => '自动攒',
+    PlanSavingTrigger.opening => '期初留存',
+    PlanSavingTrigger.manual => '手动',
+  };
+
+  /// 攒钱流水来源：从支出计划预算占用的，带上来源计划名称。
+  String _savingSourceText(
+    Map<String, String> titles,
+    PlanSavingSource source,
+  ) {
+    if (source.kind == PlanSavingSourceKind.budget) {
+      final refId = source.refId;
+      final title = refId == null ? null : titles[refId];
+      return title == null ? '支出预算（已结束）' : '从「$title」预算占用';
+    }
+    return planSavingSourceLabel(source);
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -189,14 +270,39 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
     }
   }
 
+  /// 编辑收在右上角「更多操作 → 编辑」里：攒钱计划走攒钱编辑器，顶层支出
+  /// 预算 / 支出目标走支出计划编辑器。
+  Future<void> _edit() async {
+    final node = _node;
+    if (node == null) return;
+    final editor = planEditorPageForNode(
+      session: widget.session,
+      node: node,
+      onChanged: widget.onChanged,
+    );
+    if (editor == null) return;
+    await Navigator.of(context)
+        .push<bool>(MaterialPageRoute<bool>(builder: (_) => editor));
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final node = _node;
     if (node == null) {
-      return Scaffold(
-        appBar: const LedgerAppBar(title: Text('计划详情')),
-        body: const Center(child: Text('这个计划已经不存在。')),
+      return LedgerPageShell(
+        title: '计划详情',
+        body: (context, contentTopInset) => Center(
+          child: Text(
+            '这个计划已经不存在。',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
       );
     }
     final semantics = _semantics;
@@ -231,10 +337,34 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
             PlanUsage.detail)
           child,
     ];
-    return Scaffold(
-      appBar: LedgerAppBar(title: Text(node.title)),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+    final linkedTxns = PlanActualTxnQuery(session: widget.session)(node.id);
+    final canEdit = planNodeHasEditor(widget.session, node);
+    return LedgerPageShell(
+      key: const ValueKey('plan-node-detail-page'),
+      title: node.title,
+      toolbar: canEdit
+          ? PageToolbar(
+              id: 'plan-node-toolbar',
+              pinned: const [],
+              menuActions: [
+                PageToolMenuItem(
+                  key: const ValueKey('plan-node-edit'),
+                  label: '编辑',
+                  icon: Icons.edit_outlined,
+                  enabled: !_busy,
+                  onTap: _edit,
+                ),
+              ],
+              onAction: (_) {},
+            )
+          : null,
+      body: (context, contentTopInset) => ListView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          contentTopInset + 12,
+          20,
+          LedgerPageShell.bottomInsetOf(context),
+        ),
         children: [
           LedgerGlassCard(
             child: Padding(
@@ -317,6 +447,10 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
             icon: const Icon(Icons.receipt_long_outlined),
             label: const Text('实际收支明细'),
           ),
+          if (!incomePlan) ...[
+            const SizedBox(height: 12),
+            _linkedTransactionsCard(theme, linkedTxns),
+          ],
           const SizedBox(height: 12),
           LedgerGlassCard(
             child: Padding(
@@ -481,7 +615,8 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                 onPressed: _busy ? null : _settle,
                 child: Text(
                   node.direction == PlanBudgetDirection.inflow
-                      ? (semantics?.usage == PlanUsage.budget && node.parentId == null
+                      ? (semantics?.usage == PlanUsage.budget &&
+                                node.parentId == null
                             ? '记一笔收入并归属'
                             : '记一笔到账')
                       : '记一笔付款',
@@ -541,6 +676,94 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
       ],
     ),
   );
+
+  /// 支出预算 / 支出计划详情直接看关联流水，不必先跳去独立页。
+  Widget _linkedTransactionsCard(ThemeData theme, List<Txn> txns) {
+    final accountNames = {
+      for (final account in widget.session.view.accounts)
+        account.id: account.displayName,
+    };
+    return LedgerGlassCard(
+      key: const ValueKey('plan-node-linked-transactions'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text('关联流水', style: theme.textTheme.titleMedium),
+                const Spacer(),
+                Text(
+                  '${txns.length} 笔',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (txns.isEmpty)
+              Text(
+                '还没有关联流水。记一笔、关联已有流水或导入账单后会出现在这里。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              )
+            else
+              for (final txn in txns)
+                Padding(
+                  key: ValueKey('plan-node-linked-txn-${txn.id}'),
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              txn.displayTitle.isEmpty
+                                  ? '这笔流水'
+                                  : txn.displayTitle,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              [
+                                _date(txn.occurredAt),
+                                if (accountNames[txn.accountId] != null)
+                                  accountNames[txn.accountId]!,
+                                if (txn.description.isNotEmpty &&
+                                    txn.description != txn.displayTitle)
+                                  txn.description,
+                                if (txn.counterparty.isNotEmpty &&
+                                    txn.counterparty != txn.displayTitle)
+                                  txn.counterparty,
+                              ].join(' · '),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${txn.direction == Direction.inflow ? '+' : '-'}¥ ${Money(txn.amountCents)}',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
 
   String? _accountName(String? accountId) {
     if (accountId == null) return null;

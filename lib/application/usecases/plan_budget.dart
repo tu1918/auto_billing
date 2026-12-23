@@ -1,9 +1,11 @@
 import '../../domain/derive_plan_budget.dart';
+import '../../domain/derive_plan_saving.dart';
+import '../../domain/derive_plan_semantics.dart';
 import '../../domain/model/evidence.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_saving.dart';
 import '../../domain/model/plan_semantics.dart';
-import '../../domain/derive_plan_semantics.dart';
 import '../../domain/plan_budget_rules.dart';
 import '../session/ledger_session.dart';
 
@@ -413,6 +415,10 @@ final class PlanBudgetUseCase {
   /// 永久删除节点及其子树：先封存仍在形成计划的节点，再从计划树移除。
   ///
   /// 删除后节点不再出现在任何计划列表里；已经发生的流水与结算记录不动。
+  ///
+  /// 子树里的攒钱计划占用的来源预算一并在同一次提交里释放：来源计划还在的，
+  /// 把占用的金额加回它的总额与自己负责额度；来源计划已经结束（已封存 / 已删
+  /// 除）的原地释放，金额留在资金池。
   Future<int> deleteTree(SealPlanBudget command) async {
     final effectiveOn = _effectiveDay(command.effectiveOn);
     var closed = 0;
@@ -429,6 +435,23 @@ final class PlanBudgetUseCase {
         final node = pending.removeLast();
         ids.add(node.id);
         pending.addAll(view.childrenOf(node.id));
+      }
+      final releases = _savingBudgetReleases(
+        evidence: tx.evidence,
+        view: view,
+        deletedIds: ids.toSet(),
+        closedNodeIds: lifecycle.closedNodeIds,
+      );
+      for (final node in releases) {
+        tx.append(
+          (opId, now) => PlanBudgetNodeRevised(
+            id: opId,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            node: node,
+            effectiveOn: effectiveOn,
+          ),
+        );
       }
       for (final id in ids) {
         if (!lifecycle.isActive(view, id)) continue;
@@ -453,6 +476,60 @@ final class PlanBudgetUseCase {
       );
     });
     return closed;
+  }
+
+  /// 删除攒钱计划时要释放的来源预算额度。
+  ///
+  /// 来源为支出预算的存入都消耗过对应计划的总额与自己负责额度，删除攒钱计划
+  /// 时按来源净额加回：
+  /// - 来源计划还在（未封存、也不在被删子树里）：加回总额与自己负责额度；
+  /// - 来源计划已经结束（已封存 / 已删除 / 同批被删）：原地释放，金额留在资金
+  ///   池，不再写回一个已经结束的计划；
+  /// - 加回会撑破父计划分配等树约束时同样原地释放，宁可留在资金池也不让删除
+  ///   失败。
+  List<PlanBudgetNode> _savingBudgetReleases({
+    required Evidence evidence,
+    required PlanBudgetView view,
+    required Set<String> deletedIds,
+    required Set<String> closedNodeIds,
+  }) {
+    final saving = derivePlanSavingLedger(
+      evidence,
+      derivePlanSemantics(evidence),
+    );
+    final occupied = <String, int>{};
+    for (final id in deletedIds) {
+      for (final record in saving.recordsOf(id)) {
+        if (record.source.kind != PlanSavingSourceKind.budget) continue;
+        final ref = record.source.refId;
+        if (ref == null) continue;
+        occupied[ref] = (occupied[ref] ?? 0) + record.deltaCents;
+      }
+    }
+    final releases = <PlanBudgetNode>[];
+    var candidate = view;
+    for (final entry in occupied.entries) {
+      final amount = entry.value;
+      if (amount <= 0) continue;
+      final source = view.byId(entry.key);
+      if (source == null || deletedIds.contains(source.id)) continue;
+      if (closedNodeIds.contains(source.id)) continue;
+      final revised = PlanBudgetNode(
+        id: source.id,
+        parentId: source.parentId,
+        title: source.title,
+        direction: source.direction,
+        amountCents: source.amountCents + amount,
+        ownAmountCents: view.ownAmountAt(source.id) + amount,
+        period: source.period,
+        projection: source.projection,
+      );
+      final next = _replaceNodes(candidate, [revised]);
+      if (diagnosePlanBudget(next).isNotEmpty) continue;
+      candidate = next;
+      releases.add(revised);
+    }
+    return releases;
   }
 
   /// 重新启用节点及其子树里仍处于封存状态的成员。

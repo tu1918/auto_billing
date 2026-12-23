@@ -116,10 +116,7 @@ void main() {
     await waitFor(tester, find.text('生活费'));
 
     // 新建攒钱计划 → 固定攒 → 目标攒。
-    await scrollTo(
-      tester,
-      find.byKey(const ValueKey('allocation-add-saving')),
-    );
+    await scrollTo(tester, find.byKey(const ValueKey('allocation-add-saving')));
     await tester.tap(find.byKey(const ValueKey('allocation-add-saving')));
     await waitFor(
       tester,
@@ -170,10 +167,10 @@ void main() {
     await settle(tester, ms: 800);
     await waitFor(tester, find.text('旅行基金'));
 
-    // 打开攒钱计划 → 攒一笔：从生活费预算里调 120 元进来。
+    // 点攒钱计划先看详情：攒钱进度与攒钱流水都在详情里，攒一笔也在详情里。
     await scrollTo(tester, find.text('旅行基金'));
     await tester.tap(find.text('旅行基金').first);
-    await waitFor(tester, find.byKey(const ValueKey('plan-editor-page')));
+    await waitFor(tester, find.byKey(const ValueKey('plan-node-detail-page')));
     await settle(tester, ms: 2500);
     // 攒一笔在页面顶部卡片里，直接可点。
     await tester.tap(find.byKey(const ValueKey('plan-save-one')));

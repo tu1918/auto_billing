@@ -5,10 +5,14 @@ import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/advances.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/smart_repayment_plans.dart';
+import 'package:flowledger/application/usecases/plan_recurrence.dart';
 import 'package:flowledger/application/usecases/write_off.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/plan_budget.dart';
+import 'package:flowledger/domain/model/plan_recurrence.dart';
+import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/domain/model/repayment_method.dart';
 import 'package:flowledger/domain/model/smart_repayment_plan.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
@@ -134,7 +138,9 @@ void main() {
     expect(borrow.id, borrowId);
     expect(borrow.isSettled, isTrue);
     expect(borrow.repaidCents, 1200);
-    final txn = session.view.txnsOf().singleWhere((item) => item.id == incomeId);
+    final txn = session.view.txnsOf().singleWhere(
+      (item) => item.id == incomeId,
+    );
     expect(txn.advanceRole, AdvanceRole.settlement);
     expect(txn.advanceId, borrowId);
     expect(session.view.incomeCents(DateTime(2026, 12)), 800);
@@ -214,18 +220,152 @@ void main() {
       amountCents: 5000,
     );
 
-    final txn = session.view.txnsOf().singleWhere((item) => item.id == repayment);
+    final txn = session.view.txnsOf().singleWhere(
+      (item) => item.id == repayment,
+    );
     expect(txn.flow, FlowKind.transfer);
     expect(txn.advanceId, isNull);
     final occurrence = session.smartRepaymentPlans.occurrences.single;
     expect(occurrence.totalCents, 12000);
     expect(occurrence.paidCents, 5000);
     expect(occurrence.remainingCents, 7000);
-    expect(
-      session.view.balancesCents[huabeiPlanAccountId],
-      -7000,
-    );
+    expect(session.view.balancesCents[huabeiPlanAccountId], -7000);
     // 还款本金不计入个人支出：还款前后支出都只保留最初那笔 12000 消费。
     expect(session.view.expenseCents(DateTime(2026, 12)), 12000);
+  });
+  test('计划期次可以作为核销对象：收入核销写计划结算并封顶到未结金额', () async {
+    final (session, _) = await _session();
+    final recurrence = PlanRecurrenceUseCase(session: session);
+    final ruleId = await recurrence.create(
+      CreatePlanRecurrence(
+        title: '工资',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 1000000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2026, 12, 1),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
+      ),
+    );
+    await recurrence.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: DateTime(2027, 2, 1),
+      ),
+    );
+    final incomeId = await _addTxn(
+      session,
+      amountCents: 1200000,
+      income: true,
+      occurredAt: _t0.add(const Duration(minutes: 3)),
+    );
+
+    final targets = writeOffTargets(
+      session,
+      direction: WriteOffDirection.receivable,
+    );
+    // 12 月这一期进行中、1 月那期是最近的未开始期次；更远的未开始期次不列。
+    expect(targets, hasLength(2));
+    final first = targets.first as WriteOffPlanTarget;
+    expect(first.title, '工资');
+    expect(first.outstandingCents, 1000000);
+    expect(first.node.period.start, DateTime(2026, 12, 1));
+    expect(first.isRecurring, isTrue);
+    expect(first.methods, [RepaymentMethod.partial]);
+    final next = targets.last as WriteOffPlanTarget;
+    expect(next.node.period.start, DateTime(2027, 1, 1));
+
+    await applyTxnWriteOff(
+      session: session,
+      txnId: incomeId,
+      target: first,
+      amountCents: 1200000,
+    );
+    // 待收按未结金额封顶，多出来的钱仍留在收入流水里，不改收支与余额。
+    expect(
+      session.projectionQueries.effectiveReceivedCentsOf(first.node.id),
+      1000000,
+    );
+    final txn = session.view.txnsOf().singleWhere(
+      (item) => item.id == incomeId,
+    );
+    expect(txn.flow, FlowKind.income);
+    expect(txn.amountCents, 1200000);
+    expect(session.view.incomeCents(DateTime(2026, 12)), 1200000);
+    // 已结清的期次不再作为核销对象列出来。
+    final remaining = writeOffTargets(
+      session,
+      direction: WriteOffDirection.receivable,
+    );
+    expect(remaining, hasLength(1));
+    expect(
+      (remaining.single as WriteOffPlanTarget).node.period.start,
+      DateTime(2027, 1, 1),
+    );
+  });
+
+  test('支出核销到周期期次：写计划结算，超出未结金额直接拒绝', () async {
+    final (session, _) = await _session();
+    final recurrence = PlanRecurrenceUseCase(session: session);
+    final ruleId = await recurrence.create(
+      CreatePlanRecurrence(
+        title: '房租',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 300000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2026, 12, 1),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
+      ),
+    );
+    await recurrence.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: DateTime(2026, 12, 31),
+      ),
+    );
+    final expenseId = await _addTxn(
+      session,
+      amountCents: 100000,
+      occurredAt: _t0.add(const Duration(minutes: 4)),
+    );
+    final target =
+        writeOffTargets(session, direction: WriteOffDirection.payable).single
+            as WriteOffPlanTarget;
+    expect(target.title, '房租');
+    expect(target.outstandingCents, 300000);
+
+    await applyTxnWriteOff(
+      session: session,
+      txnId: expenseId,
+      target: target,
+      amountCents: 100000,
+    );
+    expect(
+      session.projectionQueries.effectivePaidCentsOf(target.node.id),
+      100000,
+    );
+    final left = writeOffTargets(
+      session,
+      direction: WriteOffDirection.payable,
+    ).single;
+    expect(left.outstandingCents, 200000);
+
+    final over = await _addTxn(
+      session,
+      amountCents: 250000,
+      occurredAt: _t0.add(const Duration(minutes: 5)),
+    );
+    await expectLater(
+      applyTxnWriteOff(
+        session: session,
+        txnId: over,
+        target: left,
+        amountCents: 250000,
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      session.projectionQueries.effectivePaidCentsOf(target.node.id),
+      100000,
+    );
   });
 }

@@ -12,6 +12,7 @@ import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/txn_day_section.dart';
 import '../widgets/txn_detail_sheet.dart';
+import '../widgets/txn_write_off.dart';
 import '../widgets/txn_month_section.dart';
 
 /// 计划详情里的真实收支流水；列表口径与账户详情保持一致。
@@ -103,6 +104,14 @@ class _PlanActualTransactionsPageState
         },
       ),
       planLinkActions: txnPlanLinkActionsFor(widget.session),
+      onWriteOff: (target) => runTxnWriteOff(
+        context,
+        session: widget.session,
+        txnId: target.id,
+        income: target.flow == FlowKind.income,
+        amountCents: target.amountCents,
+      ),
+      onConfirmEntry: (target) => edit(txnId: target.id, completeReview: true),
     );
     if (mounted) setState(() {});
   }

@@ -1,17 +1,21 @@
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
+import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/repayment_method.dart';
 import '../../domain/model/smart_repayment_plan.dart';
 import '../session/ledger_session.dart';
 import 'advances.dart';
 import 'edit_txn.dart';
+import 'plan_funding.dart';
 import 'smart_repayment_plans.dart';
 
 /// 待入账核销的方向：收入核销待收，支出核销待还。
 enum WriteOffDirection { receivable, payable }
 
-/// 一笔待入账可以核销的对象：一条未结的待收 / 待还欠条，或一个信贷产品。
+/// 一笔待入账可以核销的对象：一条未结的待收 / 待还欠条、一个计划期次 /
+/// 待收待还节点，或一个信贷产品。
 sealed class WriteOffTarget {
   const WriteOffTarget();
 
@@ -75,7 +79,40 @@ final class WriteOffCreditProductTarget extends WriteOffTarget {
   List<RepaymentMethod> get methods => creditProductRepaymentMethods(profile);
 }
 
-/// 当前可以核销的对象。待收只列对外待收；待还列未结的信贷产品与对外借入。
+/// 计划层的一笔待收 / 待付：收入 / 支出计划、周期期次或待收待还节点。
+///
+/// 核销到计划节点只写计划结算记录（[PlanFundingUseCase.setExistingTxnPlan]），
+/// 不改流水方向、金额与账户余额。
+final class WriteOffPlanTarget extends WriteOffTarget {
+  const WriteOffPlanTarget({
+    required this.node,
+    required this.outstandingCents,
+    required this.isRecurring,
+  });
+
+  final PlanBudgetNode node;
+
+  /// 还没被结算的剩余金额。
+  @override
+  final int outstandingCents;
+
+  /// 由周期规则生成的期次。
+  final bool isRecurring;
+
+  @override
+  String get id => node.id;
+
+  @override
+  String get title => node.title;
+
+  /// 计划节点按金额核销：可以小于未结金额，超出会拒绝。
+  @override
+  List<RepaymentMethod> get methods => const [RepaymentMethod.partial];
+}
+
+/// 当前可以核销的对象。待收列计划层的待收与对外待收欠条；待还列计划层的
+/// 当前可以核销的对象。待收列计划层的待收与对外待收欠条；待还列计划层的
+/// 待付、未结的信贷产品与对外借入。
 List<WriteOffTarget> writeOffTargets(
   LedgerSession session, {
   required WriteOffDirection direction,
@@ -89,6 +126,7 @@ List<WriteOffTarget> writeOffTargets(
           borrow,
     ]..sort(_byBorrowedAtDesc);
     return [
+      ..._planTargets(session, receivable: true),
       for (final borrow in borrows)
         WriteOffBorrowTarget(borrow: borrow, receivable: true),
     ];
@@ -125,10 +163,76 @@ List<WriteOffTarget> writeOffTargets(
   ]..sort(_byBorrowedAtDesc);
 
   return [
+    ..._planTargets(session, receivable: false),
     ...products,
     for (final borrow in borrows)
       WriteOffBorrowTarget(borrow: borrow, receivable: false),
   ];
+}
+
+/// 计划层里可以核销的待收 / 待付对象。
+///
+/// 只列 `usage = detail`（一笔待收 / 待支出，含周期期次）与 `usage = due`
+/// （待收待还）；预算额度、攒钱目标与子计划不是可以核销的具体一笔。
+/// 未开始的期次只留每条规则最近的一期：规则会物化到一年后，全铺出来会
+/// 刷一长串同名对象。
+List<WriteOffPlanTarget> _planTargets(
+  LedgerSession session, {
+  required bool receivable,
+}) {
+  final direction = receivable
+      ? PlanBudgetDirection.inflow
+      : PlanBudgetDirection.outflow;
+  final closed = session.planBudgetLifecycleOn(session.now).closedNodeIds;
+  final funding = session.planFunding;
+  final projection = session.projectionQueries;
+  final today = planBudgetDay(session.now);
+  final ruleByNode = <String, String>{
+    for (final entry in session.planRecurrences.occurrences.entries)
+      for (final occurrence in entry.value) occurrence.nodeId: entry.key,
+  };
+  final candidates = <WriteOffPlanTarget>[];
+  for (final node in session.planBudgetView.nodes) {
+    if (closed.contains(node.id)) continue;
+    if (node.direction != direction) continue;
+    final usage = session.planSemantics.of(node.id)?.usage;
+    if (usage != PlanUsage.detail && usage != PlanUsage.due) continue;
+    final net = funding.netSettledByNode(node.id);
+    final inflow = node.direction == PlanBudgetDirection.inflow;
+    final amount = inflow
+        ? node.amountCents - (net < 0 ? net : 0)
+        : node.amountCents + projection.effectiveReceivedCentsOf(node.id);
+    final settled = inflow
+        ? (net > 0 ? net : 0)
+        : projection.effectivePaidCentsOf(node.id);
+    final remaining = amount - settled;
+    if (remaining <= 0) continue;
+    candidates.add(
+      WriteOffPlanTarget(
+        node: node,
+        outstandingCents: remaining,
+        isRecurring: ruleByNode.containsKey(node.id),
+      ),
+    );
+  }
+  candidates.sort((a, b) {
+    final byStart = a.node.period.start.compareTo(b.node.period.start);
+    return byStart != 0 ? byStart : a.id.compareTo(b.id);
+  });
+  final upcomingStartByRule = <String, DateTime>{};
+  final targets = <WriteOffPlanTarget>[];
+  for (final target in candidates) {
+    final start = target.node.period.start;
+    if (start.isAfter(today)) {
+      final ruleId = ruleByNode[target.node.id];
+      if (ruleId != null) {
+        if (upcomingStartByRule.containsKey(ruleId)) continue;
+        upcomingStartByRule[ruleId] = start;
+      }
+    }
+    targets.add(target);
+  }
+  return targets;
 }
 
 int _byBorrowedAtDesc(Borrow a, Borrow b) {
@@ -153,7 +257,8 @@ Future<void> applyTxnWriteOff({
   if (!target.methods.contains(method)) {
     throw ArgumentError('这个对象不支持${method.label}');
   }
-  final txn = session.view.txnsOf()
+  final txn = session.view
+      .txnsOf()
       .where((item) => item.id == txnId)
       .firstOrNull;
   if (txn == null) throw ArgumentError('流水不存在');
@@ -172,9 +277,8 @@ Future<void> applyTxnWriteOff({
       if (applied > outstanding) {
         throw ArgumentError('超出未结金额 ¥ ${Money(outstanding)}');
       }
-      await AdvanceUseCase(
-        session: session,
-      ).settle(borrowId: borrow.id, amountCents: applied, txnId: txnId);
+      await AdvanceUseCase(session: session)
+          .settle(borrowId: borrow.id, amountCents: applied, txnId: txnId);
     case WriteOffCreditProductTarget(:final profile):
       if (txn.direction != Direction.outflow) {
         throw ArgumentError('还款只能核销支出流水');
@@ -188,6 +292,26 @@ Future<void> applyTxnWriteOff({
         txn: txn,
         amountCents: amountCents,
       );
+    case WriteOffPlanTarget(:final node):
+      final expected = node.direction == PlanBudgetDirection.inflow
+          ? Direction.inflow
+          : Direction.outflow;
+      if (txn.direction != expected) {
+        throw ArgumentError(
+          expected == Direction.inflow ? '收回只能核销收入流水' : '付款只能核销支出流水',
+        );
+      }
+      // 待收按未收余额封顶：多出来的钱留在收入流水里，不算这笔待收。
+      final applied =
+          expected == Direction.inflow && amountCents > target.outstandingCents
+          ? target.outstandingCents
+          : amountCents;
+      if (applied > target.outstandingCents) {
+        throw ArgumentError('超出未结金额 ¥ ${Money(target.outstandingCents)}');
+      }
+      await PlanFundingUseCase(
+        session: session,
+      ).setExistingTxnPlan(txnId: txnId, nodeId: node.id, amountCents: applied);
   }
 }
 

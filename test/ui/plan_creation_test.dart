@@ -104,6 +104,34 @@ Future<void> tapNode(WidgetTester tester, String nodeId) async {
   await tester.pumpAndSettle();
 }
 
+/// 节点卡片的编辑入口收在「更多操作 → 编辑」里。
+Future<void> editNode(WidgetTester tester, String nodeId) async {
+  final menu = find.byKey(ValueKey('rule-node-menu-$nodeId'));
+  await tester.scrollUntilVisible(
+    menu,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(menu);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('编辑').last);
+  await tester.pumpAndSettle();
+}
+
+/// 点周期规则行先打开详情。
+Future<void> openRuleDetail(WidgetTester tester, String ruleId) async {
+  final target = find.byKey(ValueKey('rule-$ruleId'));
+  await tester.scrollUntilVisible(
+    target,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
 /// 保存支出预算；没有收入信息或超出收入负债比上限时会先弹出确认，
 /// 无收入约束的场景统一确认后继续保存。
 Future<void> saveExpensePlan(WidgetTester tester) async {
@@ -469,7 +497,7 @@ void main() {
     await saveExpensePlan(tester);
 
     final envelope = session.budgetNow.envelopes.single;
-    await tapNode(tester, envelope.planId);
+    await editNode(tester, envelope.planId);
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-amount')),
       '1500',
@@ -477,7 +505,7 @@ void main() {
     await saveExpensePlan(tester);
     expect(session.budgetNow.envelopes.single.allocatedCents, 150000);
 
-    await tapNode(tester, envelope.planId);
+    await editNode(tester, envelope.planId);
     await tapMoreAction(tester, 'expense-plan-delete');
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
@@ -497,8 +525,12 @@ void main() {
     );
     await pumpRules(tester, session);
     final first = session.planRecurrences.current.values.single;
-    await tester.tap(find.byKey(ValueKey('rule-${first.id}')));
-    await tester.pumpAndSettle();
+    await openRuleDetail(tester, first.id);
+    expect(
+      find.byKey(const ValueKey('recurring-rule-detail-page')),
+      findsOneWidget,
+    );
+    await tapMoreAction(tester, 'recurring-rule-detail-edit');
     await tester.enterText(
       find.byKey(const ValueKey('recurring-event-amount')),
       '3500',
@@ -513,9 +545,8 @@ void main() {
         .single;
     expect(active.amountCents, 350000);
 
-    await tester.tap(find.byKey(ValueKey('rule-${active.id}')));
-    await tester.pumpAndSettle();
-    await tapMoreAction(tester, 'recurring-event-delete');
+    await openRuleDetail(tester, active.id);
+    await tapMoreAction(tester, 'recurring-rule-detail-delete');
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
     expect(
@@ -597,7 +628,7 @@ void main() {
     await saveExpensePlan(tester);
 
     final envelope = session.budgetNow.envelopes.single;
-    await tapNode(tester, envelope.planId);
+    await editNode(tester, envelope.planId);
     await tapMoreAction(tester, 'expense-plan-add-item');
     await tester.enterText(
       find.byKey(const ValueKey('budget-item-title')),
@@ -662,7 +693,7 @@ void main() {
       ),
     );
     await pumpRules(tester, session);
-    await tapNode(tester, rootId);
+    await editNode(tester, rootId);
     expect(find.byKey(const ValueKey('expense-plan-target')), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey('expense-plan-target')),
@@ -686,7 +717,7 @@ void main() {
     expect(find.text('支出计划'), findsNothing);
   });
 
-  testWidgets('点击攒钱节点仍走攒钱编辑器', (tester) async {
+  testWidgets('点击攒钱节点先看详情，编辑收在更多操作里', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
     await openSavingCreate(tester, [
@@ -714,6 +745,11 @@ void main() {
 
     final planId = session.planView.summaries.single.plan.id;
     await tapNode(tester, planId);
+    // 点卡片先看详情，不直接进编辑器。
+    expect(find.byKey(const ValueKey('plan-node-detail-page')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-editor-page')), findsNothing);
+    // 编辑收在「更多操作 → 编辑」里。
+    await tapMoreAction(tester, 'plan-node-edit');
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
   });
 
@@ -826,6 +862,18 @@ void main() {
     expect(session.planBudgetView.byId(budgetId)!.amountCents, 80000);
     final record = session.planSavingLedger.recordsOf(goalId).single;
     expect(record.source.refId, budgetId);
+
+    // 攒钱计划详情里看攒钱流水：日期 · 手动，来源带上被占用的计划名。
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('plan-node-saving-records')),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('攒钱流水'), findsOneWidget);
+    expect(find.textContaining('从「吃饭」预算占用'), findsOneWidget);
+    expect(find.textContaining('手动'), findsOneWidget);
+    expect(find.textContaining('+¥ 200.00'), findsOneWidget);
   });
 
   testWidgets('固定攒选一个来源计划并自动攒：直接占用该计划预算', (tester) async {

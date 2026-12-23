@@ -33,6 +33,7 @@ import '../widgets/recoverable_estimate_dialog.dart';
 import '../widgets/settle_open_item_dialog.dart';
 import '../widgets/txn_day_section.dart';
 import '../widgets/txn_detail_sheet.dart';
+import '../widgets/txn_write_off.dart';
 import '../widgets/txn_edit_sheets.dart';
 import '../widgets/txn_month_section.dart';
 import '../widgets/transfer_mark_dialog.dart';
@@ -490,6 +491,14 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       advanceActions: _advanceActions,
       recurringActions: _recurringActions(),
       planLinkActions: txnPlanLinkActionsFor(widget.session),
+      onWriteOff: (target) => runTxnWriteOff(
+        context,
+        session: widget.session,
+        txnId: target.id,
+        income: target.flow == FlowKind.income,
+        amountCents: target.amountCents,
+      ),
+      onConfirmEntry: (target) => edit(txnId: target.id, completeReview: true),
     );
     if (mounted) setState(() {});
   }

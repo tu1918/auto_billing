@@ -18,6 +18,7 @@ import '../widgets/balance_dialog.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/txn_day_section.dart';
 import '../widgets/txn_detail_sheet.dart';
+import '../widgets/txn_write_off.dart';
 import '../widgets/txn_edit_sheets.dart';
 import '../widgets/txn_month_section.dart';
 import '../widgets/ledger_glass_card.dart';
@@ -186,6 +187,14 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
       ),
       recurringActions: _recurringActions(),
       planLinkActions: txnPlanLinkActionsFor(widget.session),
+      onWriteOff: (target) => runTxnWriteOff(
+        context,
+        session: widget.session,
+        txnId: target.id,
+        income: target.flow == FlowKind.income,
+        amountCents: target.amountCents,
+      ),
+      onConfirmEntry: (target) => edit(txnId: target.id, completeReview: true),
     );
     if (mounted) setState(() {});
   }
@@ -266,7 +275,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
   Future<void> _openAdvance(Borrow borrow) async {
     final view = widget.session.view;
     final origin =
-        view.txnsOf()
+        view
+            .txnsOf()
             .where(
               (txn) =>
                   txn.advanceId == borrow.id &&
@@ -494,7 +504,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     final accountNames = {
       for (final item in view.accounts) item.id: item.displayName,
     };
-    final txns = view.txnsOf()
+    final txns = view
+        .txnsOf()
         .where((txn) => txn.accountId == account.id && !txn.isAccountUnread)
         .toList();
     final months = groupTxnsByMonth(txns);

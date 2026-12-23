@@ -11,6 +11,7 @@ import 'ledger_glass_adaptation.dart';
 /// 待收是对外垫付、之后要收回的钱；待还既指收入侧的借入，
 /// 也指支出侧把消费记入智能还款计划（见各处调用）。
 enum TxnPlanningAction {
+  confirmEntry,
   receivable,
   payable,
   writeOff,
@@ -25,6 +26,9 @@ final class TxnPlanningMenu extends StatelessWidget {
     required this.menuKey,
     this.receivableKey,
     this.payableKey,
+    this.canConfirmEntry = false,
+    this.confirmEntryKey,
+    this.confirmEntrySubtitle,
     this.canReceivable = false,
     this.canPayable = false,
     this.canWriteOff = false,
@@ -52,6 +56,9 @@ final class TxnPlanningMenu extends StatelessWidget {
   final Key? payableKey;
   final Key installmentKey;
   final Key recurringKey;
+  final bool canConfirmEntry;
+  final Key? confirmEntryKey;
+  final String? confirmEntrySubtitle;
   final bool canReceivable;
   final bool canPayable;
   final bool canWriteOff;
@@ -73,7 +80,8 @@ final class TxnPlanningMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!canReceivable &&
+    if (!canConfirmEntry &&
+        !canReceivable &&
         !canPayable &&
         !canWriteOff &&
         !canInstallment &&
@@ -88,6 +96,15 @@ final class TxnPlanningMenu extends StatelessWidget {
         isSelected(action) ? const Icon(Icons.check_rounded, size: 18) : null;
 
     final menuItems = <Widget>[
+      if (canConfirmEntry)
+        GlassMenuItem(
+          key: confirmEntryKey,
+          title: '确认入账',
+          icon: const Icon(Icons.task_alt_outlined),
+          subtitle: confirmEntrySubtitle,
+          enabled: enabled,
+          onTap: () => onSelected(TxnPlanningAction.confirmEntry),
+        ),
       if (canReceivable)
         GlassMenuItem(
           key: receivableKey,

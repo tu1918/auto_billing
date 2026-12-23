@@ -485,7 +485,8 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
   _CaptureReviewPage get _sheet => widget.sheet;
 
   Txn get _currentTxn =>
-      _sheet.session.view.txnsOf()
+      _sheet.session.view
+          .txnsOf()
           .where((txn) => txn.id == widget.txn.id)
           .firstOrNull ??
       widget.txn;
@@ -641,7 +642,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     try {
       if (!await _persistDraft()) return;
       if (!mounted) return;
-      final ok = await runCaptureTxnWriteOff(
+      final ok = await runTxnWriteOff(
         context,
         session: _sheet.session,
         txnId: widget.txn.id,
@@ -1115,7 +1116,9 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                             'capture-review-receivable',
                           ),
                           payableKey: const ValueKey('capture-review-payable'),
-                          writeOffKey: const ValueKey('capture-review-write-off'),
+                          writeOffKey: const ValueKey(
+                            'capture-review-write-off',
+                          ),
                           installmentKey: const ValueKey(
                             'capture-review-installment',
                           ),
@@ -1138,6 +1141,8 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                           enabled: !_saving,
                           onSelected: (action) {
                             switch (action) {
+                              case TxnPlanningAction.confirmEntry:
+                                break;
                               case TxnPlanningAction.receivable:
                                 unawaited(_markAdvance(payable: false));
                                 break;
@@ -1250,10 +1255,9 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                               children: [
                                 Text(
                                   '计划',
-                                  style: theme.textTheme.labelMedium
-                                      ?.copyWith(
-                                        color: colors.onSurfaceVariant,
-                                      ),
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
                                 ),
                                 const Spacer(),
                                 Text(
