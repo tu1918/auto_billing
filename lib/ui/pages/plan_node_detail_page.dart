@@ -123,7 +123,11 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${node.direction == PlanBudgetDirection.inflow ? '收入' : '支出'}计划 · '
+                    '${semantics?.usage == PlanUsage.budget && node.direction == PlanBudgetDirection.inflow && node.parentId == null
+                        ? '收入目标'
+                        : node.direction == PlanBudgetDirection.inflow
+                        ? '收入计划'
+                        : '支出计划'} · '
                     '${_periodLabel(node.period)}',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
@@ -353,7 +357,9 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                 onPressed: _busy ? null : _settle,
                 child: Text(
                   node.direction == PlanBudgetDirection.inflow
-                      ? '记一笔到账'
+                      ? (semantics?.usage == PlanUsage.budget && node.parentId == null
+                            ? '记一笔收入并归属'
+                            : '记一笔到账')
                       : '记一笔付款',
                 ),
               ),

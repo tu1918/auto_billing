@@ -82,6 +82,18 @@ Future<void> tapNode(WidgetTester tester, String nodeId) async {
   await tester.pumpAndSettle();
 }
 
+/// 保存支出预算；没有收入信息或超出收入负债比上限时会先弹出确认，
+/// 无收入约束的场景统一确认后继续保存。
+Future<void> saveExpensePlan(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
+  await tester.pumpAndSettle();
+  final confirm = find.byKey(const ValueKey('income-leverage-confirm'));
+  if (confirm.evaluate().isNotEmpty) {
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+  }
+}
+
 Future<void> revealInList(WidgetTester tester, Finder target) async {
   for (var i = 0; i < 12 && target.evaluate().isEmpty; i++) {
     await tester.drag(find.byType(ListView).first, const Offset(0, -300));
@@ -109,8 +121,7 @@ void main() {
       find.byKey(const ValueKey('expense-plan-amount')),
       '1000',
     );
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
-    await tester.pumpAndSettle();
+    await saveExpensePlan(tester);
 
     final envelope = session.budgetNow.envelopes.single;
     expect(envelope.direction, PlanDirection.outflow);
@@ -154,8 +165,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
-    await tester.pumpAndSettle();
+    await saveExpensePlan(tester);
 
     final node = session.planBudgetView.nodes.single;
     expect(node.period.start, DateTime(2026, 12, 15));
@@ -205,8 +215,7 @@ void main() {
     await tester.tap(find.text('保存').last);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
-    await tester.pumpAndSettle();
+    await saveExpensePlan(tester);
 
     final envelope = session.budgetNow.envelopes.single;
     expect(envelope.allocatedCents, 50000);
@@ -347,8 +356,7 @@ void main() {
       find.byKey(const ValueKey('expense-plan-amount')),
       '1000',
     );
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
-    await tester.pumpAndSettle();
+    await saveExpensePlan(tester);
 
     final envelope = session.budgetNow.envelopes.single;
     await tapNode(tester, envelope.planId);
@@ -356,8 +364,7 @@ void main() {
       find.byKey(const ValueKey('expense-plan-amount')),
       '1500',
     );
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
-    await tester.pumpAndSettle();
+    await saveExpensePlan(tester);
     expect(session.budgetNow.envelopes.single.allocatedCents, 150000);
 
     await tapNode(tester, envelope.planId);
@@ -477,8 +484,7 @@ void main() {
       find.byKey(const ValueKey('expense-plan-amount')),
       '1000',
     );
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
-    await tester.pumpAndSettle();
+    await saveExpensePlan(tester);
 
     final envelope = session.budgetNow.envelopes.single;
     await tapNode(tester, envelope.planId);
@@ -523,8 +529,7 @@ void main() {
       find.byKey(const ValueKey('expense-plan-target')),
       '5000',
     );
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
-    await tester.pumpAndSettle();
+    await saveExpensePlan(tester);
 
     final summary = session.planView.summaries.single;
     expect(summary.plan.spec.title, '换手机');
@@ -553,8 +558,7 @@ void main() {
       find.byKey(const ValueKey('expense-plan-target')),
       '6000',
     );
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
-    await tester.pumpAndSettle();
+    await saveExpensePlan(tester);
 
     expect(session.planSemantics.of(rootId)!.goalTargetCents, 600000);
     expect(session.planBudgetView.byId(rootId)!.amountCents, 600000);

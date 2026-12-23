@@ -3,12 +3,16 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan_lifecycle.dart';
+import '../../application/usecases/plan_budget.dart';
+import '../../application/usecases/plan_semantics.dart';
+import '../../application/usecases/income_leverage.dart';
 import '../../core/money.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_semantics.dart';
+import '../../domain/model/income_leverage.dart';
 import '../../domain/plan_effects.dart';
 import '../../domain/rules/report.dart';
 import '../adapters/expense_budget_plan_adapter.dart';
@@ -556,6 +560,7 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
       return;
     }
 
+    if (!await _confirmIncomeLeverage(addedFloorCents: total)) return;
     setState(() => _busy = true);
     try {
       final own = _dynamic ? 0 : total - _itemTotalCents;
@@ -667,6 +672,11 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
     }
     if (!_dynamic && _itemTotalCents + _subPlanTotalCents > total) {
       _error('明细和子计划合计不能超过预算总额');
+      return;
+    }
+    final added = total - root.amountCents;
+    if (added > 0 &&
+        !await _confirmIncomeLeverage(addedFloorCents: added)) {
       return;
     }
     setState(() => _busy = true);
@@ -790,6 +800,149 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// 支出预算保存前的收入负债比闸门：超限时二次确认，或从其他支出预算 / 支出计划调拨。
+  Future<bool> _confirmIncomeLeverage({required int addedFloorCents}) async {
+    if (addedFloorCents <= 0) return true;
+    var check = checkBudgetIncomeLeverage(
+      session: widget.session,
+      addedFloorCents: addedFloorCents,
+    );
+    while (check.exceeded) {
+      final decision = await showLedgerDialog<_LeverageDecision>(
+        context: context,
+        builder: (_) => _IncomeLeverageDialog(check: check),
+      );
+      if (decision == null || decision == _LeverageDecision.cancel) {
+        return false;
+      }
+      if (decision == _LeverageDecision.confirm) return true;
+      if (!await _rebalanceBudget(check)) return false;
+      check = checkBudgetIncomeLeverage(
+        session: widget.session,
+        addedFloorCents: addedFloorCents,
+      );
+    }
+    return true;
+  }
+
+  /// 从其他支出预算 / 支出计划调拨：等额调减对方的预算额度。
+  Future<bool> _rebalanceBudget(IncomeLeverageCheck check) async {
+    final sources = _rebalanceSources();
+    if (sources.isEmpty) {
+      _error('没有可以调拨的其他支出预算或支出计划');
+      return false;
+    }
+    final pick = await showLedgerDialog<_RebalancePick>(
+      context: context,
+      builder: (_) => _BudgetRebalanceDialog(
+        sources: sources,
+        needCents: check.overLimitCents,
+      ),
+    );
+    if (pick == null) return false;
+    final session = widget.session;
+    final tree = session.planBudgetView;
+    final node = tree.byId(pick.nodeId);
+    if (node == null) return false;
+    final newAmount = node.amountCents - pick.cents;
+    if (newAmount <= 0) {
+      _error('调拨金额不能超过该预算的总额');
+      return false;
+    }
+    final own = tree.ownAmountAt(node.id);
+    final policy = session.planSemantics.of(node.id);
+    try {
+      await PlanBudgetUseCase(session: session).revise(
+        RevisePlanBudget(
+          nodeId: node.id,
+          title: node.title,
+          amountCents: newAmount,
+          ownAmountCents: own > newAmount ? newAmount : own,
+          period: node.period,
+          projection: node.projection,
+          effectiveOn: _today,
+        ),
+      );
+      if (policy != null &&
+          policy.usage == PlanUsage.goal &&
+          policy.goalTargetCents != null) {
+        await PlanSemanticsUseCase(session: session).configure(
+          ConfigurePlanSemantics(
+            nodeId: node.id,
+            commitment: policy.commitment,
+            categoryId: policy.categoryId,
+            counterpartyId: policy.counterpartyId,
+            preferredAccountId: policy.preferredAccountId,
+            rolloverPolicy: policy.rolloverPolicy,
+            dailyPacingEnabled: policy.dailyPacingEnabled,
+            dailyPaceCents: policy.dailyPaceCents,
+            usage: policy.usage,
+            timingCertainty: policy.timingCertainty,
+            windowDays: policy.windowDays,
+            sinkingMode: policy.sinkingMode,
+            periodicSaveCents: policy.periodicSaveCents,
+            fundedByBudgetId: policy.fundedByBudgetId,
+            priority: policy.priority,
+            collect: policy.collect,
+            collectCategoryId: policy.collectCategoryId,
+            initialSavedCents: policy.initialSavedCents,
+            goalTargetCents: newAmount,
+            sourceTxnId: policy.sourceTxnId,
+            servesBudgetId: policy.servesBudgetId,
+            savingPlan: policy.savingPlan,
+          ),
+        );
+      }
+    } catch (error) {
+      _error('调拨失败：$error');
+      return false;
+    }
+    widget.onChanged?.call();
+    if (mounted) setState(() {});
+    return true;
+  }
+
+  /// 可让出额度的其他支出预算 / 支出计划。
+  List<_RebalanceSource> _rebalanceSources() {
+    final session = widget.session;
+    final tree = session.planBudgetView;
+    final closed = session.planBudgetLifecycleOn(session.now).closedNodeIds;
+    final envelopes = {
+      for (final envelope in session.budgetNow.envelopes)
+        envelope.planId: envelope,
+    };
+    final sources = <_RebalanceSource>[];
+    for (final node in tree.nodes) {
+      if (node.parentId != null) continue;
+      if (node.direction != PlanBudgetDirection.outflow) continue;
+      if (node.id == widget.nodeId) continue;
+      if (closed.contains(node.id)) continue;
+      final usage =
+          session.planSemantics.of(node.id)?.usage ?? PlanUsage.budget;
+      if (usage != PlanUsage.budget && usage != PlanUsage.goal) continue;
+      var reducible = node.amountCents - tree.allocatedByParent(node.id);
+      final envelope = envelopes[node.id];
+      if (envelope != null) {
+        final left =
+            envelope.spendableCents -
+            envelope.actualCents -
+            envelope.committedCents -
+            envelope.forecastCents;
+        if (left < reducible) reducible = left;
+      }
+      if (reducible <= 0) continue;
+      sources.add(
+        _RebalanceSource(
+          nodeId: node.id,
+          title: node.title,
+          reducibleCents: reducible,
+        ),
+      );
+    }
+    sources.sort((a, b) => b.reducibleCents.compareTo(a.reducibleCents));
+    return sources;
   }
 
   void _error(String message) {
@@ -1322,3 +1475,191 @@ class _ReadonlyMetric extends StatelessWidget {
 String _dateText(DateTime value) =>
     '${value.year}-${value.month.toString().padLeft(2, '0')}-'
     '${value.day.toString().padLeft(2, '0')}';
+
+enum _LeverageDecision { cancel, confirm, rebalance }
+
+final class _RebalanceSource {
+  const _RebalanceSource({
+    required this.nodeId,
+    required this.title,
+    required this.reducibleCents,
+  });
+
+  final String nodeId;
+  final String title;
+  final int reducibleCents;
+}
+
+final class _RebalancePick {
+  const _RebalancePick({required this.nodeId, required this.cents});
+
+  final String nodeId;
+  final int cents;
+}
+
+/// 超限提示：二次确认，或转去从其他预算调拨。
+final class _IncomeLeverageDialog extends StatelessWidget {
+  const _IncomeLeverageDialog({required this.check});
+
+  final IncomeLeverageCheck check;
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = check.expectedIncomeCents > 0
+        ? '${(check.ratio * 100).toStringAsFixed(1)}%'
+        : '—';
+    return LedgerFormDialog(
+      title: const Text('超出收入负债比上限'),
+      confirmLabel: '仍然保存',
+      confirmKey: const ValueKey('income-leverage-confirm'),
+      onConfirm: () => Navigator.of(context).pop(_LeverageDecision.confirm),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '这笔预算需要超前 ¥ ${Money(check.gapCents)}，'
+            '占预期收入 $ratio，超过上限 ${check.limitPercent}%。',
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '未来 12 个月预期收入 ¥ ${Money(check.expectedIncomeCents)}。'
+            '可以二次确认后保存，或从其他支出预算 / 支出计划调拨额度。',
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const ValueKey('income-leverage-rebalance'),
+              onPressed: () =>
+                  Navigator.of(context).pop(_LeverageDecision.rebalance),
+              child: const Text('调拨预算'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 调拨预算：选一个可让出的支出预算 / 支出计划，填让出的额度。
+final class _BudgetRebalanceDialog extends StatefulWidget {
+  const _BudgetRebalanceDialog({
+    required this.sources,
+    required this.needCents,
+  });
+
+  final List<_RebalanceSource> sources;
+  final int needCents;
+
+  @override
+  State<_BudgetRebalanceDialog> createState() => _BudgetRebalanceDialogState();
+}
+
+class _BudgetRebalanceDialogState extends State<_BudgetRebalanceDialog> {
+  String? _selectedId;
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  _RebalanceSource? get _selected {
+    for (final source in widget.sources) {
+      if (source.nodeId == _selectedId) return source;
+    }
+    return null;
+  }
+
+  void _select(_RebalanceSource source) {
+    final needed = widget.needCents;
+    final suggested =
+        needed > 0 && needed < source.reducibleCents
+            ? needed
+            : source.reducibleCents;
+    setState(() {
+      _selectedId = source.nodeId;
+      _controller.text = Money(suggested).toString();
+      _error = null;
+    });
+  }
+
+  void _submit() {
+    final source = _selected;
+    if (source == null) {
+      setState(() => _error = '先选一个调出预算');
+      return;
+    }
+    final money = Money.tryParse(_controller.text);
+    if (money == null || money.cents <= 0) {
+      setState(() => _error = '请输入有效的调拨金额');
+      return;
+    }
+    if (money.cents > source.reducibleCents) {
+      setState(() => _error = '超过该预算可让出的额度');
+      return;
+    }
+    Navigator.of(
+      context,
+    ).pop(_RebalancePick(nodeId: source.nodeId, cents: money.cents));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LedgerFormDialog(
+      title: const Text('从其他预算调拨'),
+      confirmLabel: '调拨',
+      confirmKey: const ValueKey('income-leverage-rebalance-confirm'),
+      onConfirm: _submit,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '选一个支出预算或支出计划，把它的额度调减给当前预算。'
+            '调减后当前预算的负债比回到上限以内才继续保存。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 240),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final source in widget.sources)
+                  ListTile(
+                    key: ValueKey('rebalance-source:${source.nodeId}'),
+                    selected: source.nodeId == _selectedId,
+                    title: Text(source.title),
+                    subtitle: Text(
+                      '可让出 ¥ ${Money(source.reducibleCents)}',
+                    ),
+                    trailing: source.nodeId == _selectedId
+                        ? const Icon(Icons.check_circle_outline)
+                        : null,
+                    onTap: () => _select(source),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey('income-leverage-rebalance-amount'),
+            controller: _controller,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: '让出金额（元）',
+              prefixText: '¥ ',
+              errorText: _error,
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+    );
+  }
+}

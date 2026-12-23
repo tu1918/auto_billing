@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
-import '../../domain/model/plan_budget.dart';
 import '../theme/page_themes.dart';
 import 'ledger_modal_sheet.dart';
 import 'txn_plan_link.dart';
@@ -84,11 +83,11 @@ class _PlanNodePickerSheet extends StatelessWidget {
                     selected: candidate.nodeId == selectedNodeId,
                     title: Text(candidate.title),
                     subtitle: Text(
-                      '${candidate.direction == PlanBudgetDirection.inflow ? '收入计划' : '支出预算'} · '
+                      '${candidate.kindLabel} · '
                       '${_date(candidate.periodStart)} – '
                       '${candidate.periodEnd == null ? '长期' : _date(candidate.periodEnd!)} · '
-                      '已结 ¥ ${Money(candidate.settledCents)} / '
-                      '额度 ¥ ${Money(candidate.amountCents)}',
+                      '${candidate.isIncomeGoal ? '已收' : '已结'} ¥ ${Money(candidate.settledCents)} / '
+                      '${candidate.isIncomeGoal ? '目标' : '额度'} ¥ ${Money(candidate.amountCents)}',
                     ),
                     onTap: () =>
                         Navigator.of(context)

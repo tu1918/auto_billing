@@ -10,6 +10,7 @@ import '../../application/usecases/replay_wechat_transfers.dart';
 import '../../application/usecases/theme_extensions.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../application/usecases/total_funds.dart';
+import '../../application/usecases/income_leverage.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/page_shell.dart';
 import '../../ports/device_bridge.dart';
@@ -361,6 +362,10 @@ final class SettingsPage extends StatelessWidget {
                       session: session!,
                       onChanged: onChanged,
                     ),
+                  _IncomeLeverageLimitRow(
+                    session: session!,
+                    onChanged: onChanged,
+                  ),
                   if (accountTrackingEnabled)
                     _StatsBasisCard(
                       value: statsBasis,
@@ -1601,6 +1606,136 @@ class _TotalFundsBaselineDialogState
             decoration: InputDecoration(
               labelText: '基线金额（元）',
               prefixText: '¥ ',
+              errorText: _error,
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 支出预算的收入负债比上限入口（百分比，可配置）。
+final class _IncomeLeverageLimitRow extends StatefulWidget {
+  const _IncomeLeverageLimitRow({required this.session, this.onChanged});
+
+  final LedgerSession session;
+  final VoidCallback? onChanged;
+
+  @override
+  State<_IncomeLeverageLimitRow> createState() =>
+      _IncomeLeverageLimitRowState();
+}
+
+class _IncomeLeverageLimitRowState extends State<_IncomeLeverageLimitRow> {
+  bool _busy = false;
+
+  Future<void> _edit() async {
+    if (_busy) return;
+    final result = await showLedgerDialog<int>(
+      context: context,
+      builder: (_) => _IncomeLeverageLimitDialog(
+        initialPercent: widget.session.view.incomeLeverageLimitPercent,
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await SetIncomeLeverageLimitUseCase(session: widget.session)(
+        percent: result,
+      );
+      widget.onChanged?.call();
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('收入负债比上限已更新')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('保存收入负债比上限失败：$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final percent = widget.session.view.incomeLeverageLimitPercent;
+    return LedgerListTile(
+      key: const ValueKey('settings-income-leverage-limit'),
+      leading: const _SettingsIcon(
+        Icons.balance_outlined,
+        SettingsIconColors.orange,
+      ),
+      title: Text('收入负债比上限', style: theme.settingsCardTitle),
+      subtitle: const Text('超前金额占预期收入超过该比例时，保存支出预算需要确认或调拨'),
+      trailing: _ValueChevron('$percent%'),
+      dense: true,
+      onTap: _busy ? null : _edit,
+    );
+  }
+}
+
+final class _IncomeLeverageLimitDialog extends StatefulWidget {
+  const _IncomeLeverageLimitDialog({required this.initialPercent});
+
+  final int initialPercent;
+
+  @override
+  State<_IncomeLeverageLimitDialog> createState() =>
+      _IncomeLeverageLimitDialogState();
+}
+
+class _IncomeLeverageLimitDialogState
+    extends State<_IncomeLeverageLimitDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialPercent.toString(),
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final percent = int.tryParse(_controller.text.trim());
+    if (percent == null || percent < 0 || percent > 100) {
+      setState(() => _error = '请输入 0–100 的整数百分比');
+      return;
+    }
+    Navigator.of(context).pop(percent);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LedgerFormDialog(
+      title: const Text('收入负债比上限'),
+      confirmLabel: '保存',
+      confirmKey: const ValueKey('income-leverage-limit-confirm'),
+      onConfirm: _submit,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '超前金额 = 把待保存的支出预算放进可支配曲线后，未来 12 个月最低点跌破 0 的部分；'
+            '预期收入 = 窗口内确定性收入（没有收入计划时用最近 12 个月实际收入）。'
+            '超过上限时可以二次确认，或从其他支出预算 / 支出计划调拨。',
+          ),
+          TextField(
+            key: const ValueKey('income-leverage-limit-input'),
+            controller: _controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: '上限（%）',
+              suffixText: '%',
               errorText: _error,
             ),
             onSubmitted: (_) => _submit(),
