@@ -136,7 +136,7 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
         if (target != null && target > 0) {
           _targetController.text = Money(target).toString();
         }
-        final saved = policy?.initialSavedCents ?? 0;
+        final saved = widget.session.planSavingLedger.savedCentsOf(root.id);
         if (saved > 0) _savedController.text = Money(saved).toString();
         _reloadItems();
       } else {

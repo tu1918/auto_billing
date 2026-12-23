@@ -1,5 +1,6 @@
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan_budget.dart';
+import '../../application/usecases/plan_saving.dart';
 import '../../application/usecases/plan_semantics.dart';
 import '../../domain/model/plan.dart';
 import '../../domain/model/plan_budget.dart';
@@ -65,9 +66,15 @@ Future<String> createUnifiedGoalFromEditor({
     session,
     root.id,
     spec,
-    initialSavedCents: initialSavedCents,
     goalTargetCents: spec.targetCents,
   );
+  if (initialSavedCents > 0) {
+    await PlanSavingUseCase(session: session).recordOpening(
+      goalId: root.id,
+      amountCents: initialSavedCents,
+      occurredOn: start,
+    );
+  }
 
   for (final item in items) {
     final day = _day(item.date);

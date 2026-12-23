@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan.dart';
 import '../../application/usecases/plan_lifecycle.dart';
+import '../../application/usecases/plan_saving.dart';
 import '../../application/usecases/funding_allocation.dart';
 import '../../application/usecases/planning.dart';
 import '../../application/usecases/plan_budget.dart';
@@ -12,6 +13,8 @@ import '../../application/usecases/plan_semantics.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/derive_plan_saving.dart';
+import '../../domain/model/plan_saving.dart';
 import '../../domain/model/funding_allocation.dart';
 import '../../domain/model/planning.dart';
 import '../../domain/model/plan_semantics.dart';
@@ -76,15 +79,55 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
   }
 
   Future<void> _adjustSaved() async {
-    final delta = await _showSavedDialog(context);
-    if (delta == null) return;
+    final input = await _showSavedDialog(context, _savingSourceOptions());
+    if (input == null) return;
     await _run(() {
       if (widget.session.planBudgetView.byId(widget.planId) != null) {
-        return PlanSemanticsUseCase(session: widget.session)
-            .adjustGoalSaved(nodeId: widget.planId, deltaCents: delta);
+        return PlanSavingUseCase(session: widget.session).record(
+          goalId: widget.planId,
+          deltaCents: input.deltaCents,
+          occurredOn: widget.session.now,
+          source: input.source,
+          note: input.note,
+        );
       }
-      return _usecase.adjustSaved(planId: widget.planId, deltaCents: delta);
+      return _usecase.adjustSaved(
+        planId: widget.planId,
+        deltaCents: input.deltaCents,
+      );
     });
+  }
+
+  /// 记一笔留存时可以选的来源：自由资金、预算、计划收入或账户。
+  List<_SavingSourceOption> _savingSourceOptions() {
+    final options = <_SavingSourceOption>[
+      const _SavingSourceOption('自由资金', PlanSavingSource.freeFunds()),
+    ];
+    for (final node in widget.session.planBudgetView.nodes) {
+      if (node.id == widget.planId) continue;
+      final source = node.direction == PlanBudgetDirection.outflow
+          ? PlanSavingSource(PlanSavingSourceKind.budget, refId: node.id)
+          : PlanSavingSource(
+              PlanSavingSourceKind.incomeOccurrence,
+              refId: node.id,
+            );
+      options.add(
+        _SavingSourceOption(
+          '${node.direction == PlanBudgetDirection.outflow ? '支出预算' : '计划收入'}·${node.title}',
+          source,
+        ),
+      );
+    }
+    for (final account in widget.session.view.accounts) {
+      if (account.deleted) continue;
+      options.add(
+        _SavingSourceOption(
+          '账户·${account.displayName}',
+          PlanSavingSource(PlanSavingSourceKind.account, refId: account.id),
+        ),
+      );
+    }
+    return options;
   }
 
   Future<void> _arrangeFunding() async {
@@ -243,6 +286,36 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
         .cancelFutureFlow(flow.spec.id);
   });
 
+  /// 存入明细：日期、来源、备注与金额，已攒金额就是这些行的合计。
+  List<Widget> _savingRecordLines(ThemeData theme) => [
+    for (final record in widget.session.planSavingLedger.recordsOf(
+      widget.planId,
+    ))
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                [
+                  _dateText(record.occurredOn),
+                  planSavingSourceLabel(record.source),
+                  if (record.note != null && record.note!.isNotEmpty)
+                    record.note!,
+                ].join(' · '),
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            Text(
+              '${record.isDeposit ? '+' : '−'}¥ ${Money(record.amountCents)}',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -289,6 +362,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
                   if (funding != null) ...[
                     _line(theme, '外部提供', '¥ ${Money(funding.externalCents)}'),
                     _line(theme, '其中已留存', '¥ ${Money(funding.savedCents)}'),
+                    ..._savingRecordLines(theme),
                     _line(
                       theme,
                       '建议月留（未自动安排）',
@@ -576,13 +650,31 @@ Widget _line(ThemeData theme, String label, String value) => Padding(
   ),
 );
 
-Future<int?> _showSavedDialog(BuildContext context) => showLedgerDialog<int>(
+final class _SavingSourceOption {
+  const _SavingSourceOption(this.label, this.source);
+  final String label;
+  final PlanSavingSource source;
+}
+
+final class _SavingInput {
+  const _SavingInput(this.deltaCents, this.source, this.note);
+  final int deltaCents;
+  final PlanSavingSource source;
+  final String? note;
+}
+
+Future<_SavingInput?> _showSavedDialog(
+  BuildContext context,
+  List<_SavingSourceOption> options,
+) => showLedgerDialog<_SavingInput>(
   context: context,
-  builder: (_) => const _SavedDialog(),
+  builder: (_) => _SavedDialog(options: options),
 );
 
 class _SavedDialog extends StatefulWidget {
-  const _SavedDialog();
+  const _SavedDialog({required this.options});
+
+  final List<_SavingSourceOption> options;
 
   @override
   State<_SavedDialog> createState() => _SavedDialogState();
@@ -590,17 +682,29 @@ class _SavedDialog extends StatefulWidget {
 
 class _SavedDialogState extends State<_SavedDialog> {
   final _controller = TextEditingController();
+  final _noteController = TextEditingController();
+  late int _sourceIndex = 0;
+  bool _deposit = true;
 
   @override
   void dispose() {
     _controller.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
   void _submit() {
     final money = Money.tryParse(_controller.text);
     if (money == null || money.cents == 0) return;
-    Navigator.of(context).pop(money.cents);
+    final delta = _deposit ? money.cents.abs() : -money.cents.abs();
+    final note = _noteController.text.trim();
+    Navigator.of(context).pop(
+      _SavingInput(
+        delta,
+        widget.options[_sourceIndex].source,
+        note.isEmpty ? null : note,
+      ),
+    );
   }
 
   @override
@@ -611,15 +715,49 @@ class _SavedDialogState extends State<_SavedDialog> {
       confirmKey: const ValueKey('plan-saved-save'),
       onConfirm: _submit,
       contentWidth: 400,
-      child: TextFormField(
-        key: const ValueKey('plan-saved-amount'),
-        controller: _controller,
-        autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: const InputDecoration(
-          labelText: '留存金额（调出填负数）',
-          prefixText: '¥ ',
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SegmentedButton<bool>(
+            key: const ValueKey('plan-saved-direction'),
+            segments: const [
+              ButtonSegment(value: true, label: Text('存入')),
+              ButtonSegment(value: false, label: Text('调出')),
+            ],
+            selected: {_deposit},
+            onSelectionChanged: (value) =>
+                setState(() => _deposit = value.first),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            key: const ValueKey('plan-saved-amount'),
+            controller: _controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: '金额',
+              prefixText: '¥ ',
+            ),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<int>(
+            key: const ValueKey('plan-saved-source'),
+            initialValue: _sourceIndex,
+            decoration: const InputDecoration(labelText: '来源'),
+            items: [
+              for (var i = 0; i < widget.options.length; i++)
+                DropdownMenuItem(value: i, child: Text(widget.options[i].label)),
+            ],
+            onChanged: (value) =>
+                setState(() => _sourceIndex = value ?? _sourceIndex),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            key: const ValueKey('plan-saved-note'),
+            controller: _noteController,
+            decoration: const InputDecoration(labelText: '备注（可选）'),
+          ),
+        ],
       ),
     );
   }

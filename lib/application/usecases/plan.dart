@@ -3,6 +3,7 @@ import '../../domain/derive_budget.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan.dart';
+import '../../domain/model/plan_saving.dart';
 import '../../domain/model/planning.dart';
 import '../session/ledger_session.dart';
 
@@ -49,6 +50,9 @@ final class PlanUseCase {
             planId: planId,
             deltaCents: initialSavedCents,
             note: note,
+            source: const PlanSavingSource.opening(),
+            trigger: PlanSavingTrigger.opening,
+            occurredOn: spec.startAt ?? now,
           ),
         );
       }
@@ -194,6 +198,8 @@ final class PlanUseCase {
           planId: planId,
           deltaCents: deltaCents,
           note: cleanNote,
+          source: const PlanSavingSource.freeFunds(),
+          occurredOn: now,
         ),
       );
     });
