@@ -221,6 +221,8 @@ Future<void> _clearParentAccount(
       sourceTxnId: parentPolicy.sourceTxnId,
       servesBudgetId: parentPolicy.servesBudgetId,
       savingPlan: parentPolicy.savingPlan,
+      savingAuto: parentPolicy.savingAuto,
+      savingSourceBudgets: parentPolicy.savingSourceBudgets,
     ),
   );
 }

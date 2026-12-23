@@ -74,8 +74,8 @@ final class PlanBudgetUseCase {
     final rootOwn = command.root.ownAmountCents ?? command.root.amountCents;
     final title = command.root.title.trim();
     if (title.isEmpty) throw ArgumentError('计划名称不能为空');
-    if (command.root.amountCents <= 0) {
-      throw ArgumentError('预算额必须大于 0');
+    if (command.root.amountCents < 0) {
+      throw ArgumentError('预算额不能小于 0');
     }
     if (rootOwn < 0 || rootOwn > command.root.amountCents) {
       throw ArgumentError('自己负责的额度必须在零和计划总额之间');
@@ -206,8 +206,8 @@ final class PlanBudgetUseCase {
     final effectiveOn = _effectiveDay(command.effectiveOn);
     final title = command.title.trim();
     if (title.isEmpty) throw ArgumentError('计划名称不能为空');
-    if (command.amountCents <= 0) {
-      throw ArgumentError('计划总额必须大于 0');
+    if (command.amountCents < 0) {
+      throw ArgumentError('计划总额不能小于 0');
     }
 
     await session.run((tx) async {
@@ -596,11 +596,11 @@ final class PlanBudgetUseCase {
     final ownAmountCents = command.ownAmountCents ?? command.amountCents;
     final title = command.title.trim();
     if (title.isEmpty) throw ArgumentError('计划名称不能为空');
-    if (command.amountCents <= 0) {
+    if (command.amountCents < 0) {
       throw ArgumentError.value(
         command.amountCents,
         'amountCents',
-        '预算额必须大于 0',
+        '预算额不能小于 0',
       );
     }
     if (ownAmountCents < 0 || ownAmountCents > command.amountCents) {

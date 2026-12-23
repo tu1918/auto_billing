@@ -85,8 +85,6 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
   final _amountController = TextEditingController();
   final _targetController = TextEditingController();
   final _savedController = TextEditingController();
-  late final TextEditingController _startController;
-  late final TextEditingController _endController;
   late DateTime _start;
 
   /// 结束日可以留空：不设结束日表示长期计划；开始日必须有值。
@@ -156,10 +154,6 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
           ? '${_start.month} 月支出目标'
           : '${_start.month} 月支出预算';
     }
-    _startController = TextEditingController(text: _dateText(_start));
-    _endController = TextEditingController(
-      text: _end == null ? '' : _dateText(_end!),
-    );
   }
 
   @override
@@ -168,8 +162,6 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
     _amountController.dispose();
     _targetController.dispose();
     _savedController.dispose();
-    _startController.dispose();
-    _endController.dispose();
     super.dispose();
   }
 
@@ -261,39 +253,32 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
     return id == null ? null : widget.session.planBudgetView.byId(id);
   }
 
-  Future<void> _pickStart() async {
-    final picked = await showDatePicker(
+  /// 一个日历里选完整时间段：开始日与结束日一起确定。
+  Future<void> _pickRange() async {
+    final initialEnd = _end ?? _calendarEnd;
+    final picked = await showDateRangePicker(
       context: context,
-      initialDate: _start,
+      initialDateRange: DateTimeRange(
+        start: _start,
+        end: initialEnd.isBefore(_start) ? _start : initialEnd,
+      ),
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
-      helpText: '选择计划开始日',
+      helpText: '选择计划时间段',
     );
     if (picked == null) return;
     setState(() {
-      _start = DateTime(picked.year, picked.month, picked.day);
-      _startController.text = _dateText(_start);
-      final end = _end;
-      if (end != null && end.isBefore(_start)) {
-        _end = DateTime(_start.year, _start.month + 1, 0);
-        _endController.text = _dateText(_end!);
-      }
-    });
-  }
-
-  Future<void> _pickEnd() async {
-    final end = _end;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: end == null || end.isBefore(_start) ? _start : end,
-      firstDate: _start,
-      lastDate: DateTime(2100),
-      helpText: '选择计划结束日',
-    );
-    if (picked == null) return;
-    setState(() {
-      _end = DateTime(picked.year, picked.month, picked.day);
-      _endController.text = _dateText(_end!);
+      _start = DateTime(
+        picked.start.year,
+        picked.start.month,
+        picked.start.day,
+      );
+      final endDay = DateTime(
+        picked.end.year,
+        picked.end.month,
+        picked.end.day,
+      );
+      _end = endDay.isBefore(_start) ? _start : endDay;
     });
   }
 
@@ -303,7 +288,6 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
     final hadPacing = _dailyPacingEnabled;
     setState(() {
       _end = null;
-      _endController.text = '';
       _dailyPacingEnabled = false;
     });
     if (hadPacing) {
@@ -1081,59 +1065,32 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('expense-plan-start'),
-                          controller: _startController,
-                          readOnly: true,
-                          onTap: _pickStart,
-                          decoration: const InputDecoration(
-                            labelText: '开始日',
-                            suffixIcon: Icon(
-                              Icons.calendar_today_outlined,
-                              size: 18,
-                            ),
-                            suffixIconConstraints: BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                          ),
-                        ),
+                  InkWell(
+                    key: const ValueKey('expense-plan-range'),
+                    borderRadius: context.ledgerShapes.circular(12),
+                    onTap: _pickRange,
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: '时间范围',
+                        suffixIcon: Icon(Icons.date_range_outlined),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('expense-plan-end'),
-                          controller: _endController,
-                          readOnly: true,
-                          onTap: _pickEnd,
-                          decoration: InputDecoration(
-                            labelText: '结束日',
-                            hintText: '不设结束日',
-                            suffixIcon: _end == null
-                                ? const Icon(
-                                    Icons.calendar_today_outlined,
-                                    size: 18,
-                                  )
-                                : IconButton(
-                                    key: const ValueKey(
-                                      'expense-plan-end-clear',
-                                    ),
-                                    tooltip: '清除结束日',
-                                    onPressed: _clearEnd,
-                                    icon: const Icon(Icons.close, size: 18),
-                                  ),
-                            suffixIconConstraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                          ),
-                        ),
+                      child: Text(
+                        _end == null
+                            ? '${_dateText(_start)} 起 · 不设结束日'
+                            : '${_dateText(_start)} 至 ${_dateText(_end!)}',
                       ),
-                    ],
+                    ),
                   ),
+                  if (_end != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        key: const ValueKey('expense-plan-end-clear'),
+                        onPressed: _clearEnd,
+                        icon: const Icon(Icons.close, size: 18),
+                        label: const Text('不设结束日（长期）'),
+                      ),
+                    ),
                   const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerLeft,

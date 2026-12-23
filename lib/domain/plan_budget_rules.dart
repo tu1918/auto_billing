@@ -42,8 +42,9 @@ List<PlanBudgetIssue> diagnosePlanBudget(PlanBudgetView tree) {
       );
     }
 
-    if (node.amountCents <= 0) {
-      add(PlanBudgetIssueKind.invalidTotal, '计划总额必须大于 0');
+    // 没有目标的攒钱计划额度就是 0：允许零额度，只拒绝负数。
+    if (node.amountCents < 0) {
+      add(PlanBudgetIssueKind.invalidTotal, '计划总额不能小于 0');
     }
     final own = tree.ownAmountAt(node.id);
     if (own < 0 || own > node.amountCents) {

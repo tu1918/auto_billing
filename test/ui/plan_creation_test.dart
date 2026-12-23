@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
+import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_recurrence.dart';
@@ -58,6 +59,27 @@ Future<void> openCreate(
   await tester.pumpAndSettle();
   if (typeKey != null) {
     await tester.tap(find.byKey(ValueKey(typeKey)));
+    await tester.pumpAndSettle();
+  }
+}
+
+/// 新建攒钱计划走两级底部弹层：固定攒 / 随意攒，固定攒再选目标攒 / 无目标。
+Future<void> openSavingCreate(
+  WidgetTester tester,
+  List<String> trayKeys,
+) async {
+  await tester.pumpAndSettle();
+  final target = find.byKey(const ValueKey('allocation-add-saving'));
+  await tester.scrollUntilVisible(
+    target,
+    200,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+  for (final key in trayKeys) {
+    await tester.tap(find.byKey(ValueKey(key)));
     await tester.pumpAndSettle();
   }
 }
@@ -309,17 +331,18 @@ void main() {
     expect(find.text('年终奖'), findsOneWidget);
   });
 
-  testWidgets('攒钱计划支持无目标金额', (tester) async {
+  testWidgets('固定攒无目标只填每月攒钱金额', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
-    await openCreate(tester, 'plan-create-savingPlan');
+    await openSavingCreate(tester, [
+      'saving-plan-create-fixed',
+      'saving-plan-create-monthly',
+    ]);
 
     await tester.enterText(
       find.byKey(const ValueKey('plan-editor-title')),
       '每月存一点',
     );
-    await tester.tap(find.text('无目标'));
-    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('plan-editor-periodic')),
       180,
@@ -329,15 +352,102 @@ void main() {
       find.byKey(const ValueKey('plan-editor-periodic')),
       '500',
     );
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('plan-editor-save')));
     await tester.tap(find.byKey(const ValueKey('plan-editor-save')));
     await tester.pumpAndSettle();
 
-    final rule = session.planRecurrences.current.values.single;
-    expect(rule.title, '每月存一点');
-    expect(rule.amountCents, 50000);
-    expect(rule.defaults.savingPlan, isTrue);
-    expect(rule.unit, PlanRecurrenceUnit.month);
+    final node = session.planBudgetView.nodes.single;
+    expect(node.title, '每月存一点');
+    expect(node.amountCents, 0);
+    final policy = session.planSemantics.of(node.id)!;
+    expect(policy.savingPlan, isTrue);
+    expect(policy.goalTargetCents, isNull);
+    expect(policy.periodicSaveCents, 50000);
+  });
+
+  testWidgets('目标攒按已攒、目标金额和目标日反算每月攒多少钱', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await pumpRules(tester, session);
+    await openSavingCreate(tester, [
+      'saving-plan-create-fixed',
+      'saving-plan-create-goal',
+    ]);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-editor-title')),
+      '旅行基金',
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('plan-editor-target')),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-editor-target')),
+      '1800',
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('plan-editor-initial-saved')),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-editor-initial-saved')),
+      '300',
+    );
+    await tester.pumpAndSettle();
+
+    // 默认时间范围是今天（2026-12-15）到 6 个月后，共 6 期：
+    // (1800 - 300) / 6 = 250 元/月。
+    expect(
+      find.byKey(const ValueKey('plan-editor-monthly-computed')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey('plan-editor-monthly-computed')),
+          )
+          .data,
+      contains('每月攒 ¥ 250'),
+    );
+    // 目标攒不用再手填每月攒多少钱。
+    expect(find.byKey(const ValueKey('plan-editor-periodic')), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('plan-editor-save')));
+    await tester.tap(find.byKey(const ValueKey('plan-editor-save')));
+    await tester.pumpAndSettle();
+
+    final node = session.planBudgetView.nodes.single;
+    expect(node.title, '旅行基金');
+    expect(node.amountCents, 180000);
+    final policy = session.planSemantics.of(node.id)!;
+    expect(policy.goalTargetCents, 180000);
+    expect(policy.periodicSaveCents, 25000);
+    expect(session.planSavingLedger.savedCentsOf(node.id), 30000);
+  });
+
+  testWidgets('随意攒想攒多少攒多少，没有目标也没有固定月额', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await pumpRules(tester, session);
+    await openSavingCreate(tester, ['saving-plan-create-free']);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-editor-title')),
+      '随手攒',
+    );
+    await tester.tap(find.byKey(const ValueKey('plan-editor-save')));
+    await tester.pumpAndSettle();
+
+    final node = session.planBudgetView.nodes.single;
+    expect(node.title, '随手攒');
+    expect(node.amountCents, 0);
+    final policy = session.planSemantics.of(node.id)!;
+    expect(policy.savingPlan, isTrue);
+    expect(policy.goalTargetCents, isNull);
+    expect(policy.periodicSaveCents, isNull);
   });
 
   testWidgets('支出预算可以打开编辑器修订和删除', (tester) async {
@@ -567,7 +677,10 @@ void main() {
   testWidgets('攒钱计划编辑器不再提供支出计划分段', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
-    await openCreate(tester, 'plan-create-savingPlan');
+    await openSavingCreate(tester, [
+      'saving-plan-create-fixed',
+      'saving-plan-create-goal',
+    ]);
 
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
     expect(find.text('支出计划'), findsNothing);
@@ -576,19 +689,26 @@ void main() {
   testWidgets('点击攒钱节点仍走攒钱编辑器', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
-    await openCreate(tester, 'plan-create-savingPlan');
+    await openSavingCreate(tester, [
+      'saving-plan-create-fixed',
+      'saving-plan-create-goal',
+    ]);
 
     await tester.enterText(
       find.byKey(const ValueKey('plan-editor-title')),
       '旅行基金',
     );
-    await tester.ensureVisible(
+    await tester.scrollUntilVisible(
       find.byKey(const ValueKey('plan-editor-target')),
+      180,
+      scrollable: find.byType(Scrollable).first,
     );
     await tester.enterText(
       find.byKey(const ValueKey('plan-editor-target')),
       '3000',
     );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('plan-editor-save')));
     await tester.tap(find.byKey(const ValueKey('plan-editor-save')));
     await tester.pumpAndSettle();
 
@@ -662,5 +782,125 @@ void main() {
     final nodeId = session.planRecurrences.occurrencesOf(rule.id).first.nodeId;
     expect(session.planSemantics.of(nodeId)?.baselineCents, 1200000);
     expect(session.planBudgetView.byId(nodeId)?.amountCents, 2000000);
+  });
+
+  testWidgets('攒钱计划里攒一笔：从支出计划预算里调一部分进来', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    final budgetId = (await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '吃饭',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 100000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 31),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    )).id;
+    final goalId = await createUnifiedSavingPlan(
+      session: session,
+      title: '随手攒',
+      mode: SavingPlanCreateMode.free,
+      startAt: DateTime(2026, 12, 15),
+    );
+    await pumpRules(tester, session);
+    await tapNode(tester, goalId);
+
+    final deposit = find.byKey(const ValueKey('plan-save-one'));
+    await tester.scrollUntilVisible(
+      deposit,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(deposit);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('saving-deposit-amount')),
+      '200',
+    );
+    await tester.tap(find.byKey(const ValueKey('saving-deposit-save')));
+    await tester.pumpAndSettle();
+
+    expect(session.planSavingLedger.savedCentsOf(goalId), 20000);
+    expect(session.planBudgetView.byId(budgetId)!.amountCents, 80000);
+    final record = session.planSavingLedger.recordsOf(goalId).single;
+    expect(record.source.refId, budgetId);
+  });
+
+  testWidgets('固定攒选一个来源计划并自动攒：直接占用该计划预算', (tester) async {
+    final (session, clock) = await planningSession(now: DateTime(2026, 12, 15));
+    final budgetId = (await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '生活费',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 500000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2027, 6, 30),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    )).id;
+    await pumpRules(tester, session);
+    await openSavingCreate(tester, [
+      'saving-plan-create-fixed',
+      'saving-plan-create-monthly',
+    ]);
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-editor-title')),
+      '每月攒一点',
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('plan-editor-periodic')),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('plan-editor-periodic')),
+      '300',
+    );
+    await tester.pumpAndSettle();
+    // 打开「每月自动攒」。
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('plan-editor-auto-save')),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('plan-editor-auto-save-switch')),
+    );
+    await tester.pumpAndSettle();
+    // 来源选「一个计划」，默认选中唯一的支出预算。
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('plan-editor-source-mode')),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('一个计划'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('plan-editor-source-single')),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const ValueKey('plan-editor-source-single')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('生活费').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('plan-editor-save')));
+    await tester.tap(find.byKey(const ValueKey('plan-editor-save')));
+    await tester.pumpAndSettle();
+
+    final node = session.planBudgetView.nodes
+        .where((item) => item.direction == PlanBudgetDirection.inflow)
+        .single;
+    final policy = session.planSemantics.of(node.id)!;
+    expect(policy.savingAuto, isTrue);
+    expect(policy.savingSourceBudgets, {budgetId: 30000});
+    // 本月自动攒一笔，从生活费预算里直接占用 300 元。
+    expect(session.planSavingLedger.savedCentsOf(node.id), 30000);
+    expect(session.planBudgetView.byId(budgetId)!.amountCents, 470000);
+    expect(clock.value, isNotNull);
   });
 }

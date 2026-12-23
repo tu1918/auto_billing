@@ -535,11 +535,15 @@ PlanningLedger buildPlanningLedger({
     // 就被踢到「未排期」，否则它不会出现在收支日历里。
     start ??= today.isAfter(period.start) ? today : period.start;
     end ??= period.end.subtract(const Duration(days: 1));
-    final amount = summary.funding?.needCents ?? spec.targetCents ?? 0;
-    final inflow = spec.targetDirection == PlanTargetDirection.inflow;
+    final target = summary.funding?.needCents ?? spec.targetCents ?? 0;
+    final inflow =
+        spec.targetDirection == PlanTargetDirection.inflow ||
+        spec.savingPlan;
     final status = _goalStatus(summary, today);
     final saved = summary.funding?.savedCents ?? 0;
-    final progress = amount <= 0 ? null : (saved / amount).clamp(0.0, 1.0);
+    // 没有目标金额的攒钱计划（随意攒 / 无目标）按已攒显示，不画进度。
+    final amount = target > 0 ? target : saved;
+    final progress = target <= 0 ? null : (saved / target).clamp(0.0, 1.0);
     entries.add(
       PlanningEntry(
         id: 'goal:${summary.plan.id}',
@@ -555,9 +559,9 @@ PlanningLedger buildPlanningLedger({
             '${_dateRangeText(dateOnly(start), dateOnly(end))}'
             ' · ${_phaseLabel(summary.phase)}',
         progress: progress,
-        progressLabel: amount <= 0
-            ? null
-            : '${inflow ? '已攒' : '已留'} ¥ ${_money(saved)} / ¥ ${_money(amount)}',
+        progressLabel: target <= 0
+            ? (saved > 0 ? '已攒 ¥ ${_money(saved)}' : null)
+            : '${inflow ? '已攒' : '已留'} ¥ ${_money(saved)} / ¥ ${_money(target)}',
       ),
     );
   }
