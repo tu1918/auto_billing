@@ -1,0 +1,179 @@
+import 'package:flowledger/application/usecases/plan_budget.dart';
+import 'package:flowledger/application/usecases/plan_saving.dart';
+import 'package:flowledger/application/usecases/plan_semantics.dart';
+import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/plan.dart';
+import 'package:flowledger/domain/model/plan_budget.dart';
+import 'package:flowledger/domain/model/plan_saving.dart';
+import 'package:flowledger/domain/model/plan_semantics.dart';
+import 'package:flowledger/domain/model/planning.dart';
+import 'package:flowledger/ui/adapters/plan_editor_plan_adapter.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/planning_test_support.dart';
+
+void main() {
+  test('SAV-01 创建目标时的期初留存落成一条来源为「期初留存」的明细', () async {
+    final (session, _) = await planningSession();
+    final goalId = await createUnifiedGoalFromEditor(
+      session: session,
+      spec: PlanSpec(
+        title: '换电脑',
+        startAt: DateTime(2026, 12, 1),
+        endAt: DateTime(2027, 6, 1),
+        targetCents: 1000000,
+        targetDirection: PlanTargetDirection.inflow,
+      ),
+      initialSavedCents: 200000,
+    );
+
+    final records = session.planSavingLedger.recordsOf(goalId);
+    expect(records, hasLength(1));
+    expect(records.single.deltaCents, 200000);
+    expect(records.single.trigger, PlanSavingTrigger.opening);
+    expect(records.single.source.kind, PlanSavingSourceKind.opening);
+    expect(session.planSavingLedger.savedCentsOf(goalId), 200000);
+    expect(
+      session.planView.summaryById(goalId)!.funding!.savedCents,
+      200000,
+    );
+  });
+
+  test('SAV-02 手记存入与调出按明细合计，来源被记下，调出不能超过已攒', () async {
+    final (session, _) = await planningSession();
+    final goalId = await createUnifiedGoalFromEditor(
+      session: session,
+      spec: PlanSpec(
+        title: '旅行',
+        startAt: DateTime(2026, 12, 1),
+        endAt: DateTime(2027, 6, 1),
+        targetCents: 500000,
+        targetDirection: PlanTargetDirection.inflow,
+      ),
+      initialSavedCents: 100000,
+    );
+    final budgetId = (await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '吃饭',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 300000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2026, 12, 31),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    )).id;
+    final saving = PlanSavingUseCase(session: session);
+
+    await saving.record(
+      goalId: goalId,
+      deltaCents: 50000,
+      occurredOn: DateTime(2026, 12, 5),
+      source: PlanSavingSource(PlanSavingSourceKind.budget, refId: budgetId),
+      note: '本月预算结余',
+    );
+    await saving.record(
+      goalId: goalId,
+      deltaCents: -30000,
+      occurredOn: DateTime(2026, 12, 8),
+      note: '临时调出',
+    );
+
+    final records = session.planSavingLedger.recordsOf(goalId);
+    expect(records, hasLength(3));
+    expect(session.planSavingLedger.savedCentsOf(goalId), 120000);
+    expect(records[1].source.kind, PlanSavingSourceKind.budget);
+    expect(records[1].source.refId, budgetId);
+    expect(records[1].note, '本月预算结余');
+    expect(records[2].deltaCents, -30000);
+    expect(
+      session.planView.summaryById(goalId)!.funding!.savedCents,
+      120000,
+    );
+
+    await expectLater(
+      saving.record(
+        goalId: goalId,
+        deltaCents: -999999,
+        occurredOn: DateTime(2026, 12, 9),
+      ),
+      throwsArgumentError,
+    );
+    await expectLater(
+      saving.record(
+        goalId: goalId,
+        deltaCents: 1000,
+        occurredOn: DateTime(2026, 12, 9),
+        source: const PlanSavingSource(
+          PlanSavingSourceKind.budget,
+          refId: '不存在',
+        ),
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('SAV-03 语义上的期初留存读成一条 opening 明细，不重复计入', () async {
+    final (session, _) = await planningSession();
+    final nodeId = (await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '旧目标',
+        direction: PlanBudgetDirection.inflow,
+        amountCents: 800000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2027, 6, 1),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    )).id;
+    await PlanSemanticsUseCase(session: session).configure(
+      ConfigurePlanSemantics(
+        nodeId: nodeId,
+        commitment: CommitmentKind.committed,
+        usage: PlanUsage.goal,
+        initialSavedCents: 50000,
+      ),
+    );
+
+    final records = session.planSavingLedger.recordsOf(nodeId);
+    expect(records, hasLength(1));
+    expect(records.single.trigger, PlanSavingTrigger.opening);
+    expect(records.single.deltaCents, 50000);
+    expect(session.planSavingLedger.savedCentsOf(nodeId), 50000);
+
+    await PlanSavingUseCase(session: session).record(
+      goalId: nodeId,
+      deltaCents: 10000,
+      occurredOn: DateTime(2026, 12, 3),
+    );
+    expect(session.planSavingLedger.savedCentsOf(nodeId), 60000);
+  });
+
+  test('SAV-04 留存事件带来源与触发方式时 JSON 往返不丢失', () {
+    final op = PlanSavedAdjusted(
+      id: 'saving-1',
+      deviceId: 'dev',
+      recordedAt: DateTime(2026, 12, 5, 10),
+      planId: 'goal-1',
+      deltaCents: 50000,
+      note: '预算结余',
+      source: const PlanSavingSource(
+        PlanSavingSourceKind.budget,
+        refId: 'budget-1',
+      ),
+      trigger: PlanSavingTrigger.auto,
+      occurredOn: DateTime(2026, 12, 4),
+      ledgerTxnId: 'txn-1',
+    );
+    final restored = PlanSavedAdjusted.fromJson(op.toJson());
+    expect(restored.deltaCents, 50000);
+    expect(restored.source.kind, PlanSavingSourceKind.budget);
+    expect(restored.source.refId, 'budget-1');
+    expect(restored.trigger, PlanSavingTrigger.auto);
+    expect(restored.occurredOn, DateTime(2026, 12, 4));
+    expect(restored.ledgerTxnId, 'txn-1');
+    expect(restored.note, '预算结余');
+  });
+}

@@ -4,6 +4,7 @@ import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../session/ledger_session.dart';
+import 'plan_saving.dart';
 
 /// 所有计划入口共用的附加语义写入口。
 final class PlanSemanticsUseCase {
@@ -94,54 +95,18 @@ final class PlanSemanticsUseCase {
     });
   }
 
-  /// 调整专项目标的逻辑留存，不移动账户余额，与旧「记留存」保持同一含义。
+  /// 记录专项目标的一笔存入 / 调出明细，不移动账户余额。
+  ///
+  /// 已攒金额是明细的合计，不再写回 `initialSavedCents`。
   Future<void> adjustGoalSaved({
     required String nodeId,
     required int deltaCents,
   }) async {
-    await session.run((tx) async {
-      final budget = derivePlanBudgetView(tx.evidence);
-      final node = budget.byId(nodeId);
-      if (node == null) throw ArgumentError('计划预算不存在');
-      final semantics = session.planSemantics.of(nodeId);
-      if (semantics == null || semantics.usage != PlanUsage.goal) {
-        throw ArgumentError('只有专项目标可以记录逻辑留存');
-      }
-      final nextSaved = semantics.initialSavedCents + deltaCents;
-      if (nextSaved < 0) throw ArgumentError('留存不能小于 0');
-      final changed = PlanSemantics(
-        nodeId: semantics.nodeId,
-        categoryId: semantics.categoryId,
-        counterpartyId: semantics.counterpartyId,
-        preferredAccountId: semantics.preferredAccountId,
-        commitment: semantics.commitment,
-        rolloverPolicy: semantics.rolloverPolicy,
-        dailyPacingEnabled: semantics.dailyPacingEnabled,
-        dailyPaceCents: semantics.dailyPaceCents,
-        usage: semantics.usage,
-        timingCertainty: semantics.timingCertainty,
-        windowDays: semantics.windowDays,
-        sinkingMode: semantics.sinkingMode,
-        periodicSaveCents: semantics.periodicSaveCents,
-        fundedByBudgetId: semantics.fundedByBudgetId,
-        priority: semantics.priority,
-        collect: semantics.collect,
-        collectCategoryId: semantics.collectCategoryId,
-        initialSavedCents: nextSaved,
-        goalTargetCents: semantics.goalTargetCents,
-        sourceTxnId: semantics.sourceTxnId,
-        servesBudgetId: semantics.servesBudgetId,
-        savingPlan: semantics.savingPlan,
-      );
-      tx.append(
-        (id, now) => PlanSemanticsChanged(
-          id: id,
-          deviceId: tx.deviceId,
-          recordedAt: now,
-          semantics: changed,
-        ),
-      );
-    });
+    await PlanSavingUseCase(session: session).record(
+      goalId: nodeId,
+      deltaCents: deltaCents,
+      occurredOn: session.now,
+    );
   }
 
   String? _nonEmpty(String? value) {

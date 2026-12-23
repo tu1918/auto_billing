@@ -41,7 +41,8 @@ void main() {
     expect(session.planBudgetView.ownAmountAt(rootId), 30000);
     expect(session.planBudgetView.allocatedByParent(rootId), 70000);
     expect(session.planSemantics.of(rootId)?.usage, PlanUsage.goal);
-    expect(session.planSemantics.of(rootId)?.initialSavedCents, 10000);
+    expect(session.planSemantics.of(rootId)?.initialSavedCents, 0);
+    expect(session.planSavingLedger.savedCentsOf(rootId), 10000);
     expect(session.evidence.decisions.whereType<PlanCreated>(), isEmpty);
     expect(session.evidence.decisions.whereType<FutureFlowAdded>(), isEmpty);
 

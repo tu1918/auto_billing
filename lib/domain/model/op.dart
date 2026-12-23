@@ -9,6 +9,7 @@ import 'ledger_view.dart';
 import 'plan.dart';
 import 'plan_budget.dart';
 import 'plan_semantics.dart';
+import 'plan_saving.dart';
 import 'plan_recurrence.dart';
 import 'plan_funding.dart';
 import 'internal_loan.dart';
@@ -2706,6 +2707,10 @@ final class PlanSavedAdjusted extends Op {
     required this.planId,
     required this.deltaCents,
     this.note,
+    this.source = const PlanSavingSource.unspecified(),
+    this.trigger = PlanSavingTrigger.manual,
+    this.occurredOn,
+    this.ledgerTxnId,
   });
 
   final String planId;
@@ -2713,6 +2718,20 @@ final class PlanSavedAdjusted extends Op {
   /// 逻辑留存的增减：正数拨入，负数调回。不动任何账户余额。
   final int deltaCents;
   final String? note;
+
+  /// 这笔钱从哪一块调出来的，只用于审计。旧记录没有来源。
+  final PlanSavingSource source;
+
+  /// 手记、自动划扣，还是目标创建时的期初留存。
+  final PlanSavingTrigger trigger;
+
+  /// 业务发生日；缺省按记录日读回。
+  final DateTime? occurredOn;
+
+  /// 伴随真实账户转账时挂对应流水；纯逻辑调拨为空。
+  final String? ledgerTxnId;
+
+  DateTime get effectiveOccurredOn => occurredOn ?? recordedAt;
 
   @override
   OpKind get kind => OpKind.planSavedAdjusted;
@@ -2722,6 +2741,11 @@ final class PlanSavedAdjusted extends Op {
     'planId': planId,
     'deltaCents': deltaCents,
     if (note != null) 'note': note,
+    if (source.kind != PlanSavingSourceKind.unspecified)
+      'source': source.toJson(),
+    if (trigger != PlanSavingTrigger.manual) 'trigger': trigger.name,
+    if (occurredOn != null) 'occurredOn': occurredOn!.toIso8601String(),
+    if (ledgerTxnId != null) 'ledgerTxnId': ledgerTxnId,
   };
 
   factory PlanSavedAdjusted.fromJson(Map<String, Object?> json) =>
@@ -2732,6 +2756,14 @@ final class PlanSavedAdjusted extends Op {
         planId: json['planId']! as String,
         deltaCents: json['deltaCents']! as int,
         note: json['note'] as String?,
+        source: PlanSavingSource.fromJson(
+          json['source'] as Map<String, Object?>? ?? const {},
+        ),
+        trigger:
+            PlanSavingTrigger.values.asNameMap()[json['trigger']] ??
+            PlanSavingTrigger.manual,
+        occurredOn: _optionalTime(json, 'occurredOn'),
+        ledgerTxnId: json['ledgerTxnId'] as String?,
       );
 }
 

@@ -1,4 +1,5 @@
 import 'model/plan_budget.dart';
+import 'model/plan_saving.dart';
 import 'model/plan_semantics.dart';
 import 'model/planning.dart';
 import 'model/planning_view.dart';
@@ -16,6 +17,7 @@ PlanningView compatiblePlanningView({
   required PlanBudgetView tree,
   required PlanSemanticsView semantics,
   required PlanFundingView funding,
+  required PlanSavingLedger ledger,
   required DateTime now,
   Set<String> migratedFlowIds = const {},
   Set<String> migratedRuleIds = const {},
@@ -38,9 +40,17 @@ PlanningView compatiblePlanningView({
     if (pausedPlanIds.contains(node.id)) continue;
     final policy = semantics.of(node.id);
     if (policy?.usage != PlanUsage.goal) continue;
-    goalFundings.add(goalFundingFor(node, policy!, now));
-    if (policy.initialSavedCents > 0) {
-      savedByPlan[node.id] = policy.initialSavedCents;
+    goalFundings.add(
+      goalFundingFor(
+        node,
+        policy!,
+        now,
+        savedCents: ledger.savedCentsOf(node.id),
+      ),
+    );
+    final saved = ledger.savedCentsOf(node.id);
+    if (saved > 0) {
+      savedByPlan[node.id] = saved;
     }
   }
   for (final node in tree.nodes) {

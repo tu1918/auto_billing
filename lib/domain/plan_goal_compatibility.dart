@@ -2,6 +2,7 @@ import 'derive_plan_funding.dart';
 import 'model/plan.dart';
 import 'model/plan_budget.dart';
 import 'model/plan_budget_lifecycle.dart';
+import 'model/plan_saving.dart';
 import 'model/plan_semantics.dart';
 import 'model/plan_view.dart';
 
@@ -10,6 +11,7 @@ PlanView compatibleGoalPlanView({
   required PlanBudgetView tree,
   required PlanSemanticsView semantics,
   required PlanFundingView funding,
+  required PlanSavingLedger ledger,
   required PlanBudgetLifecycleView lifecycle,
   required DateTime now,
   Set<String> pausedPlanIds = const {},
@@ -73,7 +75,14 @@ PlanView compatibleGoalPlanView({
         hidden: false,
         effectiveStartAt: node.period.start,
         effectiveEndAt: node.period.end,
-        funding: plan.paused ? null : goalFundingFor(node, policy, today),
+        funding: plan.paused
+            ? null
+            : goalFundingFor(
+                node,
+                policy,
+                today,
+                savedCents: ledger.savedCentsOf(node.id),
+              ),
       ),
     );
     all.add(summaries.last);
@@ -84,10 +93,11 @@ PlanView compatibleGoalPlanView({
 PlanFunding goalFundingFor(
   PlanBudgetNode node,
   PlanSemantics policy,
-  DateTime today,
-) {
+  DateTime today, {
+  required int savedCents,
+}) {
   final need = node.amountCents;
-  final saved = policy.initialSavedCents.clamp(0, need);
+  final saved = savedCents.clamp(0, need);
   final gap = need - saved;
   final periodic = policy.periodicSaveCents;
   final deadline = periodic == null ? node.period.end : null;

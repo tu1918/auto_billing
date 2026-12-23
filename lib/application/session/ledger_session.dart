@@ -11,6 +11,7 @@ import '../../domain/derive_plan_budget.dart';
 import '../../domain/derive_plan_funding.dart';
 import '../../domain/derive_internal_loan.dart';
 import '../../domain/derive_plan_migration.dart';
+import '../../domain/derive_plan_saving.dart';
 import '../../domain/derive_plan_semantics.dart';
 import '../../domain/derive_plan_recurrence.dart';
 import '../../domain/derive_planning.dart';
@@ -27,6 +28,7 @@ import '../../domain/model/budget_view.dart';
 import '../../domain/model/cash_timeline.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
+import '../../domain/model/plan_saving.dart';
 import '../../domain/model/plan_view.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_budget_lifecycle.dart';
@@ -122,11 +124,16 @@ final class LedgerSession {
         registry: repaymentRuleRegistry,
       );
 
+  /// 目标账户的存入明细账；已攒金额由明细合计得出。
+  PlanSavingLedger get planSavingLedger =>
+      derivePlanSavingLedger(_evidence, planSemantics);
+
   PlanningView get planning => compatiblePlanningView(
     legacy: _planning,
     tree: planBudgetView,
     semantics: planSemantics,
     funding: planFunding,
+    ledger: planSavingLedger,
     now: now,
     migratedFlowIds: _migratedFlowIds,
     migratedRuleIds: _migratedRuleIds,
@@ -211,6 +218,7 @@ final class LedgerSession {
       tree: planBudgetView,
       semantics: planSemantics,
       funding: planFunding,
+      ledger: planSavingLedger,
       lifecycle: planBudgetLifecycleOn(now),
       now: now,
       pausedPlanIds: _planning.pausedPlans,

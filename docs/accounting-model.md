@@ -229,12 +229,25 @@ B(τ) = F(t) + Σ 计划流入 − Σ 计划流出
 
 ### 6. 各子对象自己的守恒式
 
-攒钱计划（`PlanFunding`）：
+攒钱计划 / 专项目标（`PlanFunding` + `PlanSavingLedger`）：
 
 ```
-所需 need = 已留存 saved + 截止日前预期专款 expectedExternal + 仍需由自由资金补的缺口
+所需 need = 已攒 saved + 截止日前预期专款 expectedExternal + 仍需由自由资金补的缺口
 每月留存 monthly = ceilDiv(缺口, 剩余月数)
 ```
+
+目标的「已攒」不是独立数字，而是**存入明细**的合计：
+
+- 每条明细记 `goalId`、`deltaCents`（正数存入、负数调出）、`occurredOn`、
+  `source`（自由资金 / 某支出预算 / 某期计划收入 / 某账户 / 期初留存 / 未指定）、
+  `trigger`（`manual` 手记 / `auto` 自动划扣 / `opening` 期初），以及可选的
+  `ledgerTxnId`（伴随真实账户转账时挂对应流水）和备注；
+- 明细就是 `PlanSavedAdjusted` 事件，来源与触发方式只是它的附加字段；
+  调出不能把已攒调成负数，校验基于明细合计；
+- 目标创建时的期初留存写成一条 `trigger = opening` 的明细，不再写
+  `initialSavedCents`；旧数据里留在 `PlanSemantics.initialSavedCents` 的数值
+  读回时合成一条 `opening` 明细，与后续明细一起合计、不重复计入；
+- 明细不改 `P`、不改收支；纯逻辑调拨只改 `F` 与攒钱归属。
 
 支出预算（`BudgetEnvelope`）：
 
