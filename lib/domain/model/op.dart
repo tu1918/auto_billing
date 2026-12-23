@@ -115,6 +115,7 @@ enum OpKind {
   fundingAllocationCreated,
   fundingAllocationRevoked,
   totalFundsBaselineSet,
+  incomeLeverageLimitSet,
 }
 
 /// 证据层的一步。只追加，不可修改。
@@ -272,6 +273,7 @@ sealed class Op {
         json,
       ),
       OpKind.totalFundsBaselineSet => TotalFundsBaselineSet.fromJson(json),
+      OpKind.incomeLeverageLimitSet => IncomeLeverageLimitSet.fromJson(json),
     };
   }
 }
@@ -3575,5 +3577,34 @@ final class TotalFundsBaselineSet extends Op {
         occurredOn: json['occurredOn'] == null
             ? null
             : _time(json, 'occurredOn'),
+      );
+}
+
+/// 支出预算创建时的收入负债比上限（百分比，0–100）。
+///
+/// 超前金额（未来预期收入覆盖不到的资金缺口）占预期收入的比例超过该上限时，
+/// 保存支出预算需要二次确认或从其他预算调拨；只追加，取最后一条生效。
+final class IncomeLeverageLimitSet extends Op {
+  const IncomeLeverageLimitSet({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.percent,
+  });
+
+  final int percent;
+
+  @override
+  OpKind get kind => OpKind.incomeLeverageLimitSet;
+
+  @override
+  Map<String, Object?> fields() => {'percent': percent};
+
+  factory IncomeLeverageLimitSet.fromJson(Map<String, Object?> json) =>
+      IncomeLeverageLimitSet(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        percent: json['percent']! as int,
       );
 }

@@ -6,6 +6,7 @@ import 'model/category.dart';
 import 'model/draft.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
+import 'model/income_leverage.dart';
 import 'model/op.dart';
 import 'model/payment_path.dart';
 import 'model/time_window.dart';
@@ -369,6 +370,7 @@ LedgerView derive(
   final rejectedId = <String>{};
   final adjustments = <AdjustmentAdded>[];
   TotalFundsBaselineSet? fundsBaseline;
+  IncomeLeverageLimitSet? leverageLimit;
   final borrowedOps = <Borrowed>[];
   final repayOps = <BorrowRepaid>[];
   final manualTxns = <TxnAdded>[];
@@ -419,6 +421,8 @@ LedgerView derive(
         adjustments.add(decision);
       case TotalFundsBaselineSet():
         fundsBaseline = decision;
+      case IncomeLeverageLimitSet():
+        leverageLimit = decision;
       case Borrowed():
         borrowedOps.add(decision);
       case BorrowRepaid():
@@ -2111,6 +2115,8 @@ LedgerView derive(
         fundsBaseline == null
             ? null
             : (fundsBaseline.occurredOn ?? fundsBaseline.recordedAt),
+    incomeLeverageLimitPercent:
+        leverageLimit?.percent ?? defaultIncomeLeverageLimitPercent,
     categories: categoryTree,
     parties: partyBook,
     paths: pathMatch.paths,

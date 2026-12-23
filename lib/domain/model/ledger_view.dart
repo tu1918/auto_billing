@@ -2,6 +2,7 @@ import 'account_attribution.dart';
 import 'category.dart';
 import 'draft.dart';
 import 'financial_effect.dart';
+import 'income_leverage.dart';
 import 'payment_path.dart';
 import 'party.dart';
 import 'time_window.dart';
@@ -686,6 +687,7 @@ final class LedgerView {
     this.mergeSurvivorOf = const {},
     this.totalFundsBaselineCents = 0,
     this.totalFundsBaselineAt,
+    this.incomeLeverageLimitPercent = defaultIncomeLeverageLimitPercent,
   }) : _txns = txns;
 
   factory LedgerView.empty() => const LedgerView(
@@ -781,6 +783,9 @@ final class LedgerView {
   /// 用户级默认账户的期初基线与生效时刻。
   final int totalFundsBaselineCents;
   final DateTime? totalFundsBaselineAt;
+
+  /// 支出预算创建时的收入负债比上限（百分比）。
+  final int incomeLeverageLimitPercent;
 
   /// 默认绑定的用户级账户余额：基线 + 基线时刻之后的无账户流水。
   int get defaultAccountFundsCents {

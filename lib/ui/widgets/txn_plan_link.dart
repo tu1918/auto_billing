@@ -8,6 +8,7 @@ import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_semantics.dart';
 import '../../domain/plan_recurrence_schedule.dart';
 
 /// 一条流水可以归属到的一个计划。
@@ -21,6 +22,7 @@ final class TxnPlanCandidate {
     required this.settledCents,
     required this.direction,
     this.recurrenceRuleId,
+    this.isIncomeGoal = false,
   });
 
   final String nodeId;
@@ -41,6 +43,16 @@ final class TxnPlanCandidate {
   final String? recurrenceRuleId;
 
   bool get isRecurring => recurrenceRuleId != null;
+
+  /// 收入目标：流入方向的预算型根节点（不是攒钱计划）。
+  final bool isIncomeGoal;
+
+  /// 选择器里展示的类型标签。
+  String get kindLabel => isIncomeGoal
+      ? '收入目标'
+      : direction == PlanBudgetDirection.inflow
+      ? '收入计划'
+      : '支出预算';
 }
 
 /// 这条流水已经归属到的计划及占用金额。
@@ -141,7 +153,13 @@ List<TxnPlanCandidate> planCandidatesForEntry(
   required DateTime occurredAt,
 }) {
   if (flow != FlowKind.income && flow != FlowKind.expense) return const [];
-  return _planCandidates(session);
+  final candidates = _planCandidates(session);
+  if (flow != FlowKind.income) return candidates;
+  // 收入记账时把收入目标排在前面，方便直接归属到目标。
+  return [
+    ...candidates.where((candidate) => candidate.isIncomeGoal),
+    ...candidates.where((candidate) => !candidate.isIncomeGoal),
+  ];
 }
 
 /// 记一笔下拉面板的周期计划分页。
@@ -203,6 +221,19 @@ List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
   final candidates = <TxnPlanCandidate>[];
   for (final node in tree.nodes) {
     if (closed.contains(node.id)) continue;
+    final policy = session.planSemantics.of(node.id);
+    final savingPolicy =
+        policy != null &&
+        (policy.savingPlan ||
+            policy.usage == PlanUsage.goal ||
+            policy.periodicSaveCents != null ||
+            policy.goalTargetCents != null ||
+            policy.servesBudgetId != null);
+    final isIncomeGoal =
+        node.direction == PlanBudgetDirection.inflow &&
+        node.parentId == null &&
+        !savingPolicy &&
+        (policy?.usage ?? PlanUsage.budget) == PlanUsage.budget;
     final net = funding.netSettledByNode(node.id);
     final received = projectionQueries.effectiveReceivedCentsOf(node.id);
     final paid = projectionQueries.effectivePaidCentsOf(node.id);
@@ -222,6 +253,7 @@ List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
         settledCents: settled,
         direction: node.direction,
         recurrenceRuleId: recurrenceByNode[node.id],
+        isIncomeGoal: isIncomeGoal,
       ),
     );
   }
@@ -430,7 +462,7 @@ class _PickBatchPlanDialogState extends State<_PickBatchPlanDialog> {
                       selected: candidate.nodeId == _nodeId,
                       title: Text(candidate.title),
                       subtitle: Text(
-                        '${_planDirectionLabel(candidate.direction)} · '
+                        '${candidate.kindLabel} · '
                         '${_planPeriodText(candidate.periodStart, candidate.periodEnd)} · '
                         '已结 ¥ ${Money(candidate.settledCents)} / '
                         '额度 ¥ ${Money(candidate.amountCents)}',
@@ -473,5 +505,3 @@ int _comparePlanEnd(DateTime? left, DateTime? right) {
   return left.compareTo(right);
 }
 
-String _planDirectionLabel(PlanBudgetDirection direction) =>
-    direction == PlanBudgetDirection.inflow ? '收入计划' : '支出预算';

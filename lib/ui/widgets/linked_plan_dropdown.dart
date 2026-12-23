@@ -502,9 +502,7 @@ class _LinkedPlanPanelState extends State<_LinkedPlanPanel> {
   }
 
   String _candidateSubtitle(TxnPlanCandidate candidate) {
-    final direction = candidate.direction == PlanBudgetDirection.inflow
-        ? '收入计划'
-        : '支出计划';
+    final direction = candidate.kindLabel;
     final tags = [
       if (candidate.isRecurring) '周期',
       if (candidate.isRecurring &&
