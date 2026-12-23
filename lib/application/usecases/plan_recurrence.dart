@@ -296,6 +296,7 @@ final class PlanRecurrenceUseCase {
               windowDays: rule.defaults.windowDays,
               sourceTxnId: rule.defaults.sourceTxnId,
               savingPlan: rule.defaults.savingPlan,
+              baselineCents: rule.defaults.baselineCents,
             ),
           ),
         );

@@ -632,4 +632,35 @@ void main() {
     expect(session.budgetNow.envelopes.single.allocatedCents, 100000);
     expect(find.text('超前消费预算'), findsOneWidget);
   });
+
+  testWidgets('收入周期规则可以填写基准金额并物化到期次', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await pumpRules(tester, session, category: PlanRuleCategory.income);
+    final add = find.byKey(const ValueKey('income-add-recurring'));
+    await tester.ensureVisible(add);
+    await tester.pumpAndSettle();
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-event-title')),
+      '自由职业',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-event-amount')),
+      '20000',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-event-baseline')),
+      '12000',
+    );
+    await tester.tap(find.byKey(const ValueKey('recurring-event-save')));
+    await tester.pumpAndSettle();
+
+    final rule = session.planRecurrences.current.values.single;
+    expect(rule.defaults.baselineCents, 1200000);
+    final nodeId = session.planRecurrences.occurrencesOf(rule.id).first.nodeId;
+    expect(session.planSemantics.of(nodeId)?.baselineCents, 1200000);
+    expect(session.planBudgetView.byId(nodeId)?.amountCents, 2000000);
+  });
 }

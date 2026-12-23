@@ -182,6 +182,7 @@ SpendingPlanView deriveSpendingPlan({
     _addScopeFlows(
       events,
       planning: planning,
+      semantics: semanticsView,
       scopePlanId: planScopeId,
       today: today,
       generationEnd: generationEnd,
@@ -190,6 +191,7 @@ SpendingPlanView deriveSpendingPlan({
     _addAccountFlows(
       events,
       planning: planning,
+      semantics: semanticsView,
       fundingById: fundingById,
       poolAccountIds: poolAccountIds,
       today: today,
@@ -224,6 +226,7 @@ SpendingPlanView deriveSpendingPlan({
     _addAccountFlows(
       events,
       planning: planning,
+      semantics: semanticsView,
       fundingById: fundingById,
       poolAccountIds: poolAccountIds,
       today: today,
@@ -479,9 +482,23 @@ SpendingPlanView deriveSpendingPlan({
 
 // ---------------------------------------------------------------- 事件来源
 
+/// 收入期次进入规划曲线的金额：设了基准就按基准（扣掉已入账部分），
+/// 没设基准沿用计划金额，和原来一样。
+int _plannedIncomeCents({
+  required FutureFlow flow,
+  required PlanSemanticsView semantics,
+}) {
+  final baseline = semantics.of(flow.spec.id)?.baselineCents;
+  if (baseline == null) return flow.remainingCents;
+  final planned = baseline - flow.settledCents;
+  if (planned <= 0) return 0;
+  return planned > flow.remainingCents ? flow.remainingCents : planned;
+}
+
 void _addScopeFlows(
   List<_Ev> events, {
   required PlanningView planning,
+  required PlanSemanticsView semantics,
   required String scopePlanId,
   required DateTime today,
   required DateTime generationEnd,
@@ -506,8 +523,10 @@ void _addScopeFlows(
       case PlanKind.income || PlanKind.receivable:
         final day = _clampFrom(_dayOf(lastDay), today);
         if (!day.isBefore(generationEnd)) break;
+        final planned = _plannedIncomeCents(flow: flow, semantics: semantics);
+        if (planned <= 0) break;
         events.add(
-          _Ev(day, 'flow:${spec.id}', remaining, _Kind.income,
+          _Ev(day, 'flow:${spec.id}', planned, _Kind.income,
               title: spec.title,
               isReceivable: spec.kind == PlanKind.receivable),
         );
@@ -520,6 +539,7 @@ void _addScopeFlows(
 void _addAccountFlows(
   List<_Ev> events, {
   required PlanningView planning,
+  required PlanSemanticsView semantics,
   required Map<String, PlanFunding> fundingById,
   required Set<String> poolAccountIds,
   required DateTime today,
@@ -553,11 +573,13 @@ void _addAccountFlows(
       case PlanKind.income || PlanKind.receivable:
         final day = _clampFrom(_dayOf(lastDay), today);
         if (!day.isBefore(generationEnd)) break;
+        final planned = _plannedIncomeCents(flow: flow, semantics: semantics);
+        if (planned <= 0) break;
         events.add(
           _Ev(
             day,
             'flow:${spec.id}',
-            remaining,
+            planned,
             _Kind.income,
             planId: flow.planId,
             title: spec.title,

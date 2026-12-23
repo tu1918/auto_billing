@@ -18,6 +18,7 @@ Future<String> createRecurringActivity({
   bool savingPlan = false,
   PlanRecurrenceDefaults? defaults,
   int? maxOccurrences,
+  int? baselineCents,
 }) async {
   final recurrence = PlanRecurrenceUseCase(session: session);
   final ruleId = await recurrence.create(
@@ -39,6 +40,7 @@ Future<String> createRecurringActivity({
             usage: PlanUsage.detail,
             timingCertainty: TimingCertainty.fixed,
             savingPlan: savingPlan,
+            baselineCents: baselineCents,
           ),
     ),
   );

@@ -194,6 +194,7 @@ Future<String> createUnifiedIncomePlan({
   required DateTime day,
   DateTime? end,
   bool target = false,
+  int? baselineCents,
 }) async {
   final start = _day(day);
   final period = target
@@ -219,6 +220,7 @@ Future<String> createUnifiedIncomePlan({
       nodeId: ref.id,
       commitment: CommitmentKind.discretionary,
       usage: target ? PlanUsage.budget : PlanUsage.detail,
+      baselineCents: target ? null : baselineCents,
     ),
   );
   return ref.id;

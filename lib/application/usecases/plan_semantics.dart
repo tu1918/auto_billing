@@ -60,6 +60,21 @@ final class PlanSemanticsUseCase {
         }
       }
 
+      final baselineCents = command.baselineCents;
+      if (baselineCents != null) {
+        if (baselineCents <= 0) throw ArgumentError('基准金额必须大于 0');
+        if (node.direction != PlanBudgetDirection.inflow) {
+          throw ArgumentError('只有收入计划可以设置基准金额');
+        }
+        if (command.usage != PlanUsage.detail &&
+            command.usage != PlanUsage.subPlan) {
+          throw ArgumentError('只有收入计划的明细可以设置基准金额');
+        }
+        if (baselineCents > node.amountCents) {
+          throw ArgumentError('基准金额不能高于计划金额');
+        }
+      }
+
       final semantics = PlanSemantics(
         nodeId: node.id,
         categoryId: categoryId,
@@ -83,6 +98,7 @@ final class PlanSemanticsUseCase {
         sourceTxnId: command.sourceTxnId,
         servesBudgetId: servesBudgetId,
         savingPlan: command.savingPlan,
+        baselineCents: baselineCents,
       );
       tx.append(
         (id, now) => PlanSemanticsChanged(

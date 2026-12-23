@@ -29,6 +29,7 @@ final class PlanRecurrenceDefaults {
     this.windowDays = 0,
     this.sourceTxnId,
     this.savingPlan = false,
+    this.baselineCents,
   });
 
   final String? categoryId;
@@ -44,6 +45,9 @@ final class PlanRecurrenceDefaults {
   final String? sourceTxnId;
   final bool savingPlan;
 
+  /// 收入期次的基准金额；物化到节点时写进语义。
+  final int? baselineCents;
+
   Map<String, Object?> toJson() => {
     if (categoryId != null) 'categoryId': categoryId,
     if (counterpartyId != null) 'counterpartyId': counterpartyId,
@@ -57,6 +61,7 @@ final class PlanRecurrenceDefaults {
     'windowDays': windowDays,
     if (sourceTxnId != null) 'sourceTxnId': sourceTxnId,
     if (savingPlan) 'savingPlan': true,
+    if (baselineCents != null) 'baselineCents': baselineCents,
   };
 
   factory PlanRecurrenceDefaults.fromJson(Map<String, Object?> json) =>
@@ -79,6 +84,7 @@ final class PlanRecurrenceDefaults {
         windowDays: json['windowDays'] as int? ?? 0,
         sourceTxnId: json['sourceTxnId'] as String?,
         savingPlan: json['savingPlan'] as bool? ?? false,
+        baselineCents: json['baselineCents'] as int?,
       );
 }
 
