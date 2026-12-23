@@ -3,6 +3,7 @@ import 'package:flowledger/domain/model/category.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/pool_deficit.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
@@ -422,12 +423,22 @@ List<Op> allOps() => [
     recordedAt: t,
     txnId: 'txn:a:14',
   ),
+  PoolDeficitHandled(
+    id: 'pool-deficit',
+    deviceId: 'dev',
+    recordedAt: t,
+    periodMonth: '2026-11',
+    deficitCents: 120000,
+    mode: PoolDeficitMode.installment,
+    goalId: 'plan-created',
+    installments: 3,
+  ),
 ];
 
 void main() {
-  test('O-01 五十种 op 都能 JSON 往返', () {
+  test('O-01 五十一种 op 都能 JSON 往返', () {
     final ops = allOps();
-    expect(ops, hasLength(50));
+    expect(ops, hasLength(51));
     for (final op in ops) {
       expect(
         Op.fromJson(op.toJson()).toJson(),

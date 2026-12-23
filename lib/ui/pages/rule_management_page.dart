@@ -2,12 +2,14 @@
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/pool_recovery.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../core/money.dart';
 import '../../domain/model/budget_view.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/plan_semantics.dart';
+import '../../domain/model/pool_deficit.dart';
 import '../../domain/model/tray_page.dart';
 import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
@@ -109,6 +111,82 @@ final class PlanRulesView extends StatefulWidget {
 class _PlanRulesViewState extends State<PlanRulesView> {
   ReportPeriod get _period =>
       ReportPeriod.covering(widget.session.now, ReportPeriodUnit.month);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.category == PlanRuleCategory.allocation) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _maybePromptPoolDeficit(),
+      );
+    }
+  }
+
+  /// 上一个结账周期超额消耗资金池时提示一次：补回（一次性 / 分期）或暂不补回。
+  Future<void> _maybePromptPoolDeficit() async {
+    if (!mounted) return;
+    final usecase = PoolRecoveryUseCase(session: widget.session);
+    final pending = usecase.pending();
+    if (pending == null) return;
+    final mode = await showLedgerDialog<PoolDeficitMode>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: const Text('上期超额消耗了资金池'),
+        confirmLabel: '下期一次性补回',
+        confirmKey: const ValueKey('pool-deficit-one-off'),
+        onConfirm: () => Navigator.of(dialogContext).pop(PoolDeficitMode.oneOff),
+        contentWidth: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '¥ ${Money(pending.deficitCents)} · '
+              '${pending.periodStart.year}-${pending.periodStart.month.toString().padLeft(2, '0')}'
+              '\n流入 ¥ ${Money(pending.inflowCents)}，流出 ¥ ${Money(pending.outflowCents)}，'
+              '差额需要从后面的收入补回。',
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  key: const ValueKey('pool-deficit-installment'),
+                  onPressed: () => Navigator.of(
+                    dialogContext,
+                  ).pop(PoolDeficitMode.installment),
+                  child: const Text('分 3 期慢慢补回'),
+                ),
+                TextButton(
+                  key: const ValueKey('pool-deficit-dismiss'),
+                  onPressed: () => Navigator.of(
+                    dialogContext,
+                  ).pop(PoolDeficitMode.dismissed),
+                  child: const Text('暂不补回'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mode == null || !mounted) return;
+    try {
+      await usecase.arrange(assessment: pending, mode: mode);
+      if (!mounted) return;
+      await _afterChange();
+      if (mode != PoolDeficitMode.dismissed) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已生成资金池补回目标')),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
+    }
+  }
 
   Future<void> _afterChange() async {
     if (!mounted) return;
