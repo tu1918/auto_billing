@@ -27,6 +27,7 @@ import '../adapters/recurring_event_plan_adapter.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/plan_create_tray.dart';
+import '../widgets/saving_plan_create_tray.dart';
 import 'income_plan_create_page.dart';
 import 'expense_plan_editor_page.dart';
 import 'plan_editor_page.dart';
@@ -342,10 +343,13 @@ class _PlanRulesViewState extends State<PlanRulesView> {
   }
 
   Future<void> _createSavingPlan() async {
+    final mode = await showSavingPlanCreateFlow(context);
+    if (mode == null || !mounted) return;
     await _pushEditor(
       PlanEditorPage(
         session: widget.session,
         initialPeriod: _period,
+        createMode: mode,
         onChanged: widget.onChanged,
       ),
     );
@@ -619,7 +623,13 @@ class _PlanRulesViewState extends State<PlanRulesView> {
                   ),
                 ),
                 Text(
-                  '${node.direction == PlanBudgetDirection.inflow ? '+' : '-'}¥ ${Money(node.amountCents)}',
+                  // 没有目标金额的攒钱计划不显示目标额，改显示已攒。
+                  node.direction == PlanBudgetDirection.inflow &&
+                          policy?.usage == PlanUsage.goal &&
+                          policy?.savingPlan == true &&
+                          policy?.goalTargetCents == null
+                      ? '已攒 ¥ ${Money(widget.session.planSavingLedger.savedCentsOf(node.id))}'
+                      : '${node.direction == PlanBudgetDirection.inflow ? '+' : '-'}¥ ${Money(node.amountCents)}',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()],

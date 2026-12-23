@@ -5,6 +5,8 @@ import '../../application/session/ledger_session.dart';
 import '../account_tracking_scope.dart';
 import '../../application/usecases/plan_budget.dart';
 import '../../application/usecases/plan_funding.dart';
+import '../../application/usecases/plan_saving.dart';
+import '../../domain/derive_plan_saving.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/ledger_view.dart';
@@ -19,6 +21,7 @@ import '../widgets/plan_settlement_link.dart';
 import '../adapters/plan_lifecycle_adapter.dart';
 import '../adapters/plan_tree_adapter.dart';
 import '../widgets/plan_tree_dialogs.dart';
+import '../widgets/saving_deposit_dialog.dart';
 import 'plan_actual_transactions_page.dart';
 
 /// 统一计划节点的详情：收支计划、周期期次与待收待还的伴生计划都走这里。
@@ -52,6 +55,123 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
 
   PlanSemantics? get _semantics =>
       widget.session.planSemantics.of(widget.nodeId);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_semantics?.savingAuto ?? false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _runAutoSave());
+    }
+  }
+
+  Future<void> _runAutoSave() async {
+    try {
+      final created = await PlanSavingUseCase(
+        session: widget.session,
+      ).autoSaveDue(goalId: widget.nodeId);
+      if (!mounted) return;
+      if (created > 0) {
+        setState(() {});
+        widget.onChanged?.call();
+      }
+    } catch (_) {
+      // 自动攒失败不打断详情页打开。
+    }
+  }
+
+  Future<void> _depositOne() async {
+    final ok = await showSavingDepositDialog(
+      context,
+      session: widget.session,
+      goalId: widget.nodeId,
+    );
+    if (!ok || !mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
+  }
+
+  /// 攒钱计划：已攒、每月攒、来源与存入明细，加一笔「攒一笔」。
+  Widget _savingCard(ThemeData theme, PlanSemantics semantics, bool closed) {
+    final saved = widget.session.planSavingLedger.savedCentsOf(widget.nodeId);
+    final records = widget.session.planSavingLedger.recordsOf(widget.nodeId);
+    final sources = semantics.savingSourceBudgets;
+    final titles = {
+      for (final item in widget.session.planBudgetView.nodes)
+        item.id: item.title,
+    };
+    return LedgerGlassCard(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('攒钱进度', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Text(
+              '已攒 ¥ ${Money(saved)}',
+              key: const ValueKey('plan-node-saved'),
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (semantics.periodicSaveCents case final monthly?) ...[
+              const SizedBox(height: 4),
+              Text(
+                '每月攒 ¥ ${Money(monthly)}'
+                '${semantics.savingAuto ? ' · 每月自动攒' : ''}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (sources.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                '每月从 ${sources.entries.map((entry) => '「${titles[entry.key] ?? '计划'}」¥ ${Money(entry.value)}').join('、')} 占用',
+                key: const ValueKey('plan-node-saving-sources'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            for (final record in records)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        [
+                          _date(record.occurredOn),
+                          planSavingSourceLabel(record.source),
+                          if (record.note != null && record.note!.isNotEmpty)
+                            record.note!,
+                        ].join(' · '),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    Text(
+                      '${record.isDeposit ? '+' : '−'}¥ ${Money(record.amountCents)}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            if (!closed) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const ValueKey('plan-save-one'),
+                onPressed: _busy ? null : _depositOne,
+                icon: const Icon(Icons.savings_outlined),
+                label: const Text('攒一笔'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _run(Future<void> Function() action) async {
     setState(() => _busy = true);
@@ -176,6 +296,10 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
               ),
             ),
           ),
+          if (incomePlan && semantics?.usage == PlanUsage.goal) ...[
+            const SizedBox(height: 12),
+            _savingCard(theme, semantics!, closed),
+          ],
           const SizedBox(height: 8),
           OutlinedButton.icon(
             key: const ValueKey('plan-actual-transactions'),

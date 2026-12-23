@@ -31,11 +31,15 @@ PlanView compatibleGoalPlanView({
       startAt: node.period.start,
       endAt: policy!.periodicSaveCents == null ? node.period.end : null,
       targetCents: policy.goalTargetCents,
-      targetDirection: policy.goalTargetCents == null && !policy.sinkingMode
-          ? null
-          : node.direction == PlanBudgetDirection.inflow
-          ? PlanTargetDirection.inflow
-          : PlanTargetDirection.outflow,
+      targetDirection: node.direction == PlanBudgetDirection.inflow
+          ? (policy.goalTargetCents != null || policy.periodicSaveCents != null
+                ? PlanTargetDirection.inflow
+                : null)
+          : (policy.goalTargetCents == null && !policy.sinkingMode
+                ? null
+                : PlanTargetDirection.outflow),
+      // 没有目标金额的攒钱计划也要认得出是攒钱型。
+      savingPlan: policy.savingPlan,
       sinkingMode: policy.sinkingMode,
       periodicSaveCents: policy.periodicSaveCents,
       fundedByBudgetId: policy.fundedByBudgetId,
@@ -97,17 +101,22 @@ PlanFunding goalFundingFor(
   required int savedCents,
 }) {
   final need = node.amountCents;
-  final saved = savedCents.clamp(0, need);
-  final gap = need - saved;
+  // 没填目标金额就是「随意攒 / 无目标」：已攒不按目标裁剪，也不算缺口。
+  final hasTarget = need > 0;
+  final saved = hasTarget ? savedCents.clamp(0, need) : savedCents;
+  final gap = hasTarget && need > saved ? need - saved : 0;
   final periodic = policy.periodicSaveCents;
-  final deadline = periodic == null ? node.period.end : null;
+  final deadline = node.period.end;
   // 有截止日按剩余月数反推月留存；没截止日时只能沿用每月计划留存，
   // 两者都没有就不给月数（长期目标不瞎猜期限）。
   final months = deadline == null
       ? 0
       : _monthsBetween(today, deadline).clamp(1, 100000);
-  final monthly = months > 0 ? (gap + months - 1) ~/ months : 0;
-  final expectedDate = periodic != null && periodic > 0
+  final computedMonthly = months > 0 && hasTarget
+      ? (gap + months - 1) ~/ months
+      : 0;
+  final monthly = periodic ?? computedMonthly;
+  final expectedDate = hasTarget && periodic != null && periodic > 0
       ? _addMonths(today, (gap + periodic - 1) ~/ periodic)
       : null;
   return PlanFunding(

@@ -176,4 +176,97 @@ void main() {
     expect(restored.ledgerTxnId, 'txn-1');
     expect(restored.note, '预算结余');
   });
+
+  test('SAV-05 攒一笔从支出计划预算里占用并记入攒钱计划', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    final goalId = await createUnifiedSavingPlan(
+      session: session,
+      title: '随手攒',
+      mode: SavingPlanCreateMode.free,
+      startAt: DateTime(2026, 12, 15),
+    );
+    final budgetId = (await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '吃饭',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 300000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 15),
+          end: DateTime(2026, 12, 31),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    )).id;
+    final saving = PlanSavingUseCase(session: session);
+
+    await saving.depositFromBudget(
+      goalId: goalId,
+      sourceNodeId: budgetId,
+      amountCents: 80000,
+    );
+
+    expect(session.planSavingLedger.savedCentsOf(goalId), 80000);
+    final record = session.planSavingLedger.recordsOf(goalId).single;
+    expect(record.source.kind, PlanSavingSourceKind.budget);
+    expect(record.source.refId, budgetId);
+    expect(record.trigger, PlanSavingTrigger.manual);
+    // 来源计划的预算被直接消耗掉这笔金额。
+    expect(session.planBudgetView.byId(budgetId)!.amountCents, 220000);
+    expect(session.planBudgetView.ownAmountAt(budgetId), 220000);
+
+    await expectLater(
+      saving.depositFromBudget(
+        goalId: goalId,
+        sourceNodeId: budgetId,
+        amountCents: 220001,
+      ),
+      throwsArgumentError,
+    );
+    expect(session.planSavingLedger.savedCentsOf(goalId), 80000);
+  });
+
+  test('SAV-06 每月自动攒按月份占用来源预算，同一月份不重复', () async {
+    final (session, clock) = await planningSession(now: DateTime(2026, 12, 15));
+    final budgetId = (await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '生活费',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 300000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 12, 1),
+          end: DateTime(2027, 6, 30),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    )).id;
+    final goalId = await createUnifiedSavingPlan(
+      session: session,
+      title: '旅行基金',
+      mode: SavingPlanCreateMode.goal,
+      startAt: DateTime(2026, 12, 15),
+      endAt: DateTime(2027, 6, 15),
+      targetCents: 180000,
+      monthlyCents: 25000,
+      autoSave: true,
+      sourceBudgets: {budgetId: 25000},
+      initialSavedCents: 30000,
+    );
+    final saving = PlanSavingUseCase(session: session);
+
+    expect(await saving.autoSaveDue(goalId: goalId), 1);
+    expect(session.planSavingLedger.savedCentsOf(goalId), 55000);
+    expect(session.planBudgetView.byId(budgetId)!.amountCents, 275000);
+    expect(await saving.autoSaveDue(goalId: goalId), 0);
+
+    // 到下一月再打开：自动再攒一笔，并从来源预算里继续占用。
+    clock.value = DateTime(2027, 1, 20);
+    expect(await saving.autoSaveDue(goalId: goalId), 1);
+    expect(session.planSavingLedger.savedCentsOf(goalId), 80000);
+    expect(session.planBudgetView.byId(budgetId)!.amountCents, 250000);
+    final autoRecords = session.planSavingLedger
+        .recordsOf(goalId)
+        .where((record) => record.trigger == PlanSavingTrigger.auto)
+        .toList();
+    expect(autoRecords, hasLength(2));
+  });
 }

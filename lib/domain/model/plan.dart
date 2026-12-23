@@ -29,6 +29,7 @@ final class PlanSpec {
     this.sinkingMode = false,
     this.periodicSaveCents,
     this.fundedByBudgetId,
+    this.savingPlan = false,
     this.priority = PlanPriority.normal,
     this.collect = PlanCollect.none,
     this.collectCategoryId,
@@ -40,7 +41,13 @@ final class PlanSpec {
     if (start != null && end != null && end.isBefore(start)) {
       throw ArgumentError('计划截止日不能早于开始日');
     }
-    if ((targetCents == null) != (targetDirection == null)) {
+    // 固定每月攒没有目标金额，但仍然属于流入的攒钱型。
+    final targetlessSaving =
+        targetCents == null &&
+        targetDirection == PlanTargetDirection.inflow &&
+        periodicSaveCents != null;
+    if ((targetCents == null) != (targetDirection == null) &&
+        !targetlessSaving) {
       throw ArgumentError('目标金额与方向必须同时出现');
     }
     if (targetCents != null && targetCents! <= 0) {
@@ -91,13 +98,16 @@ final class PlanSpec {
 
   /// 剩余需日常承担的额度从哪条支出类日常预算让出；空 = 自动选默认总支出预算。
   final String? fundedByBudgetId;
+
+  /// 攒钱计划（含没有目标金额的随意攒 / 无目标固定攒）。
+  final bool savingPlan;
   final PlanPriority priority;
   final PlanCollect collect;
   final String? collectCategoryId;
 
   /// 是否从自由现金池提前留存：攒钱型恒为 true，支出型看 [sinkingMode]。
   bool get accumulates =>
-      targetDirection == PlanTargetDirection.inflow || sinkingMode;
+      targetDirection == PlanTargetDirection.inflow || sinkingMode || savingPlan;
 
   /// 蓄水截止点：攒钱型取末日，提前留存的支出型取首日（没有则取末日）。
   DateTime? get fundingDeadline => targetDirection == PlanTargetDirection.inflow
@@ -113,6 +123,7 @@ final class PlanSpec {
     if (sinkingMode) 'sinkingMode': true,
     if (periodicSaveCents != null) 'periodicSaveCents': periodicSaveCents,
     if (fundedByBudgetId != null) 'fundedByBudgetId': fundedByBudgetId,
+    if (savingPlan) 'savingPlan': true,
     if (priority != PlanPriority.normal) 'priority': priority.name,
     if (collect != PlanCollect.none) 'collect': collect.name,
     if (collectCategoryId != null) 'collectCategoryId': collectCategoryId,
@@ -130,6 +141,7 @@ final class PlanSpec {
     sinkingMode: json['sinkingMode'] as bool? ?? false,
     periodicSaveCents: json['periodicSaveCents'] as int?,
     fundedByBudgetId: json['fundedByBudgetId'] as String?,
+    savingPlan: json['savingPlan'] as bool? ?? false,
     priority:
         _enumByName(PlanPriority.values, json['priority']) ??
         PlanPriority.normal,

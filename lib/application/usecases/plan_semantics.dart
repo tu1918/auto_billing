@@ -60,6 +60,12 @@ final class PlanSemanticsUseCase {
         }
       }
 
+      final savingSourceBudgets = _savingSources(
+        tree,
+        node.id,
+        command.savingSourceBudgets,
+      );
+
       final baselineCents = command.baselineCents;
       if (baselineCents != null) {
         if (baselineCents <= 0) throw ArgumentError('基准金额必须大于 0');
@@ -98,6 +104,8 @@ final class PlanSemanticsUseCase {
         sourceTxnId: command.sourceTxnId,
         servesBudgetId: servesBudgetId,
         savingPlan: command.savingPlan,
+        savingAuto: command.savingAuto,
+        savingSourceBudgets: savingSourceBudgets,
         baselineCents: baselineCents,
       );
       tx.append(
@@ -123,6 +131,27 @@ final class PlanSemanticsUseCase {
       deltaCents: deltaCents,
       occurredOn: session.now,
     );
+  }
+
+  /// 攒钱金额来源：每个来源都必须是已存在的支出计划节点，金额为正。
+  Map<String, int> _savingSources(
+    PlanBudgetView tree,
+    String nodeId,
+    Map<String, int> raw,
+  ) {
+    if (raw.isEmpty) return const {};
+    final result = <String, int>{};
+    for (final entry in raw.entries) {
+      if (entry.value <= 0) throw ArgumentError('来源占用金额必须大于 0');
+      final source = tree.byId(entry.key);
+      if (source == null) throw ArgumentError('来源计划不存在');
+      if (source.id == nodeId) throw ArgumentError('攒钱计划不能从自己占用预算');
+      if (source.direction != PlanBudgetDirection.outflow) {
+        throw ArgumentError('攒钱金额只能来源于支出计划的预算');
+      }
+      result[entry.key] = entry.value;
+    }
+    return result;
   }
 
   String? _nonEmpty(String? value) {

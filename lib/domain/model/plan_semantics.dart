@@ -55,6 +55,8 @@ final class PlanSemantics {
     this.sourceTxnId,
     this.servesBudgetId,
     this.savingPlan = false,
+    this.savingAuto = false,
+    this.savingSourceBudgets = const {},
     this.baselineCents,
   });
 
@@ -85,6 +87,13 @@ final class PlanSemantics {
   /// 无目标的存钱计划；用于把周期存钱从普通收支中区分出来。
   final bool savingPlan;
 
+  /// 每月自动攒：到期月份自动从来源计划的预算占用并计入已攒。
+  final bool savingAuto;
+
+  /// 每月攒钱金额的来源：支出计划节点 ID → 每月从该计划预算占用的金额。
+  /// 全部来源于同一个计划时只有一条；批量调整时是多条。
+  final Map<String, int> savingSourceBudgets;
+
   /// 收入计划的基准金额：分配规划只按它计算预期收入。
   /// 为空表示沿用计划金额本身；收入目标（`amountCents`）只作期望值展示。
   final int? baselineCents;
@@ -112,6 +121,9 @@ final class PlanSemantics {
     if (sourceTxnId != null) 'sourceTxnId': sourceTxnId,
     if (servesBudgetId != null) 'servesBudgetId': servesBudgetId,
     if (savingPlan) 'savingPlan': true,
+    if (savingAuto) 'savingAuto': true,
+    if (savingSourceBudgets.isNotEmpty)
+      'savingSourceBudgets': savingSourceBudgets,
     if (baselineCents != null) 'baselineCents': baselineCents,
   };
 
@@ -145,6 +157,8 @@ final class PlanSemantics {
     sourceTxnId: json['sourceTxnId'] as String?,
     servesBudgetId: json['servesBudgetId'] as String?,
     savingPlan: json['savingPlan'] as bool? ?? false,
+    savingAuto: json['savingAuto'] as bool? ?? false,
+    savingSourceBudgets: _savingSourceBudgets(json['savingSourceBudgets']),
     baselineCents: json['baselineCents'] as int?,
   );
 }
@@ -173,6 +187,8 @@ final class ConfigurePlanSemantics {
     this.sourceTxnId,
     this.servesBudgetId,
     this.savingPlan = false,
+    this.savingAuto = false,
+    this.savingSourceBudgets = const {},
     this.baselineCents,
   });
 
@@ -198,6 +214,8 @@ final class ConfigurePlanSemantics {
   final String? sourceTxnId;
   final String? servesBudgetId;
   final bool savingPlan;
+  final bool savingAuto;
+  final Map<String, int> savingSourceBudgets;
 
   /// 收入计划的基准金额；为空表示不设置基准。
   final int? baselineCents;
@@ -212,4 +230,16 @@ final class PlanSemanticsView {
   PlanSemantics? of(String nodeId) => _values[nodeId];
 
   Iterable<PlanSemantics> get all => _values.values;
+}
+
+Map<String, int> _savingSourceBudgets(Object? raw) {
+  if (raw is! Map) return const {};
+  final result = <String, int>{};
+  for (final entry in raw.entries) {
+    final key = entry.key;
+    final value = entry.value;
+    if (key is! String || value is! int || value <= 0) continue;
+    result[key] = value;
+  }
+  return result;
 }

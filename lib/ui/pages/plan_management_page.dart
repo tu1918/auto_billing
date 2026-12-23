@@ -17,8 +17,10 @@ import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
+import '../widgets/saving_plan_create_tray.dart';
 import '../widgets/tab_swipe_physics.dart';
 import 'expense_plan_editor_page.dart';
+import '../adapters/plan_editor_plan_adapter.dart';
 import 'plan_editor_page.dart';
 import 'plan_node_detail_page.dart';
 import 'recurring_event_editor_page.dart';
@@ -265,12 +267,18 @@ class _PlanManagementViewState extends State<PlanManagementView>
   }
 
   Future<void> _create(PlanBudgetDirection direction) async {
+    SavingPlanCreateMode? savingMode;
+    if (direction == PlanBudgetDirection.inflow) {
+      savingMode = await showSavingPlanCreateFlow(context);
+      if (savingMode == null || !mounted) return;
+    }
     final created = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => direction == PlanBudgetDirection.inflow
             ? PlanEditorPage(
                 session: widget.session,
                 initialPeriod: _period,
+                createMode: savingMode,
                 onChanged: widget.onChanged,
               )
             : ExpensePlanEditorPage(
@@ -283,6 +291,18 @@ class _PlanManagementViewState extends State<PlanManagementView>
     if (!mounted) return;
     if (created == true) setState(() {});
     widget.onChanged?.call();
+  }
+
+  /// 没有目标金额的攒钱计划不显示目标额，改显示已攒。
+  String _amountLabel(PlanBudgetNode node) {
+    final policy = widget.session.planSemantics.of(node.id);
+    if (node.direction == PlanBudgetDirection.inflow &&
+        policy?.usage == PlanUsage.goal &&
+        policy?.savingPlan == true &&
+        policy?.goalTargetCents == null) {
+      return '已攒 ¥ ${Money(widget.session.planSavingLedger.savedCentsOf(node.id))}';
+    }
+    return '¥ ${Money(node.amountCents)}';
   }
 
   Widget _nodeTile(PlanBudgetNode node, int depth) {
@@ -299,7 +319,7 @@ class _PlanManagementViewState extends State<PlanManagementView>
         closed ? '${_planPeriodText(node)} · 已封存' : _planPeriodText(node),
       ),
       trailing: Text(
-        '¥ ${Money(node.amountCents)}',
+        _amountLabel(node),
         style: theme.textTheme.titleSmall?.copyWith(
           fontWeight: FontWeight.w600,
           fontFeatures: const [FontFeature.tabularFigures()],

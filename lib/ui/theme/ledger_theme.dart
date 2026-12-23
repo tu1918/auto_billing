@@ -293,9 +293,12 @@ ThemeData _buildLedgerTheme(
     );
   }
 
+  // 未激活的输入框保留一圈浅灰描边：没有边框时看不出这里能输入。
+  // 主题显式给了输入框描边就沿用主题值。
   final inputBorder = OutlineInputBorder(
     borderRadius: componentRadius(shapes.input, inputStyle),
-    borderSide: componentSide(inputStyle) ?? BorderSide.none,
+    borderSide:
+        componentSide(inputStyle) ?? BorderSide(color: colors.outlineVariant),
   );
 
   return ThemeData(
