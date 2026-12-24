@@ -9,6 +9,7 @@ import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
 import '../adapters/recurring_event_plan_adapter.dart';
 import '../planning/recurrence_labels.dart';
+import '../theme/brand_colors.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
@@ -17,10 +18,11 @@ import '../widgets/page_toolbar.dart';
 import 'recurring_event_editor_page.dart';
 import 'plan_node_detail_page.dart';
 
-/// 周期规则详情：状态、下一次与起止时间，下面按卡片列出具体期次实例
-/// （未完成 / 进行中 / 未开始），未开始的写开始时间，其余写结束时间。
+/// 周期计划详情：先看模板（金额、频率、结束时间与状态灯），下面按「未完成 /
+/// 进行中 / 未开始」三段列出具体期次实例。
 ///
-/// 点周期规则行先看这里；「编辑」收在右上角「更多操作 → 编辑」里。
+/// 期次卡点进去就是计划详情，可绑定流水、核销、改金额；「未开始」默认只铺
+/// 最近一期，点「点击加载更多」再往下放。编辑 / 停止 / 删除收在右上角「更多操作」。
 final class RecurringRuleDetailPage extends StatefulWidget {
   const RecurringRuleDetailPage({
     super.key,
@@ -38,24 +40,21 @@ final class RecurringRuleDetailPage extends StatefulWidget {
       _RecurringRuleDetailPageState();
 }
 
-/// 期次实例的状态：已过未结算 / 正在进行 / 还没开始。
-enum _OccurrencePhase { unfinished, active, upcoming }
-
-/// 一条具体的期次实例（已物化的节点 + 它所在的期间）。
-final class _PendingOccurrence {
-  const _PendingOccurrence({
-    required this.occurrence,
-    required this.node,
-    required this.phase,
-  });
+/// 一条具体的期次实例（已物化的节点 + 它所在的那一天）。
+final class _OccurrenceItem {
+  const _OccurrenceItem({required this.occurrence, required this.node});
 
   final PlanRecurrenceOccurrence occurrence;
   final PlanBudgetNode node;
-  final _OccurrencePhase phase;
+
+  DateTime get day => planBudgetDay(occurrence.period.start);
 }
 
 class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
   bool _busy = false;
+
+  /// 「未开始」默认只加载最近一期，点「点击加载更多」再逐条放出来。
+  int _upcomingVisible = 1;
 
   ReportPeriod get _period =>
       ReportPeriod.covering(widget.session.now, ReportPeriodUnit.month);
@@ -63,10 +62,15 @@ class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
   PlanRecurrenceRule? get _rule =>
       widget.session.planRecurrences.byId(widget.ruleId);
 
+  int _settledCentsOf(PlanBudgetNode node) {
+    final queries = widget.session.projectionQueries;
+    return node.direction == PlanBudgetDirection.inflow
+        ? queries.effectiveReceivedCentsOf(node.id)
+        : queries.effectivePaidCentsOf(node.id);
+  }
+
   bool _isSettled(PlanBudgetNode node) {
-    final settled = node.direction == PlanBudgetDirection.inflow
-        ? widget.session.projectionQueries.effectiveReceivedCentsOf(node.id)
-        : widget.session.projectionQueries.effectivePaidCentsOf(node.id);
+    final settled = _settledCentsOf(node);
     return node.amountCents > 0 && settled >= node.amountCents;
   }
 
@@ -161,66 +165,61 @@ class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
     final today = planBudgetDay(session.now);
     final view = session.planBudgetView;
     final closedIds = session.planBudgetLifecycleOn(session.now).closedNodeIds;
-    final occurrences = recurrence.occurrencesOf(rule.id);
-    var unfinished = 0;
-    PlanBudgetPeriod? currentPeriod;
-    final pending = <_PendingOccurrence>[];
-    for (final occurrence in occurrences) {
+    final unfinished = <_OccurrenceItem>[];
+    final active = <_OccurrenceItem>[];
+    final upcoming = <_OccurrenceItem>[];
+    for (final occurrence in recurrence.occurrencesOf(rule.id)) {
       final node = view.byId(occurrence.nodeId);
       if (node == null) continue;
-      final active = occurrence.period.containsDay(today);
-      if (active) currentPeriod ??= occurrence.period;
-      // 已结算 / 已封存的期次算完成态，「期次」卡片列表只列待处理的具体实例。
+      // 已结算 / 已封存的期次算完成态，三段列表只列待处理的具体实例。
       if (_isSettled(node) || closedIds.contains(node.id)) continue;
-      final phase = active
-          ? _OccurrencePhase.active
-          : occurrence.period.start.isAfter(today)
-          ? _OccurrencePhase.upcoming
-          : _OccurrencePhase.unfinished;
-      if (phase == _OccurrencePhase.unfinished) unfinished++;
-      pending.add(
-        _PendingOccurrence(occurrence: occurrence, node: node, phase: phase),
-      );
-    }
-    pending.sort((a, b) {
-      final byStart = a.occurrence.period.start.compareTo(
-        b.occurrence.period.start,
-      );
-      return byStart != 0
-          ? byStart
-          : a.occurrence.index.compareTo(b.occurrence.index);
-    });
-    // 未开始的只留最近一期：规则会物化到一年后，全铺出来会刷一长串同名卡片。
-    final shown = <_PendingOccurrence>[];
-    for (final item in pending) {
-      shown.add(item);
-      if (item.phase == _OccurrencePhase.upcoming) break;
-    }
-    DateTime? nextStart;
-    if (!stopped) {
-      // 当前期次正在进行时，下一次是它之后的期次；否则从现在往后找第一个期次。
-      final from = currentPeriod != null
-          ? today
-          : DateTime(today.year, today.month, today.day - 1);
-      nextStart = nextPlanRecurrenceStart(rule, from);
-      if (nextStart != null &&
-          stoppedOn != null &&
-          !nextStart.isAfter(planBudgetDay(stoppedOn))) {
-        nextStart = null;
+      final item = _OccurrenceItem(occurrence: occurrence, node: node);
+      final day = item.day;
+      if (day.isAfter(today)) {
+        upcoming.add(item);
+      } else if (day == today) {
+        active.add(item);
+      } else {
+        unfinished.add(item);
       }
     }
-    final start = planBudgetDay(rule.anchorDate);
+    int byStart(_OccurrenceItem a, _OccurrenceItem b) {
+      final byDay = a.day.compareTo(b.day);
+      return byDay != 0
+          ? byDay
+          : a.occurrence.index.compareTo(b.occurrence.index);
+    }
+
+    unfinished.sort(byStart);
+    active.sort(byStart);
+    upcoming.sort(byStart);
+    final shownUpcoming = upcoming.take(_upcomingVisible).toList();
+    // 有截止日期（结束日 / 次数上限）才报「共 x 个」；长期规则没有总数。
+    final remaining = planRecurrenceRemainingCount(rule, today);
+    // 当前期次当天进行中时，下一次是它之后的期次；否则从现在往后找第一个期次。
+    final from = active.isNotEmpty
+        ? today
+        : DateTime(today.year, today.month, today.day - 1);
+    var nextStart = stopped ? null : nextPlanRecurrenceStart(rule, from);
+    if (nextStart != null &&
+        stoppedOn != null &&
+        !nextStart.isAfter(planBudgetDay(stoppedOn))) {
+      nextStart = null;
+    }
+    final ended = !stopped && active.isEmpty && nextStart == null;
+    final statusLabel = stopped ? '已停止' : (ended ? '已结束' : '进行中');
+    final statusColor = stopped
+        ? SettingsIconColors.orange
+        : (ended ? SettingsIconColors.gray : SettingsIconColors.green);
     final end = rule.endingOn == null ? null : planBudgetDay(rule.endingOn!);
     final total = planRecurrenceTotalCount(rule);
-    final range = end != null
-        ? '${_date(start)} ~ ${_date(end)}'
+    final endText = stoppedOn != null
+        ? '结束时间：${_date(planBudgetDay(stoppedOn))}'
+        : end != null
+        ? '结束时间：${_date(end)}'
         : total != null
-        ? '${_date(start)} 起 · 共 $total 期'
-        : '${_date(start)} 起 · 长期';
-    final statusLabel = stopped
-        ? '已停止'
-        : (nextStart == null && currentPeriod == null ? '已结束' : '进行中');
-    final inflow = rule.direction == PlanBudgetDirection.inflow;
+        ? '结束时间：共 $total 期'
+        : '结束时间：长期';
 
     return LedgerPageShell(
       key: const ValueKey('recurring-rule-detail-page'),
@@ -263,97 +262,200 @@ class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
           LedgerPageShell.bottomInsetOf(context),
         ),
         children: [
-          LedgerGlassCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    rule.title,
-                    style: theme.textTheme.titleLarge,
-                    key: const ValueKey('recurring-rule-detail-title'),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${inflow ? '+' : '-'}¥ ${Money(rule.amountCents)}',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    recurrenceLabel(rule),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          _summaryCard(
+            theme,
+            rule,
+            statusLabel: statusLabel,
+            statusColor: statusColor,
+            endText: endText,
           ),
           const SizedBox(height: 12),
-          LedgerGlassCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _line(theme, '状态', statusLabel),
-                  _line(
-                    theme,
-                    '下一次',
-                    nextStart == null
-                        ? (stopped ? '已停止，不再生成' : '没有后续期次')
-                        : '${_date(nextStart)} · ¥ ${Money(rule.amountCents)}',
-                    lineKey: const ValueKey('recurring-rule-detail-next'),
-                  ),
-                  _line(
-                    theme,
-                    '起止时间',
-                    range,
-                    lineKey: const ValueKey('recurring-rule-detail-range'),
-                  ),
-                  if (stoppedOn != null)
-                    _line(theme, '停止于', _date(planBudgetDay(stoppedOn))),
-                ],
-              ),
-            ),
+          _sectionHeader(theme, '未完成'),
+          if (unfinished.isEmpty)
+            _emptyHint(
+              theme,
+              '无未完成计划',
+              hintKey: const ValueKey('recurring-rule-detail-unfinished-empty'),
+            )
+          else
+            for (final item in unfinished)
+              _occurrenceCard(theme, item, today: today),
+          _sectionHeader(theme, '进行中'),
+          if (active.isEmpty)
+            _emptyHint(
+              theme,
+              '无进行中计划',
+              hintKey: const ValueKey('recurring-rule-detail-active-empty'),
+            )
+          else
+            for (final item in active) _occurrenceCard(theme, item, today: today),
+          _sectionHeader(
+            theme,
+            '未开始',
+            trailing: remaining == null ? null : '共 $remaining 个',
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Text('期次', style: theme.textTheme.titleMedium),
-              const Spacer(),
-              if (pending.isEmpty)
-                Text(
-                  '没有待处理的期次',
-                  key: const ValueKey(
-                    'recurring-rule-detail-occurrences-count',
-                  ),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                )
-              else if (unfinished > 0)
-                Text(
-                  '$unfinished 期未完成',
-                  key: const ValueKey(
-                    'recurring-rule-detail-occurrences-count',
-                  ),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+          if (upcoming.isEmpty)
+            _emptyHint(
+              theme,
+              '无未开始计划',
+              hintKey: const ValueKey('recurring-rule-detail-upcoming-empty'),
+            )
+          else ...[
+            for (final item in shownUpcoming)
+              _occurrenceCard(theme, item, today: today),
+            if (upcoming.length > shownUpcoming.length)
+              Center(
+                child: TextButton(
+                  key: const ValueKey('recurring-rule-detail-load-more'),
+                  onPressed: () => setState(() => _upcomingVisible++),
+                  child: const Text('点击加载更多'),
                 ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          for (final item in shown) _occurrenceCard(theme, item),
+              ),
+          ],
         ],
       ),
     );
   }
+
+  /// 模板卡：名称与金额、频率与结束时间，右下角一颗状态灯。
+  Widget _summaryCard(
+    ThemeData theme,
+    PlanRecurrenceRule rule, {
+    required String statusLabel,
+    required Color statusColor,
+    required String endText,
+  }) {
+    final inflow = rule.direction == PlanBudgetDirection.inflow;
+    final subtle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return LedgerGlassCard(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    rule.title,
+                    key: const ValueKey('recurring-rule-detail-title'),
+                    style: theme.textTheme.titleLarge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  '${inflow ? '+' : '-'}¥ ${Money(rule.amountCents)}',
+                  key: const ValueKey('recurring-rule-detail-amount'),
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    recurrenceFrequencyLabel(rule),
+                    key: const ValueKey('recurring-rule-detail-frequency'),
+                    style: subtle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  endText,
+                  key: const ValueKey('recurring-rule-detail-end'),
+                  style: subtle?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _statusLight(statusColor),
+                  const SizedBox(width: 6),
+                  Text(
+                    statusLabel,
+                    key: const ValueKey('recurring-rule-detail-status'),
+                    style: subtle,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 状态灯：进行中绿、已停止橙、已结束灰。
+  Widget _statusLight(Color color) => Container(
+    key: const ValueKey('recurring-rule-detail-status-light'),
+    width: 10,
+    height: 10,
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      boxShadow: [
+        BoxShadow(
+          color: color.withValues(alpha: 0.5),
+          blurRadius: 6,
+          spreadRadius: 1,
+        ),
+      ],
+    ),
+  );
+
+  Widget _sectionHeader(ThemeData theme, String title, {String? trailing}) =>
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 15, 4, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            if (trailing != null)
+              Text(
+                trailing,
+                key: const ValueKey('recurring-rule-detail-upcoming-total'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+      );
+
+  Widget _emptyHint(ThemeData theme, String text, {required Key hintKey}) =>
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+        child: Text(
+          text,
+          key: hintKey,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
 
   Future<void> _openNode(String nodeId) async {
     await Navigator.of(context).push<bool>(
@@ -370,36 +472,59 @@ class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
     widget.onChanged?.call();
   }
 
-  /// 具体期次实例一张卡：名字后面写时间——没开始的写开始时间，进行中 /
-  /// 已到期未结算的写结束时间。
-  Widget _occurrenceCard(ThemeData theme, _PendingOccurrence item) {
+  /// 具体期次一张卡：日期 + 期次信息（第几期、逾期 / 今天 / 还剩几天、已核销），
+  /// 右侧金额；点进去就是这一期的计划详情。
+  Widget _occurrenceCard(
+    ThemeData theme,
+    _OccurrenceItem item, {
+    required DateTime today,
+  }) {
     final occurrence = item.occurrence;
+    final node = item.node;
+    final day = item.day;
+    final inflow = node.direction == PlanBudgetDirection.inflow;
+    final settled = _settledCentsOf(node);
+    final detail = [
+      '第 ${occurrence.index + 1} 期',
+      _phaseText(day, today),
+      if (settled > 0) '已核销 ¥ ${Money(settled)}',
+    ].join(' · ');
     return LedgerGlassCard(
       key: ValueKey('recurring-rule-detail-occurrence-${occurrence.key}'),
       margin: const EdgeInsets.only(bottom: 8),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _openNode(item.node.id),
+        onTap: () => _openNode(node.id),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  item.node.title,
-                  style: theme.textTheme.bodyLarge,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _date(day),
+                      key: ValueKey(
+                        'recurring-rule-detail-occurrence-time-${occurrence.key}',
+                      ),
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      detail,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 12),
               Text(
-                _occurrenceTimeText(item),
-                key: ValueKey(
-                  'recurring-rule-detail-occurrence-time-${occurrence.key}',
-                ),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                '${inflow ? '+' : '-'}¥ ${Money(node.amountCents)}',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
@@ -410,33 +535,12 @@ class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
     );
   }
 
-  String _occurrenceTimeText(_PendingOccurrence item) {
-    final period = item.occurrence.period;
-    if (item.phase == _OccurrencePhase.upcoming) {
-      return '开始 ${_date(period.start)}';
+  String _phaseText(DateTime day, DateTime today) {
+    if (day == today) return '今天';
+    if (day.isAfter(today)) {
+      final days = day.difference(today).inDays;
+      return '还有 $days 天';
     }
-    final end = period.end;
-    return end == null ? '进行中' : '结束 ${_date(end)}';
+    return '逾期 ${today.difference(day).inDays} 天';
   }
-
-  Widget _line(ThemeData theme, String label, String value, {Key? lineKey}) =>
-      Padding(
-        key: lineKey,
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 88,
-              child: Text(
-                label,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
-          ],
-        ),
-      );
 }

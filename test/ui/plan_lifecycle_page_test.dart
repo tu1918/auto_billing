@@ -206,7 +206,9 @@ void main() {
     expect(find.byKey(const ValueKey('expense-plan-delete')), findsOneWidget);
   });
 
-  testWidgets('周期规则详情把具体期次列成卡片，未开始写开始时间、进行中与未完成写结束时间', (tester) async {
+  testWidgets('周期计划详情：模板卡带状态灯，期次按未完成 / 进行中 / 未开始分段，未开始默认只铺一期', (
+    tester,
+  ) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
     final ruleId = await createRecurringActivity(
       session: session,
@@ -218,6 +220,16 @@ void main() {
       firstDate: DateTime(2026, 11, 15),
       endingOn: DateTime(2027, 3, 15),
     );
+    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
+    expect(occurrences, hasLength(5));
+    // 周期规则生成的期次起止日期相同，就是发生的那一天。
+    for (final occurrence in occurrences) {
+      expect(occurrence.period.end, occurrence.period.start);
+    }
+    expect(
+      session.planBudgetView.byId(occurrences.first.nodeId)!.period.end,
+      DateTime(2026, 11, 15),
+    );
     await _pumpRules(tester, session, PlanRuleCategory.allocation);
     await tester.tap(find.byKey(ValueKey('rule-$ruleId')));
     await tester.pumpAndSettle();
@@ -226,44 +238,52 @@ void main() {
       find.byKey(const ValueKey('recurring-rule-detail-page')),
       findsOneWidget,
     );
-    // 起止时间来自规则锚点与结束日；下一次是当前期之后的 1 月那一期。
-    expect(find.textContaining('2026.11.15 ~ 2027.03.15'), findsOneWidget);
-    expect(find.textContaining('2027.01.15 · '), findsOneWidget);
-    expect(find.text('进行中'), findsWidgets);
-    // 未完成 1 期（11.15 那一期）；物化到一年后的 5 期里只列 3 张卡片：
-    // 未完成、进行中、最近一期未开始。
-    expect(find.text('1 期未完成'), findsOneWidget);
-    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
-    expect(occurrences, hasLength(5));
+    // 模板卡：频率、结束时间与状态灯。
+    expect(find.text('每月 15 日'), findsOneWidget);
+    expect(find.text('结束时间：2027.03.15'), findsOneWidget);
     expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget.key is ValueKey<String> &&
-            (widget.key! as ValueKey<String>).value.startsWith(
-              'recurring-rule-detail-occurrence-',
-            ) &&
-            !(widget.key! as ValueKey<String>).value.contains(
-              'recurring-rule-detail-occurrence-time-',
-            ),
-      ),
-      findsNWidgets(3),
-    );
-    expect(
-      find.byKey(
-        ValueKey('recurring-rule-detail-occurrence-${occurrences[0].key}'),
-      ),
+      find.byKey(const ValueKey('recurring-rule-detail-status-light')),
       findsOneWidget,
     );
-    expect(find.text('结束 2026.12.14'), findsOneWidget);
-    expect(find.text('结束 2027.01.14'), findsOneWidget);
-    final upcoming = find.text('开始 2027.01.15');
+    expect(find.text('进行中'), findsWidgets);
+
+    // 未完成：11.15 那一期，逾期 30 天。
+    expect(find.text('未完成'), findsOneWidget);
+    expect(find.text('2026.11.15'), findsOneWidget);
+    expect(find.textContaining('逾期 30 天'), findsOneWidget);
+
+    final scrollable = find.byType(Scrollable).first;
+    // 进行中：当天 12.15 那一期，有它才显示卡片。
     await tester.scrollUntilVisible(
-      upcoming,
+      find.text('2026.12.15'),
       200,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: scrollable,
     );
-    expect(upcoming, findsOneWidget);
-    // 更远的未开始期次不铺出来。
-    expect(find.text('开始 2027.02.15'), findsNothing);
+    expect(find.textContaining('第 2 期 · 今天'), findsOneWidget);
+    expect(find.text('无进行中计划'), findsNothing);
+
+    // 未开始：有截止日期才报共 3 个；默认只铺最近一期（2027.01.15）。
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('recurring-rule-detail-upcoming-total')),
+      200,
+      scrollable: scrollable,
+    );
+    expect(find.text('共 3 个'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('2027.01.15'),
+      200,
+      scrollable: scrollable,
+    );
+    expect(find.text('2027.02.15'), findsNothing);
+
+    // 点击加载更多：逐条放出下一期。
+    final loadMore = find.byKey(
+      const ValueKey('recurring-rule-detail-load-more'),
+    );
+    await tester.scrollUntilVisible(loadMore, 200, scrollable: scrollable);
+    await tester.tap(loadMore);
+    await tester.pumpAndSettle();
+    expect(find.text('2027.02.15'), findsOneWidget);
+    expect(find.text('2027.03.15'), findsNothing);
   });
 }
