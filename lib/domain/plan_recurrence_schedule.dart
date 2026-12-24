@@ -1,5 +1,6 @@
 import 'model/plan_budget.dart';
 import 'model/plan_recurrence.dart';
+import 'model/plan_semantics.dart';
 
 final class PlanRecurrenceSlot {
   const PlanRecurrenceSlot({
@@ -22,12 +23,11 @@ List<PlanRecurrenceSlot> planRecurrenceSlots(
   DateTime throughDay,
 ) {
   final through = planBudgetDay(throughDay);
-  final anchor = planBudgetDay(rule.anchorDate);
   final endingOn = rule.endingOn == null ? null : planBudgetDay(rule.endingOn!);
   final hardLimit = rule.maxOccurrences ?? 1000000;
   final slots = <PlanRecurrenceSlot>[];
   for (var index = 0; index < hardLimit; index++) {
-    final period = _periodAt(anchor, rule.unit, rule.interval, index);
+    final period = _periodAt(rule, index);
     if (period.start.isAfter(through)) break;
     if (endingOn != null && period.start.isAfter(endingOn)) break;
     if (rule.maxOccurrences != null && index >= rule.maxOccurrences!) break;
@@ -48,11 +48,10 @@ List<PlanRecurrenceSlot> planRecurrenceSlots(
 /// 这一期是否仍会生成。
 DateTime? nextPlanRecurrenceStart(PlanRecurrenceRule rule, DateTime afterDay) {
   final after = planBudgetDay(afterDay);
-  final anchor = planBudgetDay(rule.anchorDate);
   final endingOn = rule.endingOn == null ? null : planBudgetDay(rule.endingOn!);
   final hardLimit = rule.maxOccurrences ?? 1000000;
   for (var index = 0; index < hardLimit; index++) {
-    final period = _periodAt(anchor, rule.unit, rule.interval, index);
+    final period = _periodAt(rule, index);
     if (endingOn != null && period.start.isAfter(endingOn)) return null;
     if (rule.maxOccurrences != null && index >= rule.maxOccurrences!) {
       return null;
@@ -62,12 +61,10 @@ DateTime? nextPlanRecurrenceStart(PlanRecurrenceRule rule, DateTime afterDay) {
   return null;
 }
 
-PlanBudgetPeriod _periodAt(
-  DateTime anchor,
-  PlanRecurrenceUnit unit,
-  int interval,
-  int index,
-) {
+PlanBudgetPeriod _periodAt(PlanRecurrenceRule rule, int index) {
+  final anchor = planBudgetDay(rule.anchorDate);
+  final unit = rule.unit;
+  final interval = rule.interval;
   final start = switch (unit) {
     PlanRecurrenceUnit.day => DateTime(
       anchor.year,
@@ -83,6 +80,11 @@ PlanBudgetPeriod _periodAt(
     PlanRecurrenceUnit.quarter => _addMonths(anchor, index * interval * 3),
     PlanRecurrenceUnit.year => _addMonths(anchor, index * interval * 12),
   };
+  // 预算规则的期次就是一个预算周期，额度要在整段里平摊与结转；
+  // 收支 / 往来 / 目标期次是「哪一天该发生」的一件事，起止落在同一天。
+  if (rule.defaults.usage != PlanUsage.budget) {
+    return PlanBudgetPeriod(start: start, end: start);
+  }
   final end = switch (unit) {
     PlanRecurrenceUnit.day => start,
     PlanRecurrenceUnit.week => DateTime(start.year, start.month, start.day + 6),
@@ -107,11 +109,10 @@ int? planRecurrenceTotalCount(PlanRecurrenceRule rule) {
   final cap = rule.maxOccurrences;
   final endingOn = rule.endingOn == null ? null : planBudgetDay(rule.endingOn!);
   if (cap == null && endingOn == null) return null;
-  final anchor = planBudgetDay(rule.anchorDate);
   final limit = cap ?? 1000000;
   var count = 0;
   for (var index = 0; index < limit; index++) {
-    final period = _periodAt(anchor, rule.unit, rule.interval, index);
+    final period = _periodAt(rule, index);
     if (endingOn != null && period.start.isAfter(endingOn)) break;
     count++;
   }
@@ -127,4 +128,23 @@ DateTime _addMonths(DateTime anchor, int months) {
   final month = total % 12 + 1;
   final lastDay = DateTime(year, month + 1, 0).day;
   return DateTime(year, month, anchor.day > lastDay ? lastDay : anchor.day);
+}
+
+/// [afterDay] 之后（不含当天）还会生成的期次数；长期规则没有总数，返回空。
+int? planRecurrenceRemainingCount(
+  PlanRecurrenceRule rule,
+  DateTime afterDay,
+) {
+  final cap = rule.maxOccurrences;
+  final endingOn = rule.endingOn == null ? null : planBudgetDay(rule.endingOn!);
+  if (cap == null && endingOn == null) return null;
+  final after = planBudgetDay(afterDay);
+  final limit = cap ?? 1000000;
+  var count = 0;
+  for (var index = 0; index < limit; index++) {
+    final period = _periodAt(rule, index);
+    if (endingOn != null && period.start.isAfter(endingOn)) break;
+    if (period.start.isAfter(after)) count++;
+  }
+  return count;
 }
