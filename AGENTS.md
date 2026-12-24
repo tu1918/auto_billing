@@ -353,6 +353,14 @@ tool/migrate_ios_to_sim.sh          # 自动选唯一已连接真机；多台时
 
 模拟器里装的就是当前代码，先跑一次 `tool/dev_sim.sh` 再迁移；迁移后 `reload` 之外的重装都不会清掉这些数据。钥匙串里的 IMAP 授权码不随容器搬家，需要时在模拟器里重新填。
 
+在模拟器上跑 `integration_test` 一律走 `tool/sim_test.sh`：
+
+```bash
+tool/sim_test.sh integration_test/rule_pages_tour_test.dart
+```
+
+`flutter drive` 和裸的 `flutter test integration_test/xxx.dart -d <模拟器>` 在 iOS 模拟器收尾时会把 App 整个卸载，数据容器一起被删（模拟器里的真实账本会丢）；`tool/sim_test.sh` 会先快照 App 数据，跑完发现 App 被卸了就装回来并还原数据，再用 `dev_sim.sh` 启动正常 debug 构建。
+
 手动操作：
 
 ```bash
