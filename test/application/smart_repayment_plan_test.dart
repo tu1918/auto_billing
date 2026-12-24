@@ -423,8 +423,11 @@ void main() {
     expect(ids, contains('transfer:${payment.transferId}:in'));
   });
 
-  test('支出先标记待收再归入智能还款计划，待收与待还同时保留', () async {
-    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+  test('关闭资金账户功能时，支出标记待收后再归入还款计划仍两笔并存', () async {
+    final (session, _) = await planningSession(
+      now: DateTime(2026, 12, 10, 12),
+      config: const DerivationConfig(accountTrackingEnabled: false),
+    );
     final plans = SmartRepaymentPlanUseCase(session: session);
     await plans.configure(
       profileId: huabeiRepaymentPlanId,
@@ -432,13 +435,21 @@ void main() {
       statementDay: 5,
       dueDay: 25,
     );
-    final txnId = await _expense(session, _day(2026, 12, 6), 30000);
+    // 关闭账户功能时流水没有账户，归入还款计划后才补到负债账户。
+    final opId = await AddTxnUseCase(session: session)(
+      accountHint: null,
+      amountCents: 30000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: _day(2026, 12, 6),
+      description: '垫付',
+    );
+    final txnId = 'manual:$opId';
     await AdvanceUseCase(session: session).markReimbursable(
       txnId: txnId,
       externalParty: '同事',
       settleToOrigin: false,
     );
-
     var txn = session.view.txnsOf().firstWhere((item) => item.id == txnId);
     expect(txn.advanceRole, AdvanceRole.origin);
     expect(session.view.borrows.single.isExternalReceivable, isTrue);

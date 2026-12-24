@@ -941,7 +941,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('txn-mark-payable')));
     await tester.pumpAndSettle();
     await tester.tap(
-      find.byKey(ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
+      find.byKey(const ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
     );
     await tester.pumpAndSettle();
 

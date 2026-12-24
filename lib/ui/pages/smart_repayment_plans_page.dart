@@ -151,15 +151,20 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: handlerId,
+                // 选项文案比下拉默认宽度长，展开铺满同时单行截断，避免溢出。
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: '出账日归期'),
                 items: const [
                   DropdownMenuItem(
                     value: defaultStatementCutoffRuleId,
-                    child: Text('出账日当天计入下期（默认）'),
+                    child: Text(
+                      '出账日当天计入下期（默认）',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   DropdownMenuItem(
                     value: currentCycleStatementCutoffRuleId,
-                    child: Text('出账日当天计入当期'),
+                    child: Text('出账日当天计入当期', overflow: TextOverflow.ellipsis),
                   ),
                 ],
                 onChanged: (value) {
@@ -485,10 +490,7 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
                                     child: const Text('记还款'),
                                   )
                                 else
-                                  const Icon(
-                                    Icons.chevron_right,
-                                    size: 20,
-                                  ),
+                                  const Icon(Icons.chevron_right, size: 20),
                               ],
                             ),
                           ),
