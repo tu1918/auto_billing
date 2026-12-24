@@ -840,11 +840,14 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     final txn = _currentTxn;
     final sheet = _sheet;
     final actions = sheet.advanceActions;
+    // 支出侧的待还（智能还款计划）和待收可以同时存在：已标记待收的流水
+    // 仍能归入还款计划；挂往来标记的只有待收（支出）与待还（收入）本身。
     if (actions == null ||
-        txn.advanceId != null ||
         (_flow != FlowKind.expense && _flow != FlowKind.income)) {
       return;
     }
+    final chargeToPlan = payable && _flow == FlowKind.expense;
+    if (!chargeToPlan && txn.advanceId != null) return;
     final ok = await markTxnAdvance(
       context,
       txn: txn,
@@ -918,6 +921,15 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
         sheet.advanceActions != null &&
         planningTxn.advanceId == null &&
         (_flow == FlowKind.expense || _flow == FlowKind.income);
+    // 支出侧的待还是智能还款计划，和待收（垫付）各自独立：标记待收后
+    // 仍可以归入还款计划，反过来也一样。
+    final canChargeToPlan =
+        sheet.advanceActions?.assignToRepaymentPlan != null &&
+        planningTxn.isEffective &&
+        _flow == FlowKind.expense &&
+        planningTxn.direction == Direction.outflow &&
+        planningTxn.amountCents > 0 &&
+        planningTxn.advanceRole != AdvanceRole.settlement;
     final canRecurring =
         sheet.recurringActions != null &&
         (txnIsExternalAdvance(planningTxn) || planKindOfTxnFlow(_flow) != null);
@@ -933,7 +945,11 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
         planningTxn.advanceId == null &&
         (_flow == FlowKind.income || _flow == FlowKind.expense);
     final showMoreMenu =
-        canMarkAdvance || canWriteOff || canInstallment || canRecurring;
+        canMarkAdvance ||
+        canChargeToPlan ||
+        canWriteOff ||
+        canInstallment ||
+        canRecurring;
     final classificationValue = categoryKind == null
         ? '不计入'
         : categoryPath ?? '未分类';
@@ -1127,8 +1143,9 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                           ),
                           canReceivable:
                               canMarkAdvance && _flow == FlowKind.expense,
-                          canPayable:
-                              canMarkAdvance && _flow == FlowKind.income,
+                          canPayable: _flow == FlowKind.expense
+                              ? canChargeToPlan
+                              : canMarkAdvance && _flow == FlowKind.income,
                           canWriteOff: canWriteOff,
                           writeOffSubtitle: _flow == FlowKind.income
                               ? '待收 · 选对象'

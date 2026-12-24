@@ -8,6 +8,7 @@ import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
+import 'package:flowledger/domain/model/smart_repayment_plan.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
 import 'package:flowledger/ui/widgets/capture_review_sheet.dart';
@@ -353,6 +354,56 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('capture-review-installment')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('recurring-save')), findsOneWidget);
+  });
+
+  testWidgets('待入账支出同时提供待收与待还', (tester) async {
+    usePhoneHeight(tester);
+    final session = await _session();
+    String? assignedProfile;
+    final advanceActions = AdvanceActions(
+      markReimbursable: ({
+        required txnId,
+        required externalParty,
+        dueAt,
+        reason,
+        settleToOrigin = true,
+        budgetId,
+      }) async {},
+      markPayable: ({
+        required txnId,
+        required externalParty,
+        dueAt,
+        reason,
+        settleToOrigin = true,
+      }) async {},
+      settle: ({required borrowId, required amountCents, txnId}) async {},
+      close: (_) async {},
+      cancel: (_) async {},
+      repaymentPlans: builtInSmartRepaymentPlanProfiles,
+      assignToRepaymentPlan: ({required txnId, required profileId}) async {
+        assignedProfile = profileId;
+      },
+    );
+    await _openSheet(
+      tester,
+      session,
+      accountTrackingEnabled: false,
+      advanceActions: advanceActions,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('capture-review-actions-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('待还'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('capture-review-payable')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(assignedProfile, huabeiRepaymentPlanId);
   });
 
   testWidgets('左滑删除最后一条后自动返回，仍可撤销恢复', (tester) async {

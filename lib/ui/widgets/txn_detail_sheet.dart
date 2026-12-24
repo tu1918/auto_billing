@@ -190,12 +190,15 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
         .toList();
   }
 
+  /// 待收（垫付）与待还（智能还款计划）互不排斥：用花呗 / 信用卡替别人
+  /// 垫付时，同一笔支出既等对方还钱，也要还这笔账单。只有已经挂着往来
+  /// 结算腿的流水才不能再归入还款计划。
   bool get _canUseSmartRepaymentPlan =>
       _txn.isEffective &&
       _txn.flow == FlowKind.expense &&
       _txn.direction == Direction.outflow &&
       _txn.amountCents > 0 &&
-      _txn.advanceRole == AdvanceRole.none;
+      _txn.advanceRole != AdvanceRole.settlement;
 
   SmartRepaymentPlanProfile? _repaymentPlanOfAccount(String? accountId) {
     if (!_canUseSmartRepaymentPlan || accountId == null) return null;
@@ -507,6 +510,11 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final actions = widget.advanceActions;
     final txnActions = _actions;
     if (actions == null || _busy) return false;
+    // 待收与待还各只挂一次往来标记，已标记的那一项再点就是空点。
+    if (!payable && _advance != null) return false;
+    if (payable && _txn.flow == FlowKind.income && _advance != null) {
+      return false;
+    }
     final ok = await markTxnAdvance(
       context,
       txn: _txn,
@@ -820,6 +828,10 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final repaymentPlan = isExpense
         ? _repaymentPlanOfAccount(_txn.accountId)
         : null;
+    // 支出侧的「待还」是智能还款计划，和待收（垫付）各自独立：已标记
+    // 待收的流水仍然可以归入还款计划，反之也一样。
+    final canChargeToPlan =
+        isExpense && _canUseSmartRepaymentPlan && widget.advanceActions != null;
     return TxnPlanningMenu(
       menuKey: const ValueKey('txn-actions-menu'),
       confirmEntryKey: const ValueKey('txn-confirm-entry'),
@@ -832,15 +844,20 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       writeOffSubtitle: isIncome ? '待收 · 选对象' : '待还 · 选对象',
       installmentKey: const ValueKey('txn-installment'),
       recurringKey: const ValueKey('txn-recurring'),
-      canReceivable: canMark && isExpense,
-      canPayable: canMark && (isExpense || isIncome),
+      // 已经标记的待收 / 待还留在菜单里显示勾选，点了也不重复写。
+      canReceivable: isExpense && (canMark || _advance != null),
+      canPayable: isIncome ? (canMark || _advance != null) : canChargeToPlan,
       canInstallment: _canRecur && _canInstallment,
       canRecurring: _canRecur,
       payableSubtitle: repaymentPlan?.title,
       recurringStatus: _recurringVersion == null
           ? null
           : recurringRuleLabel(_recurringVersion!),
-      selectedActions: {if (repaymentPlan != null) TxnPlanningAction.payable},
+      selectedActions: {
+        if (isExpense && _advance != null) TxnPlanningAction.receivable,
+        if (isIncome && _advance != null) TxnPlanningAction.payable,
+        if (repaymentPlan != null) TxnPlanningAction.payable,
+      },
       enabled: !_busy,
       onSelected: (action) {
         switch (action) {

@@ -632,7 +632,7 @@ void main() {
           dueAt,
           reason,
           settleToOrigin = true,
-        budgetId,
+          budgetId,
         }) async {},
         markPayable:
             ({
@@ -883,5 +883,123 @@ void main() {
       txn: _txn().copyWith(flow: FlowKind.excluded),
     );
     expect(find.byKey(const ValueKey('txn-actions-menu')), findsNothing);
+  });
+
+  testWidgets('支出标记待收后仍能加入智能还款计划', (tester) async {
+    String? assignedTxn;
+    String? assignedProfile;
+    final base = _txn();
+    final txn = base.copyWith(
+      advanceId: 'adv',
+      advanceRole: AdvanceRole.origin,
+      advanceKind: AdvanceKind.reimbursement,
+      advanceState: AdvanceState.claimable,
+    );
+    final borrow = Borrow(
+      id: 'adv',
+      fromAccountId: _wechatAccountId,
+      toAccountId: null,
+      amountCents: 12860,
+      borrowedAt: DateTime(2026, 12, 9, 12),
+      dueAt: null,
+      reason: '同事垫付',
+      repaidCents: 0,
+      advanceKind: AdvanceKind.reimbursement,
+      originTxnId: base.id,
+      externalParty: '同事',
+    );
+    final view = LedgerView(
+      accounts: const [_wechat, _bank],
+      txns: [txn],
+      groups: const [],
+      pending: const [],
+      gaps: const [],
+      borrows: [borrow],
+      balancesCents: const {_wechatAccountId: 0, 'acct:银行卡': 0},
+      netInvestedCents: const {},
+      categories: const CategoryTree(nodes: builtInCategories),
+      paths: const [],
+    );
+    await _pumpSheet(
+      tester,
+      txn: txn,
+      view: view,
+      actions: _actions(),
+      advanceActions: _advanceActions(
+        repaymentPlans: builtInSmartRepaymentPlanProfiles,
+        onAssignRepaymentPlan: (txnId, profileId) {
+          assignedTxn = txnId;
+          assignedProfile = profileId;
+        },
+      ),
+    );
+
+    // 待收已经挂上了，待还（智能还款计划）仍然可选。
+    await _openTxnMenu(tester);
+    expect(find.text('待收'), findsOneWidget);
+    expect(find.text('待还'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('txn-mark-payable')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey('txn-smart-repayment-$huabeiRepaymentPlanId')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(assignedTxn, txn.id);
+    expect(assignedProfile, huabeiRepaymentPlanId);
+    expect(find.text('已加入花呗还款计划'), findsOneWidget);
+  });
+
+  testWidgets('支出归入智能还款计划后仍能标记待收', (tester) async {
+    String? markedTxn;
+    const huabei = Account(
+      id: huabeiPlanAccountId,
+      displayName: '花呗',
+      type: AccountType.huabei,
+      claimed: true,
+      openingBalanceCents: 0,
+      countsAsAsset: false,
+    );
+    final txn = _txn(accountId: huabeiPlanAccountId)
+        .copyWith(accountKind: AccountKind.debt);
+    final view = LedgerView(
+      accounts: const [_wechat, _bank, huabei],
+      txns: [txn],
+      groups: const [],
+      pending: const [],
+      gaps: const [],
+      borrows: const [],
+      balancesCents: const {
+        _wechatAccountId: 0,
+        'acct:银行卡': 0,
+        huabeiPlanAccountId: -12860,
+      },
+      netInvestedCents: const {},
+      categories: const CategoryTree(nodes: builtInCategories),
+      paths: const [],
+    );
+    await _pumpSheet(
+      tester,
+      txn: txn,
+      view: view,
+      actions: _actions(),
+      advanceActions: _advanceActions(
+        repaymentPlans: builtInSmartRepaymentPlanProfiles,
+        onMarkReimbursable: (_) => markedTxn = txn.id,
+      ),
+    );
+
+    await _openTxnMenu(tester);
+    expect(find.text('待收'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('txn-mark-receivable')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '同事');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('party-create')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '标记'));
+    await tester.pumpAndSettle();
+
+    expect(markedTxn, txn.id);
   });
 }
