@@ -2,6 +2,7 @@ import 'model/budget.dart';
 import 'model/budget_transfer.dart';
 import 'advance_budget_occupation.dart';
 import 'model/budget_view.dart';
+import 'model/category.dart';
 import 'model/ledger_view.dart';
 import 'model/plan_budget.dart';
 import 'model/plan_funding.dart';
@@ -27,6 +28,7 @@ BudgetView compatibleBudgetView({
   PlanRecurrenceView? recurrence,
   BudgetTransferView? transfers,
   List<Borrow> borrows = const [],
+  CategoryTree categories = CategoryTree.empty,
 }) {
   final start = _day(from);
   final endExclusive = _day(to);
@@ -59,15 +61,6 @@ BudgetView compatibleBudgetView({
     final direction = node.direction == PlanBudgetDirection.inflow
         ? PlanDirection.inflow
         : PlanDirection.outflow;
-    final subtreeIds = <String>{};
-    void collect(PlanBudgetNode current) {
-      subtreeIds.add(current.id);
-      for (final child in tree.childrenOf(current.id)) {
-        collect(child);
-      }
-    }
-
-    collect(node);
     final settlements = funding.settlementsOf(node.id);
     final received = settlements
         .where(
@@ -97,34 +90,21 @@ BudgetView compatibleBudgetView({
     final todayActual = direction == PlanDirection.inflow
         ? receivedToday - paidToday
         : paidToday;
-    var committed = 0;
-    var forecast = 0;
-    for (final descendantId in subtreeIds) {
-      if (descendantId == node.id || closedNodeIds.contains(descendantId)) {
-        continue;
-      }
-      final descendant = tree.byId(descendantId);
-      final childPolicy = semantics.of(descendantId);
-      // 明细与子计划都算承诺 / 预计；子计划只算自己负责的额度，额度已经落到
-      // 明细上的部分由明细自己算，父子不会重复。
-      if (descendant == null ||
-          childPolicy == null ||
-          (childPolicy.usage != PlanUsage.detail &&
-              childPolicy.usage != PlanUsage.subPlan)) {
-        continue;
-      }
-      final left = _remainingForNode(
+    final matched = budgetPlanMatchedCommitments(
+      tree: tree,
+      semantics: semantics,
+      node: node,
+      remainingOf: (child) => _remainingForNode(
         funding,
-        descendant,
-        tree.ownAmountAt(descendantId),
-      );
-      if (left <= 0) continue;
-      if (childPolicy.timingCertainty.isCommitted) {
-        committed += left;
-      } else {
-        forecast += left;
-      }
-    }
+        child,
+        tree.ownAmountAt(child.id),
+      ),
+      categories: categories,
+      closedNodeIds: closedNodeIds,
+      periodEndExclusive: nodeEndExclusive,
+    );
+    final committed = matched.committed;
+    final forecast = matched.forecast;
     // 没有结束日的长期计划没有「剩余天数」；日均由开关和结束日一起决定，
     // 缺结束日时在组装信封时关掉，不在这里硬算。
     final remaining = periodEnd == null || today.isAfter(periodEnd)
@@ -247,6 +227,111 @@ int _remainingForNode(
   return node.direction == PlanBudgetDirection.inflow
       ? ownAmountCents - net
       : ownAmountCents + net;
+}
+
+/// 预算节点周期内「算在预算里」的全部承诺 / 预计。
+///
+/// 两部分相加，互相不重复：
+/// - 自己子树里的明细与子计划：额度落在明细上的部分由明细自己承担，子计划只算
+///   自己留下的部分；
+/// - 不在子树里、按方向与类目 / 范围匹配到的独立占位计划：周期收支物化出来的
+///   可核销期次、一次性收支明细等。它们是未来会成为流水的一笔收支的提前占位，
+///   本来就花在预算额度里，算进预算后就不用在可支配曲线里再扣一次。
+///
+/// 范围是「总计」（节点没有类目）时匹配所有占位；有类目时按类目树向上包含，
+/// 子类目的占位也算进父类目预算。占位按自己的发生日（`period.start`）落在
+/// 节点周期里才算；[periodEndExclusive] 为空表示节点没有结束日，不设上限。
+({int committed, int forecast}) budgetPlanMatchedCommitments({
+  required PlanBudgetView tree,
+  required PlanSemanticsView semantics,
+  required PlanBudgetNode node,
+  required int Function(PlanBudgetNode child) remainingOf,
+  CategoryTree categories = CategoryTree.empty,
+  Set<String> closedNodeIds = const {},
+  DateTime? periodEndExclusive,
+}) {
+  final subtree = <String>{};
+  void collect(PlanBudgetNode current) {
+    subtree.add(current.id);
+    for (final child in tree.childrenOf(current.id)) {
+      collect(child);
+    }
+  }
+
+  collect(node);
+
+  final budgetCategoryId = semantics.of(node.id)?.categoryId;
+  final periodStart = planBudgetDay(node.period.start);
+  final periodEnd = periodEndExclusive == null
+      ? null
+      : planBudgetDay(periodEndExclusive);
+  var committed = 0;
+  var forecast = 0;
+  for (final candidate in tree.nodes) {
+    if (closedNodeIds.contains(candidate.id)) continue;
+    if (subtree.contains(candidate.id)) {
+      // 自己的子树在下面统一按剩余额度统计，这里跳过保持不重复。
+      continue;
+    }
+    if (candidate.direction != node.direction) continue;
+    final policy = semantics.of(candidate.id);
+    if (policy == null) continue;
+    if (policy.usage != PlanUsage.detail && policy.usage != PlanUsage.subPlan) {
+      continue;
+    }
+    if (!_matchesPlanCategory(
+      categories: categories,
+      actualId: policy.categoryId,
+      budgetId: budgetCategoryId,
+    )) {
+      continue;
+    }
+    final day = planBudgetDay(candidate.period.start);
+    if (day.isBefore(periodStart)) continue;
+    if (periodEnd != null && !day.isBefore(periodEnd)) continue;
+    final left = remainingOf(candidate);
+    if (left <= 0) continue;
+    if (policy.timingCertainty.isCommitted) {
+      committed += left;
+    } else {
+      forecast += left;
+    }
+  }
+  for (final descendantId in subtree) {
+    if (descendantId == node.id) continue;
+    if (closedNodeIds.contains(descendantId)) continue;
+    final descendant = tree.byId(descendantId);
+    final policy = semantics.of(descendantId);
+    if (descendant == null || policy == null) continue;
+    if (policy.usage != PlanUsage.detail && policy.usage != PlanUsage.subPlan) {
+      continue;
+    }
+    final left = remainingOf(descendant);
+    if (left <= 0) continue;
+    if (policy.timingCertainty.isCommitted) {
+      committed += left;
+    } else {
+      forecast += left;
+    }
+  }
+  return (committed: committed, forecast: forecast);
+}
+
+/// 占位计划的类目是否落在预算的类目范围里；预算没有类目时按「总计」匹配全部。
+bool _matchesPlanCategory({
+  required CategoryTree categories,
+  required String? actualId,
+  required String? budgetId,
+}) {
+  if (budgetId == null) return true;
+  if (actualId == null) return false;
+  var current = categories.byId(actualId);
+  final seen = <String>{};
+  while (current != null && seen.add(current.id)) {
+    if (current.id == budgetId) return true;
+    current = categories.byId(current.parentId);
+  }
+  return false;
 }
 
 BudgetPeriodUnit _legacyPeriod(PlanBudgetPeriod period) {

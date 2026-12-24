@@ -1,6 +1,7 @@
 import 'derive_budget.dart';
 import 'funding_reservation_usage.dart';
 import 'model/budget.dart';
+import 'model/category.dart';
 import 'model/evidence.dart';
 import 'model/ledger_view.dart';
 import 'model/plan.dart';
@@ -17,6 +18,7 @@ import 'model/plan_budget.dart';
 import 'model/plan_budget_lifecycle.dart';
 import 'model/plan_recurrence.dart';
 import 'model/plan_semantics.dart';
+import 'plan_budget_compatibility.dart';
 import 'plan_recurrence_schedule.dart';
 
 const _openStates = {
@@ -737,6 +739,7 @@ void _addBudgetEvents({
     semantics: semantics,
     recurrenceView: recurrenceView,
     lifecycle: lifecycle,
+    categories: ledger.categories,
     today: today,
     generationEnd: generationEnd,
     hard: hard,
@@ -753,6 +756,7 @@ void _addUnifiedBudgetEvents({
   required PlanSemanticsView semantics,
   required PlanRecurrenceView recurrenceView,
   required PlanBudgetLifecycleView lifecycle,
+  required CategoryTree categories,
   required DateTime today,
   required DateTime generationEnd,
   required List<_Ev> hard,
@@ -770,20 +774,23 @@ void _addUnifiedBudgetEvents({
     }
   }
 
-  int descendantsMatched(PlanBudgetNode root) {
-    var total = 0;
-    void visit(PlanBudgetNode node) {
-      for (final child in tree.childrenOf(node.id)) {
-        final usage = semantics.of(child.id)?.usage ?? PlanUsage.budget;
-        if (usage == PlanUsage.detail || usage == PlanUsage.subPlan) {
-          total += tree.ownAmountAt(child.id);
-        }
-        visit(child);
-      }
-    }
-
-    visit(root);
-    return total;
+  /// 预算节点周期里已经算进预算的占位：自己子树里的明细 / 子计划，加上按方向与
+  /// 类目 / 范围匹配到的独立占位计划（周期收支期次、一次性明细等）。未物化的
+  /// 未来周期不会有结算记录，按节点自己负责的额度计。
+  int matchedInPeriod(PlanBudgetNode root) {
+    final periodEnd = root.period.end;
+    final matched = budgetPlanMatchedCommitments(
+      tree: tree,
+      semantics: semantics,
+      node: root,
+      remainingOf: (child) => tree.ownAmountAt(child.id),
+      categories: categories,
+      closedNodeIds: lifecycle.closedNodeIds,
+      periodEndExclusive: periodEnd == null
+          ? null
+          : DateTime(periodEnd.year, periodEnd.month, periodEnd.day + 1),
+    );
+    return matched.committed + matched.forecast;
   }
 
   void addPair({
@@ -833,7 +840,7 @@ void _addUnifiedBudgetEvents({
       final left = envelope.spendableCents - envelope.actualCents - matched;
       amount = left > 0 ? left : 0;
     } else {
-      final left = node.amountCents - descendantsMatched(node);
+      final left = node.amountCents - matchedInPeriod(node);
       amount = left > 0 ? left : 0;
     }
     final anchor = isCurrent ? today : period.start;
