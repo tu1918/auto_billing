@@ -82,7 +82,7 @@ class _CategoryGridState extends State<CategoryGrid> {
 
   Widget _tile({
     required String label,
-    required IconData icon,
+    required Widget Function(Color foreground) icon,
     required bool selected,
     required bool expandable,
     required bool expanded,
@@ -116,7 +116,7 @@ class _CategoryGridState extends State<CategoryGrid> {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Icon(icon, size: 20, color: foreground),
+                  icon(foreground),
                   if (expandable)
                     Positioned(
                       right: -8,
@@ -177,7 +177,8 @@ class _CategoryGridState extends State<CategoryGrid> {
     if (root == null) {
       return _tile(
         label: '未分类',
-        icon: Icons.remove_circle_outline,
+        icon: (foreground) =>
+            Icon(Icons.remove_circle_outline, size: 20, color: foreground),
         selected: widget.selectedId == null,
         expandable: false,
         expanded: false,
@@ -186,7 +187,8 @@ class _CategoryGridState extends State<CategoryGrid> {
     }
     return _tile(
       label: root.name,
-      icon: categoryIconOf(root),
+      icon: (foreground) =>
+          categoryIconWidget(root, size: 20, color: foreground),
       selected: _rootIdOf(widget.selectedId) == root.id,
       expandable: widget.tree.childrenOf(root.id).isNotEmpty,
       expanded: _expandedRootId == root.id,
@@ -203,7 +205,8 @@ class _CategoryGridState extends State<CategoryGrid> {
       for (final child in children)
         _tile(
           label: child.name,
-          icon: categoryIconOf(child),
+          icon: (foreground) =>
+              categoryIconWidget(child, size: 20, color: foreground),
           selected: widget.selectedId == child.id,
           expandable: false,
           expanded: false,

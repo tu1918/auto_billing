@@ -55,6 +55,7 @@ enum OpKind {
   categoryAdded,
   categoryRenamed,
   categoryArchived,
+  categoryIconChanged,
   borrowClaimed,
   borrowLossEstimated,
   borrowWrittenOff,
@@ -187,6 +188,7 @@ sealed class Op {
       OpKind.categoryAdded => CategoryAdded.fromJson(json),
       OpKind.categoryRenamed => CategoryRenamed.fromJson(json),
       OpKind.categoryArchived => CategoryArchived.fromJson(json),
+      OpKind.categoryIconChanged => CategoryIconChanged.fromJson(json),
       OpKind.borrowClaimed => BorrowClaimed.fromJson(json),
       OpKind.borrowLossEstimated => BorrowLossEstimated.fromJson(json),
       OpKind.borrowWrittenOff => BorrowWrittenOff.fromJson(json),
@@ -1493,12 +1495,16 @@ final class CategoryAdded extends Op {
     required this.name,
     required this.parentId,
     required this.categoryKind,
+    this.iconKey,
   });
 
   final String categoryId;
   final String name;
   final String? parentId;
   final CategoryKind categoryKind;
+
+  /// 创建时选的自定义图标；为空按类目名取默认图标。
+  final String? iconKey;
 
   @override
   OpKind get kind => OpKind.categoryAdded;
@@ -1509,6 +1515,7 @@ final class CategoryAdded extends Op {
     'name': name,
     'parentId': parentId,
     'categoryKind': categoryKind.name,
+    if (iconKey != null) 'iconKey': iconKey,
   };
 
   factory CategoryAdded.fromJson(Map<String, Object?> json) => CategoryAdded(
@@ -1519,6 +1526,7 @@ final class CategoryAdded extends Op {
     name: json['name']! as String,
     parentId: json['parentId'] as String?,
     categoryKind: CategoryKind.values.byName(json['categoryKind']! as String),
+    iconKey: json['iconKey'] as String?,
   );
 }
 
@@ -1581,6 +1589,37 @@ final class CategoryArchived extends Op {
       );
 }
 
+/// 用户给类目换图标；`iconKey` 为空表示恢复按名称取默认图标。
+final class CategoryIconChanged extends Op {
+  const CategoryIconChanged({
+    required super.id,
+    required super.deviceId,
+    required super.recordedAt,
+    required this.categoryId,
+    required this.iconKey,
+  });
+
+  final String categoryId;
+  final String? iconKey;
+
+  @override
+  OpKind get kind => OpKind.categoryIconChanged;
+
+  @override
+  Map<String, Object?> fields() => {
+    'categoryId': categoryId,
+    'iconKey': iconKey,
+  };
+
+  factory CategoryIconChanged.fromJson(Map<String, Object?> json) =>
+      CategoryIconChanged(
+        id: json['id']! as String,
+        deviceId: json['deviceId']! as String,
+        recordedAt: _time(json, 'recordedAt'),
+        categoryId: json['categoryId']! as String,
+        iconKey: json['iconKey'] as String?,
+      );
+}
 /// 用户把垫付标记为「待报销」。内部垫付不使用。
 final class BorrowClaimed extends Op {
   const BorrowClaimed({

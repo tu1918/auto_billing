@@ -1251,8 +1251,9 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                                     clipBehavior: Clip.none,
                                     children: [
                                       Center(
-                                        child: Icon(
-                                          txnIconOf(_txn),
+                                        child: txnIconWidget(
+                                          _txn,
+                                          categories: widget.view.categories,
                                           size: 27,
                                           color: classificationColor,
                                         ),

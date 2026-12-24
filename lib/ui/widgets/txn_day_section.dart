@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
+import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/theme/theme_tokens.dart';
 import '../advance_labels.dart';
@@ -46,6 +47,7 @@ class TxnDaySection extends StatefulWidget {
     required this.day,
     required this.txns,
     required this.accountNames,
+    this.categories,
     this.showAccountName = true,
     this.includeTransfersInTotals = false,
     this.basis = StatsBasis.economic,
@@ -74,6 +76,9 @@ class TxnDaySection extends StatefulWidget {
   final DateTime day;
   final List<Txn> txns;
   final Map<String, String> accountNames;
+
+  /// 类目树：用来按流水的类目 id 取用户自选图标。
+  final CategoryTree? categories;
 
   /// 账户详情页里所有流水都属于同一个账户，不再重复显示账户名。
   final bool showAccountName;
@@ -217,6 +222,7 @@ class _TxnDaySectionState extends State<TxnDaySection> {
                               original: original,
                               refund: refund,
                               accountNames: widget.accountNames,
+                              categories: widget.categories,
                               showAccountName: widget.showAccountName,
                               onTxnTap: widget.onTxnTap,
                               rowActions: widget.rowActions,
@@ -253,6 +259,7 @@ Widget _buildTxnRow(BuildContext context, TxnDaySection widget, Txn txn) {
     batchMode: widget.batchMode,
     selected: widget.selectedTxnIds.contains(txn.id),
     onBatchSelect: widget.onBatchSelect,
+    categories: widget.categories,
   );
 
   Widget marked(Widget child) =>
@@ -659,6 +666,7 @@ class _RefundGroupTile extends StatefulWidget {
     required this.refund,
     required this.accountNames,
     required this.showAccountName,
+    this.categories,
     this.onTxnTap,
     this.rowActions,
   });
@@ -669,6 +677,7 @@ class _RefundGroupTile extends StatefulWidget {
   final bool showAccountName;
   final void Function(Txn txn)? onTxnTap;
   final TxnRowActions? rowActions;
+  final CategoryTree? categories;
 
   @override
   State<_RefundGroupTile> createState() => _RefundGroupTileState();
@@ -755,12 +764,14 @@ class _RefundGroupTileState extends State<_RefundGroupTile> {
                       accountName: accountName,
                       onTxnTap: widget.onTxnTap,
                       rowActions: widget.rowActions,
+                      categories: widget.categories,
                     ),
                     _TxnTile(
                       txn: widget.refund,
                       accountName: accountName,
                       onTxnTap: widget.onTxnTap,
                       rowActions: widget.rowActions,
+                      categories: widget.categories,
                     ),
                   ],
                 ),
@@ -790,6 +801,7 @@ class _TxnTile extends StatelessWidget {
     this.batchMode = false,
     this.selected = false,
     this.onBatchSelect,
+    this.categories,
   });
 
   final Txn txn;
@@ -812,6 +824,7 @@ class _TxnTile extends StatelessWidget {
   final bool batchMode;
   final bool selected;
   final void Function(String txnId)? onBatchSelect;
+  final CategoryTree? categories;
 
   @override
   Widget build(BuildContext context) {
@@ -1028,6 +1041,7 @@ class _TxnTile extends StatelessWidget {
                       ? null
                       : () => rowActions!.classify(txn),
                   badges: _rowBadges(context),
+                  categories: categories,
                 ),
           title: Text(
             title,
@@ -1131,12 +1145,14 @@ class _TxnLeadingIcon extends StatelessWidget {
     required this.iconColor,
     required this.onTap,
     required this.badges,
+    this.categories,
   });
 
   final Txn txn;
   final Color iconColor;
   final VoidCallback? onTap;
   final List<Widget> badges;
+  final CategoryTree? categories;
 
   @override
   Widget build(BuildContext context) {
@@ -1148,7 +1164,12 @@ class _TxnLeadingIcon extends StatelessWidget {
         color: colors.surfaceContainerHigh,
         borderRadius: context.ledgerShapes.circular(10),
       ),
-      child: Icon(txnIconOf(txn), size: 18, color: iconColor),
+      child: txnIconWidget(
+        txn,
+        categories: categories,
+        size: 18,
+        color: iconColor,
+      ),
     );
     final tappable = onTap == null
         ? icon

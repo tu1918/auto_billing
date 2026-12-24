@@ -868,6 +868,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
                     day: entry.day,
                     txns: entry.txns,
                     accountNames: accountNames,
+                    categories: widget.session.view.categories,
                     showAccountName: true,
                     includeTransfersInTotals: true,
                     onTxnTap: _openTxnDetail,

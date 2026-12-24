@@ -725,6 +725,7 @@ CategoryTree categoryTreeOf(Iterable<Op> decisions) {
             name: op.name,
             kind: op.categoryKind,
             parentId: op.parentId,
+            iconKey: op.iconKey,
           ),
         );
       case CategoryRenamed():
@@ -736,6 +737,11 @@ CategoryTree categoryTreeOf(Iterable<Op> decisions) {
         final current = byId[op.categoryId];
         if (current != null) {
           byId[op.categoryId] = current.copyWith(archived: op.archived);
+        }
+      case CategoryIconChanged():
+        final current = byId[op.categoryId];
+        if (current != null) {
+          byId[op.categoryId] = current.copyWith(iconKey: op.iconKey);
         }
       default:
         break;

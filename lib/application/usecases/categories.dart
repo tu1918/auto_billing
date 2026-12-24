@@ -34,8 +34,10 @@ final class CategoryUseCase {
   Future<String> addRoot({
     required CategoryKind kind,
     required String name,
+    String? iconKey,
   }) async {
     final trimmed = _name(name);
+    final icon = _iconKey(iconKey);
     _assertSiblingUnique(parentId: null, kind: kind, name: trimmed);
     var created = '';
     await session.run((tx) async {
@@ -49,6 +51,7 @@ final class CategoryUseCase {
           name: trimmed,
           parentId: null,
           categoryKind: kind,
+          iconKey: icon,
         );
       });
     });
@@ -58,12 +61,14 @@ final class CategoryUseCase {
   Future<String> addChild({
     required String parentId,
     required String name,
+    String? iconKey,
   }) async {
     final parent = tree.byId(parentId);
     if (parent == null) throw ArgumentError('上级类目不存在');
     if (tree.isArchived(parentId)) throw ArgumentError('上级类目已停用');
     if (parent.parentId != null) throw ArgumentError('最多两级类目');
     final trimmed = _name(name);
+    final icon = _iconKey(iconKey);
     _assertSiblingUnique(parentId: parentId, kind: parent.kind, name: trimmed);
     var created = '';
     await session.run((tx) async {
@@ -77,6 +82,7 @@ final class CategoryUseCase {
           name: trimmed,
           parentId: parentId,
           categoryKind: parent.kind,
+          iconKey: icon,
         );
       });
     });
@@ -132,5 +138,34 @@ final class CategoryUseCase {
         ),
       );
     });
+
   }
+  /// 换图标；传 null 恢复按类目名取默认图标。
+  Future<void> setIcon({
+    required String categoryId,
+    required String? iconKey,
+  }) async {
+    final category = tree.byId(categoryId);
+    if (category == null) throw ArgumentError('类目不存在');
+    final icon = _iconKey(iconKey);
+    if (icon == category.iconKey) return;
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => CategoryIconChanged(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          categoryId: categoryId,
+          iconKey: icon,
+        ),
+      );
+    });
+  }
+}
+
+String? _iconKey(String? value) {
+  final key = value?.trim();
+  if (key == null || key.isEmpty) return null;
+  if (key.length > 40) throw ArgumentError('图标标识过长');
+  return key;
 }
