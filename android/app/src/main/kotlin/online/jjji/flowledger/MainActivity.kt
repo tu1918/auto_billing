@@ -200,6 +200,10 @@ class MainActivity : FlutterActivity() {
                     restartApp()
                     result.success(null)
                 }
+                "openUrl" ->
+                    result.success(
+                        DeviceHealthBridge.openUrl(this, call.argument<String>("url")),
+                    )
                 else -> result.notImplemented()
             }
         }

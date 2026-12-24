@@ -100,6 +100,16 @@ object DeviceHealthBridge {
             AUTO_START_INTENTS + appDetailsIntent(context),
         )
 
+    /** 用系统浏览器打开外部链接（设置页悬挂的 App 备案号跳工信部备案系统）。 */
+    fun openUrl(context: Context, url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        return openFirst(
+            context,
+            "external_url",
+            listOf(Intent(Intent.ACTION_VIEW, Uri.parse(url))),
+        )
+    }
+
     fun confirmAutoStart(context: Context) {
         confirm(context, AUTO_START_CONFIRMED_AT)
     }

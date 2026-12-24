@@ -43,6 +43,11 @@ final class IosDeviceBridge implements DeviceBridge {
   }
 
   @override
+  Future<void> openUrl(String url) async {
+    await _channel.invokeMethod<Object?>('openUrl', {'url': url});
+  }
+
+  @override
   Future<void> openShortcuts() async {
     await _channel.invokeMethod<Object?>('openShortcuts');
   }

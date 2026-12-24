@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_filing.dart';
 import '../../core/money.dart';
 import '../../application/capture/capture_runner.dart';
 import '../../application/session/ledger_session.dart';
@@ -576,7 +577,7 @@ final class SettingsPage extends StatelessWidget {
           const _SectionHeader('隐私与合规'),
           _PrivacyCard(prefs: uiPrefs, capture: capture, onChanged: onChanged),
           const SizedBox(height: 24),
-          Text('账本、采集原文与日志只存在本机。', style: theme.settingsCaption),
+          _IcpFilingLine(device: device),
         ],
       ),
     );
@@ -1743,5 +1744,40 @@ class _IncomeLeverageLimitDialogState
         ],
       ),
     );
+  }
+}
+
+/// 设置页底部的 App 备案号：工信部要求在 App 内悬挂备案号，点击跳工信部备案系统。
+final class _IcpFilingLine extends StatelessWidget {
+  const _IcpFilingLine({required this.device});
+
+  final DeviceBridge device;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: TextButton(
+        key: const ValueKey('settings-icp-filing'),
+        onPressed: _open,
+        style: TextButton.styleFrom(
+          foregroundColor: theme.colorScheme.primary,
+          textStyle: theme.settingsCaption,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        ),
+        child: const Text(
+          appIcpFilingNumber,
+          style: TextStyle(decoration: TextDecoration.underline),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _open() async {
+    try {
+      await device.openUrl(appIcpFilingUrl);
+    } catch (_) {
+      // 打不开链接不影响设置页其它功能，平台侧会写诊断日志。
+    }
   }
 }
