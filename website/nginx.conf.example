@@ -1,4 +1,4 @@
-# 寄己记官网静态站示例。把 root 换成实际目录，server_name 换成实际域名。
+# 寄几记官网静态站示例。把 root 换成实际目录，server_name 换成实际域名。
 server {
     listen 80;
     listen [::]:80;
