@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/derive.dart';
@@ -276,5 +278,82 @@ void main() {
       view.categories.selectableOf(CategoryKind.expense).map((c) => c.id),
       contains('custom-pet'),
     );
+  });
+
+  test('C-10 类目可以设置自定义图标并恢复默认', () {
+    final view = derive(
+      fold([
+        CategoryAdded(
+          id: 'custom-pet',
+          deviceId: 'dev',
+          recordedAt: now,
+          categoryId: 'custom-pet',
+          name: '宠物',
+          parentId: null,
+          categoryKind: CategoryKind.expense,
+          iconKey: 'pet',
+        ),
+        CategoryIconChanged(
+          id: 'icon-food',
+          deviceId: 'dev',
+          recordedAt: now,
+          categoryId: 'cat:expense.food',
+          iconKey: 'cake',
+        ),
+        CategoryIconChanged(
+          id: 'icon-food-reset',
+          deviceId: 'dev',
+          recordedAt: now,
+          categoryId: 'cat:expense.food',
+          iconKey: null,
+        ),
+      ]),
+    );
+
+    expect(view.categories.byId('custom-pet')!.iconKey, 'pet');
+    expect(view.categories.byId('cat:expense.food')!.iconKey, isNull);
+    expect(view.categories.byId('cat:expense.food')!.name, '餐饮');
+  });
+
+  test('C-11 带图标的类目 op 可以 JSON 往返', () {
+    Op roundTrip(Op op) =>
+        Op.fromJson(jsonDecode(jsonEncode(op.toJson())) as Map<String, Object?>);
+
+    final added = roundTrip(
+      CategoryAdded(
+        id: 'added',
+        deviceId: 'dev',
+        recordedAt: now,
+        categoryId: 'custom-pet',
+        name: '宠物',
+        parentId: null,
+        categoryKind: CategoryKind.expense,
+        iconKey: 'pet',
+      ),
+    ) as CategoryAdded;
+    expect(added.iconKey, 'pet');
+
+    final changed = roundTrip(
+      CategoryIconChanged(
+        id: 'changed',
+        deviceId: 'dev',
+        recordedAt: now,
+        categoryId: 'cat:expense.food',
+        iconKey: 'cake',
+      ),
+    ) as CategoryIconChanged;
+    expect(changed.categoryId, 'cat:expense.food');
+    expect(changed.iconKey, 'cake');
+
+    final cleared = roundTrip(
+      CategoryIconChanged(
+        id: 'cleared',
+        deviceId: 'dev',
+        recordedAt: now,
+        categoryId: 'cat:expense.food',
+        iconKey: null,
+      ),
+    ) as CategoryIconChanged;
+    expect(cleared.iconKey, isNull);
   });
 }

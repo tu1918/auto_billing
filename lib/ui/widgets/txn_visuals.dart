@@ -8,9 +8,9 @@ import '../category_visuals.dart';
 
 /// 流水在列表和详情里共用同一个图标规则：普通收支优先显示末级分类，
 /// 没有分类时才回退到方向箭头；特殊交易类型使用各自的专用图标。
-IconData txnIconOf(Txn txn) {
+IconData txnIconOf(Txn txn, {CategoryTree? categories}) {
   if (txn.flow == FlowKind.expense || txn.flow == FlowKind.income) {
-    return _categoryIconOf(txn) ??
+    return _categoryIconOf(txn, categories) ??
         (txn.direction == Direction.inflow
             ? Icons.south_west
             : Icons.north_east);
@@ -25,7 +25,10 @@ IconData txnIconOf(Txn txn) {
   };
 }
 
-IconData? _categoryIconOf(Txn txn) {
+IconData? _categoryIconOf(Txn txn, CategoryTree? categories) {
+  final node = categories?.byId(txn.categoryId);
+  final custom = categoryIconDataOfKey(node?.iconKey);
+  if (custom != null) return custom;
   final path = txn.categoryPath?.trim();
   if (path == null || path.isEmpty) return null;
   final leaf = path.split(' / ').last.trim();
@@ -35,6 +38,24 @@ IconData? _categoryIconOf(Txn txn) {
     _ => CategoryKind.expense,
   };
   return categoryIconOfName(leaf, kind: kind);
+}
+/// 流水行 / 详情里的分类图标组件：自定义 emoji 用文字，其余用 Material 图标。
+Widget txnIconWidget(
+  Txn txn, {
+  CategoryTree? categories,
+  required double size,
+  Color? color,
+}) {
+  final emoji = categoryEmojiOfKey(categories?.byId(txn.categoryId)?.iconKey);
+  if (emoji != null) {
+    return Text(
+      emoji,
+      maxLines: 1,
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: size, height: 1.1, color: color),
+    );
+  }
+  return Icon(txnIconOf(txn, categories: categories), size: size, color: color);
 }
 
 /// 金额前的正负号：资金转移端点腿按统计口径决定符号，其余按方向。

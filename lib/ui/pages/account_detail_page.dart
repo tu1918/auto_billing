@@ -625,6 +625,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                     day: entry.day,
                     txns: entry.txns,
                     accountNames: accountNames,
+                    categories: widget.session.view.categories,
                     showAccountName: false,
                     includeTransfersInTotals: true,
                     onTxnTap: _openTxnDetail,

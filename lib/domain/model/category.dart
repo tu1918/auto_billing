@@ -14,6 +14,7 @@ final class Category {
     this.parentId,
     this.builtIn = false,
     this.archived = false,
+    this.iconKey,
   });
 
   final String id;
@@ -27,15 +28,24 @@ final class Category {
   /// 停用是软删除：历史流水继续显示原名，选择器不再提供。
   final bool archived;
 
-  Category copyWith({String? name, bool? archived}) => Category(
-    id: id,
-    name: name ?? this.name,
-    kind: kind,
-    parentId: parentId,
-    builtIn: builtIn,
-    archived: archived ?? this.archived,
-  );
+  /// 用户自选图标 key（见 `lib/ui/category_visuals.dart`）。
+  /// 为空表示按类目名 / 收支方向取默认图标。
+  final String? iconKey;
+
+  Category copyWith({String? name, bool? archived, Object? iconKey = _keep}) =>
+      Category(
+        id: id,
+        name: name ?? this.name,
+        kind: kind,
+        parentId: parentId,
+        builtIn: builtIn,
+        archived: archived ?? this.archived,
+        iconKey: identical(iconKey, _keep) ? this.iconKey : iconKey as String?,
+      );
 }
+
+/// copyWith 的缺省哨兵：区分「不改 iconKey」与「把 iconKey 清回 null」。
+const Object _keep = Object();
 
 /// 内置类目 + 用户 op 合成后的只读类目树。
 final class CategoryTree {

@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/categories.dart';
 import '../../domain/model/category.dart';
 import '../advance_labels.dart';
-import '../widgets/ledger_list_tile.dart';
-import '../widgets/ledger_app_bar.dart';
-import '../widgets/ledger_dropdown.dart';
-import '../widgets/tab_swipe_physics.dart';
+import '../category_visuals.dart';
+import '../theme/ledger_theme.dart';
+import '../widgets/category_icon_picker.dart';
 import '../theme/page_themes.dart';
+import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_page_shell.dart';
+import '../widgets/page_toolbar.dart';
+import '../widgets/tab_swipe_physics.dart';
 
 /// 收支类型的类目树维护：支出 / 收入两个 tab，大类下挂小类。
 final class CategoriesPage extends StatefulWidget {
@@ -67,55 +72,154 @@ class _CategoriesPageState extends State<CategoriesPage>
     }
   }
 
-  Future<String?> _askName({required String title, String initial = ''}) {
-    final controller = TextEditingController(text: initial);
-    return showLedgerDialog<String>(
+  /// 新增 / 改名共用的表单。新增时带图标选择；改名时只改名称。
+  Future<({String name, String? iconKey})?> _askCategory({
+    required String title,
+    required CategoryKind kind,
+    String initialName = '',
+    String? initialIconKey,
+    bool allowIcon = true,
+  }) {
+    final controller = TextEditingController(text: initialName);
+    var iconKey = initialIconKey;
+    return showLedgerDialog<({String name, String? iconKey})>(
       context: context,
-      builder: (dialogContext) => LedgerFormDialog(
-        title: Text(title),
-        confirmLabel: '保存',
-        onConfirm: () =>
-            Navigator.of(dialogContext).pop(controller.text.trim()),
-        child: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 12,
-          decoration: const InputDecoration(labelText: '名称'),
-          onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
-        ),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final theme = Theme.of(dialogContext);
+          void submit() => Navigator.of(dialogContext).pop((
+            name: controller.text.trim(),
+            iconKey: iconKey,
+          ));
+          Future<void> pickIcon() async {
+            final choice = await showCategoryIconPicker(
+              dialogContext,
+              kind: kind,
+              name: controller.text,
+              selectedKey: iconKey,
+            );
+            if (choice == null || !dialogContext.mounted) return;
+            setDialogState(() => iconKey = choice.key);
+          }
+
+          return LedgerFormDialog(
+            title: Text(title),
+            confirmLabel: '保存',
+            onConfirm: submit,
+            child: Row(
+              children: [
+                if (allowIcon) ...[
+                  Tooltip(
+                    message: '选择图标',
+                    child: InkWell(
+                      key: const ValueKey('category-icon-pick'),
+                      borderRadius: context.ledgerShapes.circular(14),
+                      onTap: pickIcon,
+                      child: Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHigh,
+                          borderRadius: context.ledgerShapes.circular(14),
+                        ),
+                        child: categoryIconPreview(
+                          name: controller.text,
+                          kind: kind,
+                          iconKey: iconKey,
+                          size: 26,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    maxLength: 12,
+                    decoration: const InputDecoration(labelText: '名称'),
+                    onChanged: (_) => setDialogState(() {}),
+                    onSubmitted: (_) => submit(),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
 
   Future<void> _addRoot() async {
-    final name = await _askName(title: '新增${categoryKindLabel(_kind)}大类');
-    if (name == null || name.isEmpty || !mounted) return;
+    final result = await _askCategory(
+      title: '新增${categoryKindLabel(_kind)}大类',
+      kind: _kind,
+    );
+    if (result == null || result.name.isEmpty || !mounted) return;
     await _run(
-      () => _categories.addRoot(kind: _kind, name: name),
-      '已新增大类「$name」',
+      () => _categories.addRoot(
+        kind: _kind,
+        name: result.name,
+        iconKey: result.iconKey,
+      ),
+      '已新增大类「${result.name}」',
     );
   }
 
   Future<void> _addChild(Category parent) async {
-    final name = await _askName(title: '在「${parent.name}」下新增小类');
-    if (name == null || name.isEmpty || !mounted) return;
+    final result = await _askCategory(
+      title: '在「${parent.name}」下新增小类',
+      kind: parent.kind,
+    );
+    if (result == null || result.name.isEmpty || !mounted) return;
     await _run(
-      () => _categories.addChild(parentId: parent.id, name: name),
-      '已新增小类「$name」',
+      () => _categories.addChild(
+        parentId: parent.id,
+        name: result.name,
+        iconKey: result.iconKey,
+      ),
+      '已新增小类「${result.name}」',
     );
   }
 
   Future<void> _rename(Category category) async {
-    final name = await _askName(
+    final result = await _askCategory(
       title: '重命名「${category.name}」',
-      initial: category.name,
+      kind: category.kind,
+      initialName: category.name,
+      allowIcon: false,
     );
-    if (name == null || name.isEmpty || name == category.name || !mounted) {
+    if (result == null || result.name.isEmpty || result.name == category.name) {
+      return;
+    }
+    if (!mounted) return;
+    await _run(
+      () => _categories.rename(categoryId: category.id, name: result.name),
+      '已改名为「${result.name}」',
+    );
+  }
+
+  Future<void> _pickIcon(Category category) async {
+    final choice = await showCategoryIconPicker(
+      context,
+      kind: category.kind,
+      name: category.name,
+      selectedKey: category.iconKey,
+    );
+    if (choice == null || !mounted) return;
+    if (choice.key == category.iconKey) return;
+    if (choice.key == null) {
+      await _run(
+        () => _categories.setIcon(categoryId: category.id, iconKey: null),
+        '已恢复「${category.name}」的默认图标',
+      );
       return;
     }
     await _run(
-      () => _categories.rename(categoryId: category.id, name: name),
-      '已改名为「$name」',
+      () => _categories.setIcon(categoryId: category.id, iconKey: choice.key),
+      '已更换「${category.name}」的图标',
     );
   }
 
@@ -139,6 +243,23 @@ class _CategoriesPageState extends State<CategoriesPage>
     );
   }
 
+  Widget _iconBadge(Category category, {double size = 36}) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: context.ledgerShapes.circular(size * 0.32),
+      ),
+      child: categoryIconWidget(
+        category,
+        size: size * 0.52,
+        color: colors.onSurfaceVariant,
+      ),
+    );
+  }
+
   Widget _card(Category category, List<Category> children) {
     final theme = Theme.of(context);
     final tree = widget.session.view.categories;
@@ -148,6 +269,7 @@ class _CategoriesPageState extends State<CategoriesPage>
       child: Column(
         children: [
           LedgerListTile(
+            leading: _iconBadge(category),
             title: Row(
               children: [
                 Flexible(child: Text(category.name)),
@@ -162,10 +284,13 @@ class _CategoriesPageState extends State<CategoriesPage>
               style: theme.textTheme.bodySmall,
             ),
             trailing: LedgerPopupMenu<String>(
+              key: ValueKey('category-menu-${category.id}'),
               onSelected: (value) {
                 switch (value) {
                   case 'child':
                     _addChild(category);
+                  case 'icon':
+                    _pickIcon(category);
                   case 'rename':
                     _rename(category);
                   case 'archive':
@@ -175,6 +300,7 @@ class _CategoriesPageState extends State<CategoriesPage>
               itemBuilder: (context) => [
                 if (!archived)
                   const PopupMenuItem(value: 'child', child: Text('新增小类')),
+                const PopupMenuItem(value: 'icon', child: Text('更换图标')),
                 if (!archived)
                   const PopupMenuItem(value: 'rename', child: Text('改名')),
                 PopupMenuItem(
@@ -189,13 +315,9 @@ class _CategoriesPageState extends State<CategoriesPage>
               builder: (context) {
                 final childArchived = tree.isArchived(child.id);
                 return LedgerListTile(
-                  contentPadding: const EdgeInsets.only(left: 32, right: 8),
+                  contentPadding: const EdgeInsets.only(left: 16, right: 8),
                   dense: true,
-                  leading: Icon(
-                    Icons.subdirectory_arrow_right,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+                  leading: _iconBadge(child, size: 28),
                   title: Row(
                     children: [
                       Flexible(child: Text(child.name)),
@@ -206,8 +328,11 @@ class _CategoriesPageState extends State<CategoriesPage>
                     ],
                   ),
                   trailing: LedgerPopupMenu<String>(
+                    key: ValueKey('category-menu-${child.id}'),
                     onSelected: (value) {
                       switch (value) {
+                        case 'icon':
+                          _pickIcon(child);
                         case 'rename':
                           _rename(child);
                         case 'archive':
@@ -215,7 +340,9 @@ class _CategoriesPageState extends State<CategoriesPage>
                       }
                     },
                     itemBuilder: (context) => [
-                      const PopupMenuItem(value: 'rename', child: Text('改名')),
+                      const PopupMenuItem(value: 'icon', child: Text('更换图标')),
+                      if (!childArchived)
+                        const PopupMenuItem(value: 'rename', child: Text('改名')),
                       PopupMenuItem(
                         value: 'archive',
                         child: Text(childArchived ? '恢复' : '停用'),
@@ -237,8 +364,14 @@ class _CategoriesPageState extends State<CategoriesPage>
         .archivedOf(kind)
         .where((node) => node.parentId == null)
         .toList();
+    final pad = context.ledgerSpacing.pagePadding;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
+      padding: EdgeInsets.fromLTRB(
+        pad,
+        12,
+        pad,
+        LedgerPageShell.bottomInsetOf(context),
+      ),
       children: [
         if (_busy) const LinearProgressIndicator(),
         Text(
@@ -256,6 +389,7 @@ class _CategoriesPageState extends State<CategoriesPage>
           for (final root in archived)
             LedgerListTile(
               contentPadding: EdgeInsets.zero,
+              leading: _iconBadge(root, size: 28),
               title: Text(root.name),
               subtitle: const Text('恢复后重新出现在选择器里'),
               trailing: TextButton(
@@ -270,28 +404,48 @@ class _CategoriesPageState extends State<CategoriesPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: LedgerAppBar(
-        title: const Text('收支类型'),
-        bottom: TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(text: '支出'),
-            Tab(text: '收入'),
-          ],
+    final theme = Theme.of(context);
+    final foreground =
+        theme.appBarTheme.foregroundColor ?? theme.colorScheme.onSurface;
+    return LedgerPageShell(
+      title: '收支类型',
+      toolbar: PageToolbar(
+        id: 'page-toolbar-categories',
+        pinned: const [],
+        singleGroup: true,
+        showExtraItem: true,
+        extraItem: (openPopover) => GlassButtonGroupItem(
+          icon: Icon(
+            Icons.add_rounded,
+            key: const ValueKey('page-tool-add-category'),
+            size: PageToolbar.iconSizeOf(context),
+            color: foreground,
+          ),
+          label: '新增${categoryKindLabel(_kind)}大类',
+          enabled: !_busy,
+          onTap: _busy ? null : _addRoot,
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addRoot,
-        icon: const Icon(Icons.add),
-        label: Text('新增${categoryKindLabel(_kind)}大类'),
-      ),
-      body: TabBarView(
-        controller: _tabs,
-        physics: ledgerTabSwipePhysics,
+      body: (context, contentTopInset) => Column(
         children: [
-          _tabBody(CategoryKind.expense),
-          _tabBody(CategoryKind.income),
+          Padding(padding: EdgeInsets.only(top: contentTopInset)),
+          TabBar(
+            controller: _tabs,
+            tabs: const [
+              Tab(text: '支出'),
+              Tab(text: '收入'),
+            ],
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
+              physics: ledgerTabSwipePhysics,
+              children: [
+                _tabBody(CategoryKind.expense),
+                _tabBody(CategoryKind.income),
+              ],
+            ),
+          ),
         ],
       ),
     );

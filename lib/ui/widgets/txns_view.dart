@@ -830,6 +830,7 @@ class TxnsViewState extends State<TxnsView> {
         txns: entry.txns,
         basis: widget.basis,
         accountNames: accountNames,
+        categories: widget.view.categories,
         showAccountName: widget.accountTrackingEnabled,
         mergeGroups: mergeGroups,
         pathGroups: pathGroups,

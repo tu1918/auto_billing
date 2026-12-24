@@ -225,6 +225,7 @@ class _PlanActualTransactionsPageState
                     day: entry.day,
                     txns: entry.txns,
                     accountNames: accountNames,
+                    categories: widget.session.view.categories,
                     onTxnTap: _openTxnDetail,
                   );
                 },
