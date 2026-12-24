@@ -1,4 +1,6 @@
 import '../../domain/derive_plan_budget.dart';
+import '../../domain/derive_plan_semantics.dart';
+import '../../domain/model/evidence.dart';
 import '../../domain/derive_plan_recurrence.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/op.dart';
@@ -32,6 +34,12 @@ final class PlanRecurrenceUseCase {
         : planBudgetDay(command.endingOn!);
     var created = '';
     await session.run((tx) async {
+      final budgetId = _validatedBudgetId(
+        evidence: tx.evidence,
+        raw: command.budgetId,
+        direction: command.direction,
+        usage: command.defaults.usage,
+      );
       tx.append((id, now) {
         created = id;
         return PlanRecurrenceRuleCreated(
@@ -50,6 +58,7 @@ final class PlanRecurrenceUseCase {
             endingOn: endingOn,
             maxOccurrences: command.maxOccurrences,
             placement: command.placement,
+            budgetId: budgetId,
             effectiveFrom: anchor,
             defaults: command.defaults,
           ),
@@ -87,6 +96,13 @@ final class PlanRecurrenceUseCase {
         maxOccurrences: command.maxOccurrences,
         defaults: command.defaults,
       );
+      final budgetId = _validatedBudgetId(
+        evidence: tx.evidence,
+        raw: command.budgetId,
+        direction: current.direction,
+        usage: current.defaults.usage,
+        selfRuleId: current.id,
+      );
       tx.append(
         (id, now) => PlanRecurrenceRuleRevised(
           id: id,
@@ -104,6 +120,7 @@ final class PlanRecurrenceUseCase {
             endingOn: endingOn,
             maxOccurrences: command.maxOccurrences,
             placement: command.placement,
+            budgetId: budgetId,
             effectiveFrom: effectiveFrom,
             defaults: command.defaults,
           ),
@@ -254,9 +271,16 @@ final class PlanRecurrenceUseCase {
       }
       if (pending.isEmpty) return;
 
+      final attachments = _planOccurrenceAttachments(
+        recurrence: recurrence,
+        tree: derivePlanBudgetView(tx.evidence),
+        semantics: derivePlanSemantics(tx.evidence),
+        pending: pending,
+      );
       final nodeIds = <String, String>{};
       for (final item in pending) {
         final rule = item.rule;
+        final parentId = attachments.parentIdBySlotKey[item.slot.key];
         tx.append((id, now) {
           nodeIds[item.slot.key] = id;
           return PlanBudgetNodeCreated(
@@ -265,6 +289,7 @@ final class PlanRecurrenceUseCase {
             recordedAt: now,
             node: PlanBudgetNode(
               id: id,
+              parentId: parentId,
               title: rule.title,
               direction: rule.direction,
               amountCents: rule.amountCents,
@@ -274,6 +299,17 @@ final class PlanRecurrenceUseCase {
             ),
           );
         });
+      }
+      for (final change in attachments.ownShareChanges) {
+        tx.append(
+          (id, now) => PlanBudgetOwnShareChanged(
+            id: id,
+            deviceId: tx.deviceId,
+            recordedAt: now,
+            nodeId: change.nodeId,
+            ownAmountCents: change.ownAmountCents,
+          ),
+        );
       }
       for (final item in pending) {
         final rule = item.rule;
@@ -402,4 +438,130 @@ final class PlanRecurrenceUseCase {
       throw ArgumentError('目标日均节奏必须大于 0');
     }
   }
+}
+
+final class _OccurrenceAttachments {
+  const _OccurrenceAttachments({
+    required this.parentIdBySlotKey,
+    required this.ownShareChanges,
+  });
+
+  final Map<String, String> parentIdBySlotKey;
+  final List<({String nodeId, int ownAmountCents})> ownShareChanges;
+}
+
+/// 把收支期次挂到归属预算的同期预算节点下面。
+///
+/// 先占用预算节点的未分配额度，不够的部分从它自己负责的额度里挪过来，保证
+/// 「自己负责 + 已分配子项 ≤ 总额」。预算没物化出同期节点、方向不一致、额度
+/// 装不下时，该期次留在顶层，不阻断物化本身。
+_OccurrenceAttachments _planOccurrenceAttachments({
+  required PlanRecurrenceView recurrence,
+  required PlanBudgetView tree,
+  required PlanSemanticsView semantics,
+  required List<({PlanRecurrenceSlot slot, PlanRecurrenceRule rule})> pending,
+}) {
+  final parentBySlot = <String, String>{};
+  final ownByParent = <String, int>{};
+  final allocatedByParent = <String, int>{};
+  for (final item in pending) {
+    final rule = item.rule;
+    if (rule.defaults.usage != PlanUsage.detail) continue;
+    final budgetRuleId = rule.budgetId;
+    if (budgetRuleId == null) continue;
+    final parentId = _ownerBudgetNodeId(
+      recurrence,
+      tree,
+      budgetRuleId,
+      item.slot.period.start,
+    );
+    if (parentId == null) continue;
+    final parent = tree.byId(parentId);
+    if (parent == null) continue;
+    if (semantics.of(parent.id)?.usage != PlanUsage.budget) continue;
+    if (parent.direction != rule.direction) continue;
+    if (!parent.period.contains(item.slot.period)) continue;
+    final amount = rule.ownAmountCents;
+    if (amount <= 0) continue;
+    final own = ownByParent[parent.id] ?? tree.ownAmountAt(parent.id);
+    final allocated = allocatedByParent[parent.id] ?? 0;
+    final available = parent.amountCents - own - allocated;
+    if (available + own < amount) continue;
+    final fromAvailable = available <= 0
+        ? 0
+        : (available < amount ? available : amount);
+    ownByParent[parent.id] = own - (amount - fromAvailable);
+    allocatedByParent[parent.id] = allocated + amount;
+    parentBySlot[item.slot.key] = parent.id;
+  }
+  final changes = <({String nodeId, int ownAmountCents})>[];
+  for (final entry in ownByParent.entries) {
+    if (entry.value != tree.ownAmountAt(entry.key)) {
+      changes.add((nodeId: entry.key, ownAmountCents: entry.value));
+    }
+  }
+  return _OccurrenceAttachments(
+    parentIdBySlotKey: parentBySlot,
+    ownShareChanges: changes,
+  );
+}
+
+/// 归属预算覆盖 [day] 的那一期节点。
+///
+/// [budgetId] 可以是预算规则（按期解析到覆盖这一天的预算期次），也可以是一笔
+/// 单期预算节点（期间包含这一天就直接挂它）。
+String? _ownerBudgetNodeId(
+  PlanRecurrenceView recurrence,
+  PlanBudgetView tree,
+  String budgetId,
+  DateTime day,
+) {
+  final rule = recurrence.byId(budgetId);
+  if (rule != null) {
+    for (final occurrence in recurrence.occurrencesOf(rule.id)) {
+      if (occurrence.period.containsDay(day)) return occurrence.nodeId;
+    }
+    return null;
+  }
+  final node = tree.byId(budgetId);
+  if (node == null) return null;
+  return node.period.containsDay(day) ? node.id : null;
+}
+
+String? _validatedBudgetId({
+  required Evidence evidence,
+  required String? raw,
+  required PlanBudgetDirection direction,
+  required PlanUsage usage,
+  String? selfRuleId,
+}) {
+  final value = raw?.trim();
+  if (value == null || value.isEmpty) return null;
+  if (value == selfRuleId) throw ArgumentError('周期事件不能归属到自己');
+  if (usage == PlanUsage.budget) {
+    throw ArgumentError('预算计划本身是最上层，不能再归属到别的预算');
+  }
+  final recurrence = derivePlanRecurrenceView(evidence);
+  final rule = recurrence.byId(value);
+  if (rule != null) {
+    if (rule.defaults.usage != PlanUsage.budget) {
+      throw ArgumentError('只能归属到预算计划');
+    }
+    if (rule.direction != direction) {
+      throw ArgumentError('归属预算的方向必须和周期事件一致');
+    }
+    if (recurrence.stoppedOn.containsKey(value)) {
+      throw ArgumentError('归属预算已经停止');
+    }
+    return value;
+  }
+  final budget = derivePlanBudgetView(evidence).byId(value);
+  if (budget == null) throw ArgumentError('归属预算不存在');
+  if (derivePlanSemantics(evidence).of(value)?.usage != PlanUsage.budget) {
+    throw ArgumentError('只能归属到预算计划');
+  }
+  if (budget.direction != direction) {
+    throw ArgumentError('归属预算的方向必须和周期事件一致');
+  }
+  return value;
 }

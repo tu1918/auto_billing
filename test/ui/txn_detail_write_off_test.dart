@@ -218,7 +218,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(session.projectionQueries.effectivePaidCentsOf(node.id), 100000);
-    expect(find.text('已核销'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(SnackBar), matching: find.text('已核销')),
+      findsOneWidget,
+    );
+    // 核销到周期期次：详情里留下「已核销」标记，期次本身不进「关联的计划」。
+    expect(
+      find.byKey(const ValueKey('txn-write-off-marks')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('房租 · 12.01'), findsOneWidget);
   });
 
   testWidgets('待入账流水详情更多操作有确认入账', (tester) async {

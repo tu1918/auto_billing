@@ -63,6 +63,32 @@ final class TxnPlanLink {
   final int amountCents;
 }
 
+/// 这条流水核销到的待核销物料：周期期次、待收待还或一次性明细。
+final class TxnWriteOffMark {
+  const TxnWriteOffMark({
+    required this.nodeId,
+    required this.title,
+    required this.amountCents,
+    required this.periodStart,
+    required this.periodEnd,
+  });
+
+  final String nodeId;
+  final String title;
+  final int amountCents;
+  final DateTime periodStart;
+  final DateTime? periodEnd;
+
+  /// 核销标记：期次名 + 发生日，比如「宠物医保 · 12.20」。
+  String get label {
+    final end = periodEnd;
+    final period = end == null || end == periodStart
+        ? _shortPlanDate(periodStart)
+        : '${_shortPlanDate(periodStart)}–${_shortPlanDate(end)}';
+    return '$title · $period';
+  }
+}
+
 /// 流水详情里「选计划」的写操作与查询。调用方已经绑定好当前会话。
 final class TxnPlanLinkActions {
   const TxnPlanLinkActions({
@@ -70,6 +96,7 @@ final class TxnPlanLinkActions {
     required this.linksOf,
     required this.link,
     required this.replaceLinks,
+    required this.writeOffsOf,
   });
 
   /// 这条流水还能归属到的有效计划。
@@ -84,6 +111,9 @@ final class TxnPlanLinkActions {
   /// 更换或取消整笔流水当前的计划归属。[nodeId] 为空表示全部取消。
   final Future<void> Function(Txn txn, String? nodeId, int amountCents)
   replaceLinks;
+
+  /// 这条流水核销到的待核销物料（周期期次 / 待收待还 / 一次性明细）。
+  final List<TxnWriteOffMark> Function(Txn txn) writeOffsOf;
 }
 
 /// 把会话里的统一计划节点包成详情弹层要用的写操作。
@@ -119,6 +149,7 @@ TxnPlanLinkActions txnPlanLinkActionsFor(LedgerSession session) =>
           amountCents: amountCents,
         );
       },
+      writeOffsOf: (txn) => txnWriteOffMarks(session, txn),
     );
 
 /// 所有未封存的计划。
@@ -237,14 +268,19 @@ Future<void> linkTxnToPlan(
   }
 }
 
-/// 这条流水已经归属到的计划（同一计划分几笔结算会合并）。
+/// 这条流水归属到的计划（同一计划分几笔结算会合并）。
+///
+/// 核销到周期期次 / 待收待还这类待核销物料时，归属展示它挂靠的上级计划
+/// （预算 / 收入计划）；期次本身只算核销标记，不进「关联的计划」。
 List<TxnPlanLink> txnPlanLinks(LedgerSession session, Txn txn) {
   final tree = session.planBudgetView;
   final byNode = <String, int>{};
   for (final settlement in session.planFunding.settlements) {
     if (settlement.ledgerTxnId != txn.id) continue;
+    final ownerId = _attributablePlanId(session, tree, settlement.nodeId);
+    if (ownerId == null) continue;
     byNode.update(
-      settlement.nodeId,
+      ownerId,
       (value) => value + settlement.amountCents,
       ifAbsent: () => settlement.amountCents,
     );
@@ -257,6 +293,60 @@ List<TxnPlanLink> txnPlanLinks(LedgerSession session, Txn txn) {
         amountCents: entry.value,
       ),
   ];
+}
+
+/// 这条流水核销到的待核销物料：周期期次、待收待还和一次性明细。
+List<TxnWriteOffMark> txnWriteOffMarks(LedgerSession session, Txn txn) {
+  final tree = session.planBudgetView;
+  final byNode = <String, int>{};
+  for (final settlement in session.planFunding.settlements) {
+    if (settlement.ledgerTxnId != txn.id) continue;
+    if (!_isEmptyWriteOffNode(session, settlement.nodeId)) continue;
+    byNode.update(
+      settlement.nodeId,
+      (value) => value + settlement.amountCents,
+      ifAbsent: () => settlement.amountCents,
+    );
+  }
+  final marks = <TxnWriteOffMark>[];
+  for (final entry in byNode.entries) {
+    final node = tree.byId(entry.key);
+    if (node == null) continue;
+    marks.add(
+      TxnWriteOffMark(
+        nodeId: node.id,
+        title: node.title,
+        amountCents: entry.value,
+        periodStart: node.period.start,
+        periodEnd: node.period.end,
+      ),
+    );
+  }
+  marks.sort((a, b) => a.periodStart.compareTo(b.periodStart));
+  return marks;
+}
+
+/// 待核销物料：一笔待收 / 待支出（含周期期次）或待收待还。
+bool _isEmptyWriteOffNode(LedgerSession session, String nodeId) {
+  final usage = session.planSemantics.of(nodeId)?.usage;
+  return usage == PlanUsage.detail || usage == PlanUsage.due;
+}
+
+/// 归属展示用的计划节点：预算 / 子计划 / 攒钱目标就是它自己，待核销物料取
+/// 最近的上级计划；没挂在任何计划下面的待核销物料返回空。
+String? _attributablePlanId(
+  LedgerSession session,
+  PlanBudgetView tree,
+  String nodeId,
+) {
+  var cursor = tree.byId(nodeId);
+  final seen = <String>{};
+  while (cursor != null && seen.add(cursor.id)) {
+    if (!_isEmptyWriteOffNode(session, cursor.id)) return cursor.id;
+    final parentId = cursor.parentId;
+    cursor = parentId == null ? null : tree.byId(parentId);
+  }
+  return null;
 }
 
 /// 给多笔流水选择同一个计划，并批量写入归属。
