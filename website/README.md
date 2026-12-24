@@ -37,12 +37,15 @@ grep -rl "京ICP备XXXXXXXX号" website | xargs sed -i 's#京ICP备XXXXXXXX号#�
 
 ## 部署
 
-```bash
-# 上传整个目录
-rsync -av website/ user@server:/var/www/jijiji/
+站点已上线到 `https://jjji.online`（服务器目录 `/var/www/jjji/`，nginx 站点配置是服务器上的 `/etc/nginx/conf.d/jjji.conf`）。日常更新跑仓库脚本即可：
 
-# Nginx 站点配置参考 nginx.conf.example
+```bash
+tool/deploy_website.sh            # rsync 上传 + nginx -t/reload + 线上冒烟
+tool/deploy_website.sh --dry-run  # 只看会传什么
+tool/deploy_website.sh --verify   # 只跑线上冒烟
 ```
+
+换服务器时再手动搬 nginx 站点配置（参考 `nginx.conf.example`，线上那份还要保留 `/updates` 路由），然后把 `website/README.md` 的服务器地址和域名占位换掉。
 
 要点：
 
