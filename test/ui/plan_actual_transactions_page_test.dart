@@ -156,6 +156,24 @@ void main() {
     expect(find.text('这个计划的流水'), findsOneWidget);
   });
 
+  testWidgets('统一计划详情的进度金额标签可点进对应流水', (tester) async {
+    final (session, planId) = await sessionWithLinkedExpense();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlanNodeDetailPage(session: session, nodeId: planId),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final label = find.text('¥ 80.00 / ¥ 100.00');
+    expect(label, findsOneWidget);
+    await tester.tap(label);
+    await tester.pumpAndSettle();
+    expect(find.text('这个计划的流水'), findsOneWidget);
+    expect(find.textContaining('12 月房租'), findsWidgets);
+  });
+
   testWidgets('旧计划详情也有实际收支入口', (tester) async {
     final (session, planId) = await sessionWithLegacyLinkedExpense();
 

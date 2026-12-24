@@ -159,7 +159,7 @@ class _SpendingPlanCalculatorPageState
               ActionChip(
                 key: const ValueKey('calculator-scope-new'),
                 avatar: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('新建支出计划'),
+                label: const Text('新建支出预算'),
                 onPressed: _newExpensePlan,
               ),
             ],
@@ -255,8 +255,10 @@ class _SpendingPlanCalculatorPageState
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (_firstShortfall(view, _day, amount)
-                  case (final day, final gap)) ...[
+              if (_firstShortfall(view, _day, amount) case (
+                final day,
+                final gap,
+              )) ...[
                 const SizedBox(height: 6),
                 Text(
                   '最早会在 ${_dateText(day)} 见红，缺口 ¥ ${Money(gap)}。',

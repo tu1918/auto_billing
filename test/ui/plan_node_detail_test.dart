@@ -45,10 +45,7 @@ void main() {
       ),
     );
     await PlanSemanticsUseCase(session: session).configure(
-      ConfigurePlanSemantics(
-        nodeId: ref.id,
-        usage: PlanUsage.detail,
-      ),
+      ConfigurePlanSemantics(nodeId: ref.id, usage: PlanUsage.detail),
     );
 
     await tester.pumpWidget(
@@ -60,7 +57,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('兼职结算'), findsWidgets);
-    expect(find.textContaining('还差'), findsOneWidget);
+    // 已结 / 总额改成进度条，金额标签在进度条右侧。
+    expect(find.byKey(const ValueKey('plan-node-progress')), findsOneWidget);
+    expect(find.text('¥ 0.00 / ¥ 3200.00'), findsOneWidget);
+    expect(find.textContaining('还差'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('plan-node-settle')));
     await tester.pumpAndSettle();
@@ -109,10 +109,7 @@ void main() {
       ),
     );
     await PlanSemanticsUseCase(session: session).configure(
-      ConfigurePlanSemantics(
-        nodeId: ref.id,
-        usage: PlanUsage.subPlan,
-      ),
+      ConfigurePlanSemantics(nodeId: ref.id, usage: PlanUsage.subPlan),
     );
 
     await tester.pumpWidget(
@@ -222,10 +219,7 @@ void main() {
       ),
     );
     await PlanSemanticsUseCase(session: session).configure(
-      ConfigurePlanSemantics(
-        nodeId: ref.id,
-        usage: PlanUsage.subPlan,
-      ),
+      ConfigurePlanSemantics(nodeId: ref.id, usage: PlanUsage.subPlan),
     );
 
     await tester.pumpWidget(
@@ -367,10 +361,7 @@ void main() {
       ),
     );
     await PlanSemanticsUseCase(session: session).configure(
-      ConfigurePlanSemantics(
-        nodeId: ref.id,
-        usage: PlanUsage.subPlan,
-      ),
+      ConfigurePlanSemantics(nodeId: ref.id, usage: PlanUsage.subPlan),
     );
 
     await tester.pumpWidget(

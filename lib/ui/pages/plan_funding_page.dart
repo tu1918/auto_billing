@@ -315,7 +315,7 @@ class _PlanFundingPageState extends State<PlanFundingPage> {
                 final node = widget.session.planBudgetView.byId(need.nodeId);
                 return Card(
                   child: ListTile(
-                    title: Text(node?.title ?? '支出计划'),
+                    title: Text(node?.title ?? '支出预算'),
                     subtitle: Text(
                       '需 ${Money(need.amountCents)} · '
                       '已付 ${Money(progress.paidCents)} · '
@@ -441,7 +441,7 @@ class _NeedDialogState extends State<_NeedDialog> {
                 );
               });
             },
-            decoration: const InputDecoration(labelText: '支出计划'),
+            decoration: const InputDecoration(labelText: '支出预算'),
           ),
           TextField(
             controller: _amount,

@@ -300,7 +300,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
   Future<void> _createExpensePlan() async {
     final mode = await showPlanCreateTray<ExpensePlanMode>(
       context,
-      title: '新建支出计划',
+      title: '新建支出预算',
       types: const [
         PlanCreateType(
           key: ValueKey('expense-plan-create-budget'),
@@ -581,7 +581,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
                         [
                           _planPeriodText(node),
                           if (policy?.usage == PlanUsage.goal) '目标',
-                          if (policy?.usage == PlanUsage.budget) '预算',
                           if (closed) '已封存',
                         ].join(' · '),
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -626,7 +625,11 @@ class _PlanRulesViewState extends State<PlanRulesView> {
               ],
             ),
           ),
-          if (envelope != null && node.direction == PlanBudgetDirection.outflow)
+          // 垫付占用的口径说明只在这种情况出现；平时预算数字与别的计划一样
+          // 收在进度条右侧，不再单独占一行。
+          if (envelope != null &&
+              node.direction == PlanBudgetDirection.outflow &&
+              occupied > 0)
             Padding(
               padding: const EdgeInsets.only(right: 12, bottom: 10),
               child: Column(
@@ -639,15 +642,13 @@ class _PlanRulesViewState extends State<PlanRulesView> {
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                  if (occupied > 0) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      '垫付占用 ¥ ${Money(occupied)}（不改变已用；到账 / 核销后释放）',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '垫付占用 ¥ ${Money(occupied)}（不改变已用；到账 / 核销后释放）',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
-                  ],
+                  ),
                 ],
               ),
             ),
@@ -678,17 +679,12 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     return null;
   }
 
-  String _budgetLine(BudgetEnvelope envelope) {
-    final original = envelope.effectiveAllocatedCents;
-    final occupied = envelope.advanceOccupiedCents;
-    final actual = envelope.actualBudgetCents;
-    if (occupied > 0) {
-      return '原预算 ¥ ${Money(original)} − 垫付 ¥ ${Money(occupied)} '
-          '= 实际预算 ¥ ${Money(actual)} · 已用 ¥ ${Money(envelope.actualCents)}';
-    }
-    return '已用 ¥ ${Money(envelope.actualCents)} / '
-        '预算 ¥ ${Money(actual)}';
-  }
+  /// 垫付占用时的口径：原预算 − 垫付 = 实际预算。
+  String _budgetLine(BudgetEnvelope envelope) =>
+      '原预算 ¥ ${Money(envelope.effectiveAllocatedCents)} − '
+      '垫付 ¥ ${Money(envelope.advanceOccupiedCents)} '
+      '= 实际预算 ¥ ${Money(envelope.actualBudgetCents)} '
+      '· 已用 ¥ ${Money(envelope.actualCents)}';
 
   /// 周期规则：仍是同一张卡里的若干行。
   Widget _rulesCard(List<PlanRecurrenceRule> rules) {
@@ -747,10 +743,10 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     );
   }
 
-  /// 每个节点自己的进度，父子各算各的：
-  /// - 支出预算沿用节奏分段条；
-  /// - 攒钱计划 / 支出目标按「已攒 | 已留 对目标」；
-  /// - 收入目标按「已收 对目标」；
+  /// 每个节点自己的进度，父子各算各的。进度条与右侧数字的样式统一：
+  /// - 支出预算沿用节奏分段条，数字是「已用 / 实际预算」；
+  /// - 攒钱计划 / 支出目标按已攒或已留对目标；
+  /// - 收入目标按已收对目标；
   /// - 子计划与明细按自己的已结算对应付额。
   LedgerCardProgress? _progressOf(PlanBudgetNode node) {
     final policy = widget.session.planSemantics.of(node.id);
@@ -758,7 +754,12 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     final inflow = node.direction == PlanBudgetDirection.inflow;
     final envelope = _envelopeOf(node);
     if (envelope != null && !inflow) {
-      return BudgetCardProgress(envelope);
+      return BudgetCardProgress(
+        envelope,
+        label:
+            '¥ ${Money(envelope.actualCents)} / '
+            '¥ ${Money(envelope.actualBudgetCents)}',
+      );
     }
     if (isSavingPlanPolicy(policy)) {
       // 目标型按「已攒 / 已留 对目标」给比例进度；没有目标就不画进度。
@@ -768,7 +769,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       if (target <= 0) return null;
       return RatioCardProgress(
         ratio: saved / target,
-        label: '${inflow ? '已攒' : '已留'} ¥ ${Money(saved)} / ¥ ${Money(target)}',
+        label: '¥ ${Money(saved)} / ¥ ${Money(target)}',
       );
     }
     if (inflow && policy.usage == PlanUsage.budget) {
@@ -780,7 +781,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       if (target <= 0) return null;
       return RatioCardProgress(
         ratio: received / target,
-        label: '已收 ¥ ${Money(received)} / ¥ ${Money(target)}',
+        label: '¥ ${Money(received)} / ¥ ${Money(target)}',
       );
     }
     // 子计划与明细：只按节点自己的结算算进度，父计划不替子计划汇总，
@@ -797,7 +798,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     if (amount <= 0) return null;
     return RatioCardProgress(
       ratio: settled / amount,
-      label: '${inflow ? '已收' : '已结'} ¥ ${Money(settled)} / ¥ ${Money(amount)}',
+      label: '¥ ${Money(settled)} / ¥ ${Money(amount)}',
     );
   }
 
@@ -929,7 +930,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         else
           _plansSection(savingSegments, savingRules),
         _sectionTitle(
-          '支出预算与支出计划',
+          '支出预算',
           actions: [
             TextButton.icon(
               key: const ValueKey('allocation-add-expense'),
@@ -940,7 +941,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
           ],
         ),
         if (expenseSegments.isEmpty)
-          _emptyCard('还没有支出预算或支出计划。生活费预算、旅游经费、大额支出目标从这里新建。')
+          _emptyCard('还没有支出预算。生活费预算、旅游经费、大额支出目标从这里新建。')
         else
           _planCards(expenseSegments),
         _sectionTitle(
