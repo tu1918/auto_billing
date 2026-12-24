@@ -10,6 +10,7 @@ import '../../domain/model/ledger_view.dart';
 import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/txn_day_section.dart';
 import '../widgets/txn_detail_sheet.dart';
 import '../widgets/txn_write_off.dart';
@@ -135,33 +136,30 @@ class _PlanActualTransactionsPageState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: LedgerSectionHeader('实际收支'),
+                ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                   child: LedgerGlassCard(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Row(
                         children: [
-                          Text('实际收支', style: theme.textTheme.titleSmall),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _AmountMetric(
-                                  label: '实际收入',
-                                  cents: totals.income,
-                                  positive: true,
-                                ),
-                              ),
-                              Expanded(
-                                child: _AmountMetric(
-                                  label: '实际支出',
-                                  cents: totals.expense,
-                                  positive: false,
-                                ),
-                              ),
-                            ],
+                          Expanded(
+                            child: _AmountMetric(
+                              label: '实际收入',
+                              cents: totals.income,
+                              positive: true,
+                            ),
+                          ),
+                          Expanded(
+                            child: _AmountMetric(
+                              label: '实际支出',
+                              cents: totals.expense,
+                              positive: false,
+                            ),
                           ),
                         ],
                       ),
@@ -169,11 +167,10 @@ class _PlanActualTransactionsPageState
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
-                  child: Row(
-                    children: [
-                      Text('这个计划的流水', style: theme.textTheme.titleMedium),
-                      const Spacer(),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                  child: LedgerSectionHeader(
+                    '这个计划的流水',
+                    actions: [
                       Text(
                         '${txns.length} 笔',
                         style: theme.textTheme.bodySmall,
