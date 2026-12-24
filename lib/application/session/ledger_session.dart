@@ -167,6 +167,7 @@ final class LedgerSession {
     recurrence: planRecurrences,
     transfers: budgetTransfers,
     borrows: _view.borrows,
+    categories: _view.categories,
   );
 
   BudgetView get legacyBudgetNow => deriveBudgetView(
@@ -288,6 +289,7 @@ final class LedgerSession {
         recurrence: planRecurrences,
         transfers: budgetTransfers,
         borrows: _view.borrows,
+        categories: _view.categories,
       );
 
   // 已迁移或已丢弃的旧来源都不再被兼容视图读取。
