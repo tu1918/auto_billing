@@ -223,7 +223,7 @@ void main() {
       ),
     );
     expect(savingBar.value, closeTo(0.2, 0.001));
-    expect(find.text('已攒 ¥ 1000.00 / ¥ 5000.00'), findsOneWidget);
+    expect(find.text('¥ 1000.00 / ¥ 5000.00'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(ValueKey('rule-node-$budgetId')),
@@ -231,6 +231,8 @@ void main() {
       ),
       findsOneWidget,
     );
+    // 父计划（支出预算）和子计划一样，数字收在进度条右侧，日期里不再挂类型标签。
+    expect(find.text('¥ 0.00 / ¥ 2000.00'), findsOneWidget);
 
     await _pumpRules(tester, session, PlanRuleCategory.income);
     final incomeCard = find.byKey(ValueKey('plan-card:$incomeId'));
@@ -242,7 +244,7 @@ void main() {
       ),
     );
     expect(incomeBar.value, closeTo(0, 0.001));
-    expect(find.text('已收 ¥ 0.00 / ¥ 4000.00'), findsOneWidget);
+    expect(find.text('¥ 0.00 / ¥ 4000.00'), findsOneWidget);
   });
 
   testWidgets('父计划和每个子计划各自画自己的进度条，互不汇总', (tester) async {
@@ -295,7 +297,11 @@ void main() {
       ),
     );
     expect(childBar.value, closeTo(0, 0.001));
-    expect(find.text('已结 ¥ 0.00 / ¥ 800.00'), findsOneWidget);
+    expect(find.text('¥ 0.00 / ¥ 800.00'), findsOneWidget);
+    expect(find.text('¥ 0.00 / ¥ 2000.00'), findsOneWidget);
+    // 支出预算节点的日期不再带「预算」类型标签。
+    expect(find.textContaining('2026-12-01 ~ 2026-12-31'), findsWidgets);
+    expect(find.textContaining('· 预算'), findsNothing);
     // 两条进度条各在自己的行里：子计划在父计划下面，并按层级向右缩进。
     final rootRect = tester.getRect(
       find.descendant(of: rootRow, matching: find.byType(BudgetPaceBar)),

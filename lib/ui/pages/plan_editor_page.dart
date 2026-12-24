@@ -135,8 +135,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
             ? widget.initialPeriod.start
             : _today);
     _startAt = DateTime(start.year, start.month, start.day);
-    _endAt =
-        node?.period.end ?? spec?.endAt ?? addClampedMonths(_startAt, 6);
+    _endAt = node?.period.end ?? spec?.endAt ?? addClampedMonths(_startAt, 6);
     if (node != null || spec != null) {
       _titleController.text = node?.title ?? spec!.title;
     }
@@ -175,8 +174,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
             ? _SavingPlanMode.goal
             : _SavingPlanMode.goal;
       }
-      final monthly =
-          policy?.periodicSaveCents ?? spec?.periodicSaveCents ?? 0;
+      final monthly = policy?.periodicSaveCents ?? spec?.periodicSaveCents ?? 0;
       if (_savingMode == _SavingPlanMode.fixedMonthly && monthly > 0) {
         _monthlyController.text = Money(monthly).toString();
       }
@@ -203,9 +201,8 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     final planId = widget.planId;
     if (planId == null) return;
     try {
-      final created = await PlanSavingUseCase(
-        session: widget.session,
-      ).autoSaveDue(goalId: planId);
+      final created = await PlanSavingUseCase(session: widget.session)
+          .autoSaveDue(goalId: planId);
       if (!mounted) return;
       if (created > 0) {
         setState(() {
@@ -279,9 +276,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
       initialDateRange: DateTimeRange(start: _startAt, end: _endAt),
       firstDate: DateTime(now.year - 5),
       lastDate: DateTime(now.year + 30, 12, 31),
-      helpText: _savingMode == _SavingPlanMode.goal
-          ? '选择开始日与目标日'
-          : '选择计划时间段',
+      helpText: _savingMode == _SavingPlanMode.goal ? '选择开始日与目标日' : '选择计划时间段',
     );
     if (picked == null) return;
     setState(() {
@@ -336,10 +331,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
 
   /// 把每月攒钱金额按顺序摊到选中的来源计划预算上，每个计划最多占用它还能
   /// 占的部分。
-  Map<String, int> _allocateSources(
-    Iterable<String> ids,
-    int monthlyCents,
-  ) {
+  Map<String, int> _allocateSources(Iterable<String> ids, int monthlyCents) {
     if (monthlyCents <= 0) return const {};
     final candidates = {
       for (final item in _sourceCandidates) item.node.id: item.consumableCents,
@@ -408,9 +400,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     }
     final monthly = _fixedMonthlyCents;
     if (mode != _SavingPlanMode.free && monthly <= 0) {
-      _showError(
-        goal ? '目标金额已达成，或目标日还需要更晚' : '请填写每月攒钱金额',
-      );
+      _showError(goal ? '目标金额已达成，或目标日还需要更晚' : '请填写每月攒钱金额');
       return;
     }
     final sources = _resolveSourceBudgets(monthly);
@@ -434,9 +424,8 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
           savingSourceBudgets: sources,
         );
         if (mode != _SavingPlanMode.free && _autoSave) {
-          await PlanSavingUseCase(
-            session: widget.session,
-          ).autoSaveDue(goalId: planId);
+          await PlanSavingUseCase(session: widget.session)
+              .autoSaveDue(goalId: planId);
         }
         widget.onChanged?.call();
         if (!mounted) return;
@@ -460,9 +449,8 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
         sourceBudgets: sources,
       );
       if (mode != _SavingPlanMode.free && _autoSave) {
-        await PlanSavingUseCase(
-          session: widget.session,
-        ).autoSaveDue(goalId: createdId);
+        await PlanSavingUseCase(session: widget.session)
+            .autoSaveDue(goalId: createdId);
       }
       widget.onChanged?.call();
       if (!mounted) return;
@@ -543,8 +531,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
         title: title,
         startAt: _startAt,
         endAt: _endAt,
-        targetCents:
-            spendingTarget ?? (_sinkingMode ? _draftItemsCents : null),
+        targetCents: spendingTarget ?? (_sinkingMode ? _draftItemsCents : null),
         targetDirection: !needsDirection ? null : PlanTargetDirection.outflow,
         sinkingMode: _sinkingMode,
         fundedByBudgetId: original?.fundedByBudgetId,
@@ -691,8 +678,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     final theme = Theme.of(context);
     final saving = _kind == _PlanEditorKind.saving;
     final goal = saving && _savingMode == _SavingPlanMode.goal;
-    final fixedMonthly =
-        saving && _savingMode == _SavingPlanMode.fixedMonthly;
+    final fixedMonthly = saving && _savingMode == _SavingPlanMode.fixedMonthly;
     final free = saving && _savingMode == _SavingPlanMode.free;
     final monthly = _fixedMonthlyCents;
     final saved = widget.planId == null
@@ -717,9 +703,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     return LedgerPageShell(
       key: const ValueKey('plan-editor-page'),
       title: widget.planId == null ? '新建攒钱计划' : '编辑攒钱计划',
-      bottomBar: saving && widget.planId != null
-          ? _bottomGlassAction()
-          : null,
+      bottomBar: saving && widget.planId != null ? _bottomGlassAction() : null,
       toolbar: PageToolbar(
         id: 'plan-editor-toolbar',
         pinned: const [PageTool.save],
@@ -775,7 +759,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                       Expanded(
                         child: Text(
                           !saving
-                              ? '支出计划'
+                              ? '支出预算'
                               : goal
                               ? '攒钱计划 · 目标攒'
                               : fixedMonthly
@@ -825,7 +809,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                         ),
                         ButtonSegment(
                           value: _PlanEditorKind.spending,
-                          label: Text('支出计划'),
+                          label: Text('支出预算'),
                         ),
                       ],
                       selected: {_kind},
@@ -1012,7 +996,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
             Text('攒钱金额来源', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(
-              '每月攒的钱可以从支出计划的预算里占用，直接从对应计划里扣掉。',
+              '每月攒的钱可以从支出预算里占用，直接从对应计划里扣掉。',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -1035,14 +1019,13 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                 ),
               ],
               selected: {_sourceMode},
-              onSelectionChanged: (selection) => setState(
-                () => _sourceMode = selection.first,
-              ),
+              onSelectionChanged: (selection) =>
+                  setState(() => _sourceMode = selection.first),
             ),
             const SizedBox(height: 12),
             if (candidates.isEmpty)
               Text(
-                '还没有可占用的支出计划预算。',
+                '还没有可占用的支出预算。',
                 key: const ValueKey('plan-editor-source-empty'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -1077,9 +1060,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                       contentPadding: EdgeInsets.zero,
                       controlAffinity: ListTileControlAffinity.leading,
                       title: Text(item.node.title),
-                      subtitle: Text(
-                        '可占用 ¥ ${Money(item.consumableCents)}',
-                      ),
+                      subtitle: Text('可占用 ¥ ${Money(item.consumableCents)}'),
                       value: _sourceMultiIds.contains(item.node.id),
                       onChanged: (checked) => setState(() {
                         if (checked == true) {
@@ -1385,22 +1366,19 @@ class _PlanItemDialogState extends State<_PlanItemDialog> {
     final money = Money.tryParse(_amountController.text);
     final parsedDate = DateTime.tryParse(_dateController.text.trim());
     if (title.isEmpty || money == null || money.cents <= 0) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请填写名称和大于 0 的金额')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请填写名称和大于 0 的金额')));
       return;
     }
     if (parsedDate == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请选择有效日期')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请选择有效日期')));
       return;
     }
     _date = DateTime(parsedDate.year, parsedDate.month, parsedDate.day);
     if (_date.isBefore(widget.startAt) || _date.isAfter(widget.endAt)) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('日期要落在计划时间范围内')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('日期要落在计划时间范围内')));
       return;
     }
     Navigator.of(context).pop(

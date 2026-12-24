@@ -481,7 +481,7 @@ class _PlanManagementViewState extends State<PlanManagementView>
               key: ValueKey('plan-add-${income ? 'income' : 'expense'}'),
               onPressed: () => _create(direction),
               icon: const Icon(Icons.add),
-              label: Text(income ? '新建收入计划' : '新建支出计划'),
+              label: Text(income ? '新建收入计划' : '新建支出预算'),
             ),
           ],
         ),
@@ -491,7 +491,7 @@ class _PlanManagementViewState extends State<PlanManagementView>
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                income ? '还没有收入计划。' : '还没有支出计划。',
+                income ? '还没有收入计划。' : '还没有支出预算。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -530,7 +530,7 @@ class _PlanManagementViewState extends State<PlanManagementView>
           controller: _tabs,
           tabs: const [
             Tab(text: '收入计划'),
-            Tab(text: '支出计划'),
+            Tab(text: '支出预算'),
           ],
         ),
         Expanded(

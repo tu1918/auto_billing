@@ -79,7 +79,10 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         LedgerProgressCard(
-          progress: BudgetCardProgress(_envelope(advanceOccupiedCents: 30000)),
+          progress: BudgetCardProgress(
+            _envelope(advanceOccupiedCents: 30000),
+            label: '¥ 200.00 / ¥ 700.00',
+          ),
           child: const SizedBox(height: 48, child: Text('预算内容')),
         ),
       ),
@@ -90,6 +93,7 @@ void main() {
       find.byKey(const ValueKey('budget-advance-occupied:plan-1')),
       findsOneWidget,
     );
+    expect(find.text('¥ 200.00 / ¥ 700.00'), findsOneWidget);
   });
 
   testWidgets('进度为空时等同普通卡片', (tester) async {

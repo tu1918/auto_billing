@@ -20,7 +20,7 @@ final class RatioCardProgress extends LedgerCardProgress {
 
   final double ratio;
 
-  /// 进度条右侧的说明文字（如「已攒 ¥ x / ¥ y」）；空 = 不显示文字。
+  /// 进度条右侧的说明文字（如「¥ x / ¥ y」）；空 = 不显示文字。
   final String? label;
 
   /// 进度色；空 = 主题主色。
@@ -29,9 +29,12 @@ final class RatioCardProgress extends LedgerCardProgress {
 
 /// 分段进度（支出预算）：沿用预算节奏条的分段与垫付占用着色。
 final class BudgetCardProgress extends LedgerCardProgress {
-  const BudgetCardProgress(this.envelope);
+  const BudgetCardProgress(this.envelope, {this.label});
 
   final BudgetEnvelope envelope;
+
+  /// 进度条右侧的说明文字（如「¥ x / ¥ y」）；空 = 不显示文字。
+  final String? label;
 }
 
 /// 卡片进度的呈现方式。
@@ -51,6 +54,7 @@ abstract interface class LedgerCardProgressLayout {
 }
 
 /// 目前唯一的实现：卡片内容下方、贴卡片底部的一条横向进度条。
+/// 进度条在左、说明文字在右，父子计划统一用这一种排法。
 final class BottomBarProgressLayout implements LedgerCardProgressLayout {
   const BottomBarProgressLayout();
 
@@ -61,6 +65,20 @@ final class BottomBarProgressLayout implements LedgerCardProgressLayout {
     Widget content,
   ) {
     final spacing = context.ledgerSpacing;
+    final label = switch (progress) {
+      BudgetCardProgress(:final label) => label,
+      RatioCardProgress(:final label) => label,
+    };
+    final bar = switch (progress) {
+      BudgetCardProgress(:final envelope) => BudgetPaceBar(
+        envelope: envelope,
+        height: _barHeight,
+      ),
+      RatioCardProgress(:final ratio, :final color) => LedgerRatioBar(
+        ratio: ratio,
+        color: color,
+      ),
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -73,56 +91,93 @@ final class BottomBarProgressLayout implements LedgerCardProgressLayout {
             spacing.cardPadding,
             spacing.itemGap,
           ),
-          child: switch (progress) {
-            BudgetCardProgress(:final envelope) => BudgetPaceBar(
-              envelope: envelope,
-            ),
-            RatioCardProgress(:final ratio, :final label, :final color) =>
-              _RatioProgressBar(ratio: ratio, label: label, color: color),
-          },
+          child: LedgerProgressRow(label: label, child: bar),
         ),
       ],
     );
   }
 }
 
-class _RatioProgressBar extends StatelessWidget {
-  const _RatioProgressBar({required this.ratio, this.label, this.color});
+/// 所有卡片进度条同高。
+const double _barHeight = 4;
 
-  final double ratio;
+/// 进度行：进度条在左、说明文字在右，收支、攒钱、预算各行一致。
+/// [onLabelTap] 不为空时说明文字可点（如跳到对应流水）。
+class LedgerProgressRow extends StatelessWidget {
+  const LedgerProgressRow({
+    super.key,
+    required this.child,
+    this.label,
+    this.onLabelTap,
+  });
+
+  /// 进度条本体（[LedgerRatioBar] 或 [BudgetPaceBar]）。
+  final Widget child;
+
+  /// 进度条右侧的说明文字；空 = 不显示文字。
   final String? label;
-  final Color? color;
+
+  /// 说明文字的点击回调；空 = 纯展示。
+  final VoidCallback? onLabelTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final label = this.label;
+    final onLabelTap = this.onLabelTap;
     return Row(
       children: [
-        Expanded(
-          child: ClipRRect(
-            borderRadius: context.ledgerShapes.circular(2),
-            child: LinearProgressIndicator(
-              value: ratio.clamp(0.0, 1.0),
-              minHeight: 4,
-              backgroundColor: theme.colorScheme.surfaceContainerHighest
-                  .withValues(alpha: 0.55),
-              color: color ?? theme.colorScheme.primary,
-            ),
-          ),
-        ),
+        Expanded(child: child),
         if (label != null) ...[
           const SizedBox(width: 8),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              fontSize: context.ledgerType(9),
-              color: theme.colorScheme.onSurfaceVariant,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          if (onLabelTap == null)
+            _text(context, label, theme.colorScheme.onSurfaceVariant)
+          else
+            InkWell(
+              onTap: onLabelTap,
+              borderRadius: context.ledgerShapes.circular(4),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: _text(context, label, theme.colorScheme.primary),
+              ),
             ),
-          ),
         ],
       ],
+    );
+  }
+
+  Widget _text(BuildContext context, String text, Color color) => Text(
+    text,
+    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+      fontSize: context.ledgerType(9),
+      color: color,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    ),
+  );
+}
+
+/// 单条比例进度条本体（不含说明文字）；[ratio] 到 1 为满格，超出按满格画。
+class LedgerRatioBar extends StatelessWidget {
+  const LedgerRatioBar({super.key, required this.ratio, this.color});
+
+  final double ratio;
+
+  /// 进度色；空 = 主题主色。
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ClipRRect(
+      borderRadius: context.ledgerShapes.circular(2),
+      child: LinearProgressIndicator(
+        value: ratio.clamp(0.0, 1.0),
+        minHeight: _barHeight,
+        backgroundColor: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.55,
+        ),
+        color: color ?? theme.colorScheme.primary,
+      ),
     );
   }
 }

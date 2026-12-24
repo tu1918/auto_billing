@@ -220,7 +220,7 @@ Future<void> reviseExpenseGoalFromEditor({
 }) async {
   final view = session.planBudgetView;
   final node = view.byId(nodeId);
-  if (node == null) throw ArgumentError('支出计划不存在');
+  if (node == null) throw ArgumentError('支出预算不存在');
   final allocated = view.allocatedByParent(nodeId);
   final own = targetCents == null
       ? 0

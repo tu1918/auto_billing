@@ -31,6 +31,7 @@ import '../widgets/saving_txn_link.dart';
 import '../widgets/saving_deposit_dialog.dart';
 import '../widgets/txn_day_section.dart';
 import 'plan_actual_transactions_page.dart';
+import '../widgets/progress_card.dart';
 
 /// 统一计划节点的详情：收支计划、周期期次与待收待还的伴生计划都走这里。
 ///
@@ -400,9 +401,6 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
         ? node.amountCents - (net < 0 ? net : 0)
         : node.amountCents + received;
     final settled = incomePlan ? (net > 0 ? net : 0) : paid;
-    final remaining = incomePlan
-        ? node.amountCents - net
-        : node.amountCents + received - paid;
     final closed = widget.session
         .planBudgetLifecycleOn(widget.session.now)
         .closedNodeIds
@@ -505,18 +503,14 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
         ),
         children: [
           LedgerGlassCard(
+            key: const ValueKey('plan-node-summary'),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${semantics?.usage == PlanUsage.budget && node.direction == PlanBudgetDirection.inflow && node.parentId == null
-                        ? '收入目标'
-                        : node.direction == PlanBudgetDirection.inflow
-                        ? '收入计划'
-                        : '支出计划'} · '
-                    '${_periodLabel(node.period)}',
+                    _periodLabel(node.period),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -524,17 +518,24 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                   const SizedBox(height: 8),
                   Text(
                     '¥ ${Money(effectiveAmount)}',
-                    style: theme.textTheme.headlineSmall,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    remaining > 0
-                        ? '已结 ¥ ${Money(settled)} · 还差 ¥ ${Money(remaining)}'
-                        : '已结清 ¥ ${Money(settled)}',
-                    style: theme.textTheme.bodyMedium,
+                  const SizedBox(height: 12),
+                  // 进度的数字标签可点，直接看这笔计划的对应流水。
+                  LedgerProgressRow(
+                    key: const ValueKey('plan-node-progress'),
+                    label: '¥ ${Money(settled)} / ¥ ${Money(effectiveAmount)}',
+                    onLabelTap: _busy ? null : _openActualTransactions,
+                    child: LedgerRatioBar(
+                      ratio: effectiveAmount > 0
+                          ? settled / effectiveAmount
+                          : 0,
+                    ),
                   ),
                   if (incomePlan && paid > 0) ...[
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 8),
                     Text(
                       '已收到 ¥ ${Money(received)} · 支出占用 ¥ ${Money(paid)}',
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -543,7 +544,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                     ),
                   ],
                   if (!incomePlan && received > 0) ...[
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 8),
                     Text(
                       '收入已扩充预算 ¥ ${Money(received)}',
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -953,7 +954,6 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
     });
   }
 
-
   Future<void> _linkExisting() async {
     final node = _node;
     if (node == null) return;
@@ -1092,7 +1092,6 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
     );
   }
 
-
   List<Account> get _accounts => _accountTrackingEnabled
       ? widget.session.view.accounts
             .where((account) => !account.deleted)
@@ -1108,8 +1107,6 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
     return today;
   }
 }
-
-
 
 final class _PlanNodeRevision {
   const _PlanNodeRevision({
