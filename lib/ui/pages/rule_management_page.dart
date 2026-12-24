@@ -915,7 +915,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
   }
 
   Widget _allocationBody() {
-    final theme = Theme.of(context);
     final occurrenceIds = _occurrenceNodeIds;
     final savingRules = _rules(
       (rule) =>
@@ -946,12 +945,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         widget.bottomInset,
       ),
       children: [
-        Text(
-          '攒钱计划、支出预算、支出目标与周期支出；垫付占用的预算按「原预算 − 垫付 = 实际预算」显示。',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
         _sectionTitle(
           '攒钱计划',
           actions: [
