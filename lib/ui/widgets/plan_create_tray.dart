@@ -28,7 +28,6 @@ final class PlanCreateType<T> {
 Future<T?> showPlanCreateTray<T>(
   BuildContext context, {
   required String title,
-  String? hint,
   required List<PlanCreateType<T>> types,
 }) {
   return showLedgerModalBottomSheet<T>(
@@ -36,19 +35,17 @@ Future<T?> showPlanCreateTray<T>(
     showDragHandle: true,
     isScrollControlled: true,
     builder: (context) =>
-        _PlanCreateTray<T>(title: title, hint: hint, types: types),
+        _PlanCreateTray<T>(title: title, types: types),
   );
 }
 
 class _PlanCreateTray<T> extends StatelessWidget {
   const _PlanCreateTray({
     required this.title,
-    required this.hint,
     required this.types,
   });
 
   final String title;
-  final String? hint;
   final List<PlanCreateType<T>> types;
 
   @override
@@ -62,15 +59,6 @@ class _PlanCreateTray<T> extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(title, style: theme.textTheme.titleLarge),
-            if (hint != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                hint!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
             const SizedBox(height: 16),
             for (final type in types)
               Padding(

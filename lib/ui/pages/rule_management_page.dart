@@ -245,7 +245,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     final kind = await showPlanCreateTray<IncomePlanCreateKind>(
       context,
       title: '新建收入计划',
-      hint: '两种类型各有一张只填必要信息的创建页。',
       types: const [
         PlanCreateType(
           key: ValueKey('income-plan-create-oneOff'),
@@ -301,7 +300,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     final mode = await showPlanCreateTray<ExpensePlanMode>(
       context,
       title: '新建支出计划',
-      hint: '预算定额度按天算可用；目标定金额为一件要花的钱留存。',
       types: const [
         PlanCreateType(
           key: ValueKey('expense-plan-create-budget'),

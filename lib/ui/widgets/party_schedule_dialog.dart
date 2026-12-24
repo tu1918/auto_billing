@@ -20,7 +20,6 @@ Future<PartyScheduleDraft?> showPartyScheduleDialog(
   final kind = await showPlanCreateTray<PartyScheduleCreateKind>(
     context,
     title: receivable ? '添加收款排期' : '添加还款排期',
-    hint: '两种排期各有一张只填必要信息的创建页。',
     types: const [
       PlanCreateType(
         key: ValueKey('party-schedule-kind-once'),
