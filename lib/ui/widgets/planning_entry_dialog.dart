@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
+import '../../domain/category_usage.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/planning.dart';
@@ -278,6 +279,7 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
       tree: widget.view.categories,
       kind: kind,
       selectedId: _categoryId,
+      frequentCategoryIds: frequentCategoryIdsOf(widget.view, kind: kind),
     );
     if (choice != null) {
       setState(() => _categoryId = choice.clear ? null : choice.id);

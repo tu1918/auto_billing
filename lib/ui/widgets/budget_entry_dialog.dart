@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
+import '../../domain/category_usage.dart';
 import '../../domain/model/budget.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
@@ -102,13 +103,15 @@ class _BudgetEntryDialogState extends State<_BudgetEntryDialog> {
   }
 
   Future<void> _pickCategory() async {
+    final kind = _direction == PlanDirection.inflow
+        ? CategoryKind.income
+        : CategoryKind.expense;
     final choice = await showCategoryPicker(
       context,
       tree: widget.view.categories,
-      kind: _direction == PlanDirection.inflow
-          ? CategoryKind.income
-          : CategoryKind.expense,
+      kind: kind,
       selectedId: _categoryId,
+      frequentCategoryIds: frequentCategoryIdsOf(widget.view, kind: kind),
     );
     if (choice == null) return;
     setState(() => _categoryId = choice.clear ? null : choice.id);

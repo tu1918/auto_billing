@@ -14,6 +14,7 @@ class CategoryGrid extends StatefulWidget {
     required this.selectedId,
     required this.onSelected,
     this.includeUnclassified = true,
+    this.frequentCategoryIds = const [],
   });
 
   final CategoryTree tree;
@@ -23,6 +24,9 @@ class CategoryGrid extends StatefulWidget {
 
   /// 第一格是否提供「未分类」。编辑已归类流水时用来清除类目。
   final bool includeUnclassified;
+
+  /// 顶部「常用」区展示的类目 id，按传入顺序排列；为空时不显示常用区。
+  final List<String> frequentCategoryIds;
 
   @override
   State<CategoryGrid> createState() => _CategoryGridState();
@@ -244,10 +248,25 @@ class _CategoryGridState extends State<CategoryGrid> {
     );
   }
 
+  List<Category> _frequentCategories() {
+    final result = <Category>[];
+    for (final id in widget.frequentCategoryIds) {
+      final category = widget.tree.byId(id);
+      if (category == null || category.kind != widget.kind) continue;
+      if (widget.tree.isArchived(category.id)) continue;
+      if (result.any((item) => item.id == category.id)) continue;
+      result.add(category);
+    }
+    return result;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final roots = widget.tree.rootsOf(widget.kind);
-    if (roots.isEmpty && !widget.includeUnclassified) {
+    final frequent = _frequentCategories();
+    if (roots.isEmpty && !widget.includeUnclassified && frequent.isEmpty) {
       return const SizedBox.shrink();
     }
     return LayoutBuilder(
@@ -266,6 +285,43 @@ class _CategoryGridState extends State<CategoryGrid> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (frequent.isNotEmpty) ...[
+                KeyedSubtree(
+                  key: const ValueKey('category-frequent-section'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          '常用',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      _row([
+                        for (final category in frequent)
+                          _tile(
+                            label: category.name,
+                            icon: categoryIconOf(category),
+                            selected: widget.selectedId == category.id,
+                            expandable: false,
+                            expanded: false,
+                            onTap: () => _select(category.id),
+                          ),
+                      ], tileWidth),
+                      const SizedBox(height: 10),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: colors.outlineVariant,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                  ),
+                ),
+              ],
               for (final row in rows) ...[
                 _row([for (final root in row) _rootTile(root)], tileWidth),
                 if (expandedRoot != null &&

@@ -10,18 +10,24 @@ import 'ledger_modal_sheet.dart';
 typedef CategoryChoice = ({String? id, bool clear});
 
 /// 大类 / 小类选择器。返回 null 表示取消；`clear` 为 true 表示选「未分类」。
+/// [frequentCategoryIds] 是顶部「常用」区的类目 id，按使用频率排好序。
 Future<CategoryChoice?> showCategoryPicker(
   BuildContext context, {
   required CategoryTree tree,
   required CategoryKind kind,
   String? selectedId,
+  List<String> frequentCategoryIds = const [],
 }) {
   return showLedgerModalBottomSheet<CategoryChoice>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (_) =>
-        _CategoryPickerSheet(tree: tree, kind: kind, selectedId: selectedId),
+    builder: (_) => _CategoryPickerSheet(
+      tree: tree,
+      kind: kind,
+      selectedId: selectedId,
+      frequentCategoryIds: frequentCategoryIds,
+    ),
   );
 }
 
@@ -30,11 +36,13 @@ class _CategoryPickerSheet extends StatefulWidget {
     required this.tree,
     required this.kind,
     required this.selectedId,
+    this.frequentCategoryIds = const [],
   });
 
   final CategoryTree tree;
   final CategoryKind kind;
   final String? selectedId;
+  final List<String> frequentCategoryIds;
 
   @override
   State<_CategoryPickerSheet> createState() => _CategoryPickerSheetState();
@@ -116,6 +124,7 @@ class _CategoryPickerSheetState extends State<_CategoryPickerSheet> {
             kind: widget.kind,
             selectedId: _pendingId,
             onSelected: (id) => setState(() => _pendingId = id),
+            frequentCategoryIds: widget.frequentCategoryIds,
           ),
           const SizedBox(height: 12),
           Text(
