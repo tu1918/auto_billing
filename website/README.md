@@ -23,16 +23,19 @@ python -m http.server 8123 --directory website
 ## 上线前必须替换
 
 1. **域名**：全站把 `https://example.com` 换成实际域名（canonical、Open Graph、sitemap、robots）。
-2. **联系邮箱**：把 `hello@example.com` 换成实际邮箱。
-3. **备案号**：把页脚的 `京ICP备XXXXXXXX号` 换成实际号码，链接已指向 `https://beian.miit.gov.cn/`。
-4. **截图**：`assets/screenshots/` 里补上 `home.png`、`ledger.png`、`accounts.png`。建议从模拟器或真机截 1080×2400（9:20），页面会按 `object-fit: cover` 裁进手机外框。
+2. **截图**：`assets/screenshots/` 里补上 `home.png`、`ledger.png`、`accounts.png`。建议从模拟器或真机截 1080×2400（9:20），页面会按 `object-fit: cover` 裁进手机外框。
 
-替换示例：
+## 已定稿信息
+
+- 域名：`https://jjji.online`
+- 联系邮箱：`732100212@qq.com`
+- 备案号：全站页脚展示 `浙ICP备2026108598号-2`，链接指向 `https://beian.miit.gov.cn/`。
+
+主体或联系方式变更时，全站同步替换即可：
 
 ```bash
-grep -rl "example.com" website | xargs sed -i 's#https://example.com#https://你的域名#g'
-grep -rl "hello@example.com" website | xargs sed -i 's#hello@example.com#你的邮箱#g'
-grep -rl "京ICP备XXXXXXXX号" website | xargs sed -i 's#京ICP备XXXXXXXX号#京ICP备你的号码#g'
+grep -rl "732100212@qq.com" website | xargs sed -i 's#732100212@qq.com#新邮箱#g'
+grep -rl "浙ICP备2026108598号-2" website | xargs sed -i 's#浙ICP备2026108598号-2#新备案号#g'
 ```
 
 ## 部署
