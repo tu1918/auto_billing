@@ -7,6 +7,7 @@ import '../../domain/category_usage.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_recurrence.dart';
+import '../../domain/model/plan_semantics.dart';
 import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
 import '../adapters/recurring_event_plan_adapter.dart';
@@ -64,6 +65,7 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
   PlanRecurrenceUnit _unit = PlanRecurrenceUnit.month;
   bool _busy = false;
   String? _categoryId;
+  String? _budgetId;
 
   PlanRecurrenceRule? get _rule => widget.ruleId == null
       ? null
@@ -101,6 +103,7 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
       }
       _end = rule.endingOn;
       _categoryId = rule.defaults.categoryId;
+      _budgetId = rule.budgetId;
       if (rule.defaults.baselineCents case final baseline?) {
         _baselineController.text = Money(baseline).toString();
       }
@@ -216,6 +219,86 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
     setState(() => _categoryId = choice.clear ? null : choice.id);
   }
 
+  /// 归属预算：这条周期事件的期次物化后挂到同名预算的同期节点下面。
+  ///
+  /// 候选包含周期预算规则（按期解析到覆盖期次日的那一期）和不带规则的
+  /// 单期预算节点（期间覆盖期次日时挂上去）。
+  Future<void> _pickBudget() async {
+    final session = widget.session;
+    final today = _today;
+    final recurrence = session.planRecurrences;
+    final occurrenceIds = <String>{
+      for (final occurrences in recurrence.occurrences.values)
+        for (final occurrence in occurrences) occurrence.nodeId,
+    };
+    final closed = session.planBudgetLifecycleOn(today).closedNodeIds;
+    final budgetRules = [
+      for (final rule in recurrence.activeRules)
+        if (rule.defaults.usage == PlanUsage.budget &&
+            rule.direction == _direction &&
+            rule.id != widget.ruleId)
+          rule,
+    ]..sort((a, b) => a.title.compareTo(b.title));
+    final singleBudgets = [
+      for (final node in session.planBudgetView.nodes)
+        if (!closed.contains(node.id) &&
+            !occurrenceIds.contains(node.id) &&
+            node.direction == _direction &&
+            session.planSemantics.of(node.id)?.usage == PlanUsage.budget &&
+            (node.period.end == null || !node.period.end!.isBefore(today)))
+          node,
+    ]..sort((a, b) => a.period.start.compareTo(b.period.start));
+    final picked = await showLedgerModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              key: const ValueKey('recurring-event-budget-none'),
+              title: const Text('不归属预算'),
+              subtitle: const Text('期次留在顶层，不算进预算'),
+              selected: _budgetId == null,
+              onTap: () => Navigator.of(sheetContext).pop(''),
+            ),
+            for (final rule in budgetRules)
+              ListTile(
+                key: ValueKey('recurring-event-budget-${rule.id}'),
+                title: Text(rule.title),
+                subtitle: Text(
+                  '${_cadenceText(rule)} · ¥ ${Money(rule.amountCents)}',
+                ),
+                selected: rule.id == _budgetId,
+                onTap: () => Navigator.of(sheetContext).pop(rule.id),
+              ),
+            for (final node in singleBudgets)
+              ListTile(
+                key: ValueKey('recurring-event-budget-${node.id}'),
+                title: Text(node.title),
+                subtitle: Text(
+                  '${_shortPeriodText(node.period)} · ¥ ${Money(node.amountCents)}',
+                ),
+                selected: node.id == _budgetId,
+                onTap: () => Navigator.of(sheetContext).pop(node.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    setState(() => _budgetId = picked.isEmpty ? null : picked);
+  }
+
+  String get _budgetLabel {
+    final id = _budgetId;
+    if (id == null) return '不归属（期次留在顶层）';
+    final rule = widget.session.planRecurrences.byId(id);
+    if (rule != null) return rule.title;
+    final node = widget.session.planBudgetView.byId(id);
+    return node == null ? '已删除的预算' : node.title;
+  }
+
   /// 只有收入方向才有基准金额；支出清空。
   int? get _baselineForSave {
     if (_direction != PlanBudgetDirection.inflow) return null;
@@ -260,6 +343,7 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
           firstDate: _first,
           endingOn: _end,
           categoryId: _categoryId,
+          budgetId: _budgetId,
           baselineCents: baseline,
         );
       } else {
@@ -278,6 +362,7 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
           interval: interval,
           firstDate: _first,
           endingOn: _end,
+          budgetId: _budgetId,
           categoryId: _categoryId,
           savingPlan: current.defaults.savingPlan,
           defaults: _defaultsFor(current),
@@ -440,6 +525,15 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
                             _categoryId = null;
                           }
                         });
+                          final budget = _budgetId == null
+                              ? null
+                              : widget.session.planRecurrences.byId(
+                                  _budgetId!,
+                                );
+                          if (budget != null &&
+                              budget.direction != _direction) {
+                            _budgetId = null;
+                          }
                       },
                     ),
                     const SizedBox(height: 12),
@@ -582,6 +676,14 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _pickCategory,
                   ),
+                  ListTile(
+                    key: const ValueKey('recurring-event-budget'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('归属预算'),
+                    subtitle: Text(_budgetLabel),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: _pickBudget,
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     '周期事件只记录重复收支；一次性款项请走待收待还。',
@@ -601,4 +703,26 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
 
 String _dateText(DateTime value) =>
     '${value.year}-${value.month.toString().padLeft(2, '0')}-'
+    '${value.day.toString().padLeft(2, '0')}';
+
+String _cadenceText(PlanRecurrenceRule rule) {
+  final unit = switch (rule.unit) {
+    PlanRecurrenceUnit.day => '天',
+    PlanRecurrenceUnit.week => '周',
+    PlanRecurrenceUnit.month => '月',
+    PlanRecurrenceUnit.quarter => '季度',
+    PlanRecurrenceUnit.year => '年',
+  };
+  return rule.interval <= 1 ? '每$unit' : '每 ${rule.interval} $unit';
+}
+
+String _shortPeriodText(PlanBudgetPeriod period) {
+  final end = period.end;
+  final start = _monthDay(period.start);
+  if (end == null || end == period.start) return start;
+  return '$start–${_monthDay(end)}';
+}
+
+String _monthDay(DateTime value) =>
+    '${value.month.toString().padLeft(2, '0')}.'
     '${value.day.toString().padLeft(2, '0')}';

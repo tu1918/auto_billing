@@ -12,15 +12,17 @@ import 'package:flowledger/application/usecases/merge_accounts.dart';
 import 'package:flowledger/application/usecases/merge_txns.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/application/usecases/plan_recurrence.dart';
+import 'package:flowledger/application/usecases/write_off.dart';
 import 'package:flowledger/core/clock.dart';
+import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_recurrence.dart';
+import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/infra/store/account_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/widgets/add_txn_dialog.dart';
-import 'package:flowledger/ui/widgets/linked_plan_dropdown.dart';
 import 'package:flowledger/ui/widgets/txn_plan_link.dart';
 
 import '../support/planning_test_support.dart';
@@ -62,9 +64,8 @@ final class _ResultBox {
 
 Future<_ResultBox> _openAddTxn(
   WidgetTester tester,
-  LedgerSession session, {
-  EntryPlanPaging? planPaging,
-}) async {
+  LedgerSession session,
+) async {
   final box = _ResultBox();
   await tester.pumpWidget(
     MaterialApp(
@@ -82,7 +83,6 @@ Future<_ResultBox> _openAddTxn(
                   flow: flow,
                   occurredAt: occurredAt,
                 ),
-                planPaging: planPaging,
               );
             },
             child: const Text('打开'),
@@ -97,7 +97,7 @@ Future<_ResultBox> _openAddTxn(
 }
 
 void main() {
-  test('关联计划按开始时间升序，并保留周期期次的来源', () async {
+  test('关联计划按开始时间升序，不显示周期计划期次', () async {
     final (session, _) = await planningSession(now: _now);
     final late = await _createNode(
       session,
@@ -128,106 +128,7 @@ void main() {
         unit: PlanRecurrenceUnit.month,
         anchorDate: DateTime(2026, 12, 1),
         maxOccurrences: 2,
-      ),
-    );
-    await recurrence.materialize(
-      MaterializePlanRecurrence(
-        ruleId: ruleId,
-        throughDay: DateTime(2026, 12, 31),
-      ),
-    );
-    final recurringNodeId = session.planRecurrences
-        .occurrencesOf(ruleId)
-        .single
-        .nodeId;
-
-    final candidates = planCandidatesForEntry(
-      session,
-      flow: FlowKind.expense,
-      occurredAt: _now,
-    );
-
-    expect(candidates.map((candidate) => candidate.nodeId), [
-      recurringNodeId,
-      early.id,
-      late.id,
-    ]);
-    expect(
-      candidates
-          .firstWhere((candidate) => candidate.nodeId == recurringNodeId)
-          .recurrenceRuleId,
-      ruleId,
-    );
-    expect(
-      candidates
-          .firstWhere((candidate) => candidate.nodeId == early.id)
-          .recurrenceRuleId,
-      isNull,
-    );
-  });
-
-  test('周期计划首屏只显示当前月并保留逾期，加载后展开下一期', () async {
-    final (session, _) = await planningSession(now: _now);
-    final recurrence = PlanRecurrenceUseCase(session: session);
-    final ruleId = await recurrence.create(
-      CreatePlanRecurrence(
-        title: '月度房租',
-        direction: PlanBudgetDirection.outflow,
-        amountCents: 500000,
-        unit: PlanRecurrenceUnit.month,
-        anchorDate: DateTime(2026, 10, 1),
-      ),
-    );
-    await recurrence.materialize(
-      MaterializePlanRecurrence(
-        ruleId: ruleId,
-        throughDay: DateTime(2027, 1, 31),
-      ),
-    );
-    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
-    final october = occurrences[0].nodeId;
-    final november = occurrences[1].nodeId;
-    final december = occurrences[2].nodeId;
-    final january = occurrences[3].nodeId;
-    final candidates = planCandidatesForEntry(
-      session,
-      flow: FlowKind.expense,
-      occurredAt: _now,
-    );
-
-    final pager = LinkedPlanPager(
-      candidates: candidates,
-      anchorDate: _now,
-      now: _now,
-    );
-
-    expect(pager.visible.map((candidate) => candidate.nodeId), [
-      october,
-      november,
-      december,
-    ]);
-    expect(pager.nextMonth, DateTime(2027, 1));
-
-    pager.loadThrough(pager.nextMonth!);
-
-    expect(pager.visible.map((candidate) => candidate.nodeId), [
-      october,
-      november,
-      december,
-      january,
-    ]);
-  });
-
-  test('加载下一期会物化尚未生成的周期计划', () async {
-    final (session, _) = await planningSession(now: _now);
-    final recurrence = PlanRecurrenceUseCase(session: session);
-    final ruleId = await recurrence.create(
-      CreatePlanRecurrence(
-        title: '下月房租',
-        direction: PlanBudgetDirection.outflow,
-        amountCents: 500000,
-        unit: PlanRecurrenceUnit.month,
-        anchorDate: DateTime(2026, 12, 1),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
       ),
     );
     await recurrence.materialize(
@@ -238,21 +139,64 @@ void main() {
     );
     expect(session.planRecurrences.occurrencesOf(ruleId), hasLength(1));
 
-    final paging = entryPlanPagingFor(session);
-    final next = paging.nextMonth(FlowKind.expense, DateTime(2026, 12));
-    expect(next, DateTime(2027, 1));
+    final candidates = planCandidatesForEntry(
+      session,
+      flow: FlowKind.expense,
+      occurredAt: _now,
+    );
 
-    final candidates = await paging.loadMonth(FlowKind.expense, _now, next!);
+    expect(candidates.map((candidate) => candidate.nodeId), [
+      early.id,
+      late.id,
+    ]);
+  });
 
-    expect(session.planRecurrences.occurrencesOf(ruleId), hasLength(2));
-    expect(
-      candidates.where(
-        (candidate) =>
-            candidate.recurrenceRuleId == ruleId &&
-            candidate.periodStart.year == 2027 &&
-            candidate.periodStart.month == 1,
+  test('周期计划期次起止同一天，只进核销候选', () async {
+    final (session, _) = await planningSession(now: _now);
+    final recurrence = PlanRecurrenceUseCase(session: session);
+    final ruleId = await recurrence.create(
+      CreatePlanRecurrence(
+        title: '月度房租',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 500000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2026, 10, 1),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
       ),
-      hasLength(1),
+    );
+    await recurrence.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: DateTime(2027, 1, 31),
+      ),
+    );
+    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
+    expect(occurrences, hasLength(4));
+    for (final occurrence in occurrences) {
+      expect(occurrence.period.end, occurrence.period.start);
+    }
+    expect(
+      planCandidatesForEntry(session, flow: FlowKind.expense, occurredAt: _now),
+      isEmpty,
+    );
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 100000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: _now,
+    );
+    final txn = session.view.txnsOf().single;
+    expect(txnPlanCandidates(session, txn), isEmpty);
+
+    // 周期期次只用于核销：核销候选里仍然列出未结的期次。
+    final targets = writeOffTargets(
+      session,
+      direction: WriteOffDirection.payable,
+    );
+    expect(
+      targets.whereType<WriteOffPlanTarget>().map((target) => target.node.id),
+      containsAll(occurrences.map((occurrence) => occurrence.nodeId)),
     );
   });
 
@@ -453,9 +397,15 @@ void main() {
     expect((box.result as AddTxnEntry).input.planLink?.nodeId, second.id);
   });
 
-  testWidgets('关联计划使用底部弹层并在上滑达到阈值后松手加载下一期', (tester) async {
+  testWidgets('关联计划弹层不显示周期计划期次', (tester) async {
     usePhoneHeight(tester);
     final (session, _) = await planningSession(now: _now);
+    final budget = await _createNode(
+      session,
+      title: '餐饮预算',
+      direction: PlanBudgetDirection.outflow,
+      amountCents: 50000,
+    );
     final recurrence = PlanRecurrenceUseCase(session: session);
     final ruleId = await recurrence.create(
       CreatePlanRecurrence(
@@ -464,6 +414,7 @@ void main() {
         amountCents: 500000,
         unit: PlanRecurrenceUnit.month,
         anchorDate: DateTime(2026, 10, 1),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
       ),
     );
     await recurrence.materialize(
@@ -472,30 +423,18 @@ void main() {
         throughDay: DateTime(2027, 1, 31),
       ),
     );
-    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
-    final january = occurrences[3].nodeId;
+    final rent = session.planRecurrences.occurrencesOf(ruleId).first.nodeId;
 
     await _openAddTxn(tester, session);
     await tester.tap(find.byKey(const ValueKey('add-txn-plan-picker')));
     await tester.pumpAndSettle();
 
     expect(find.byType(BottomSheet), findsOneWidget);
-    expect(find.text('上滑加载 2027年1月'), findsOneWidget);
-    expect(find.byKey(ValueKey('plan-node-option:$january')), findsNothing);
-
-    await tester.drag(
-      find.byKey(const ValueKey('linked-plan-options')),
-      const Offset(0, -28),
+    expect(
+      find.byKey(ValueKey('plan-node-option:${budget.id}')),
+      findsOneWidget,
     );
-    await tester.pumpAndSettle();
-    expect(find.byKey(ValueKey('plan-node-option:$january')), findsNothing);
-
-    await tester.drag(
-      find.byKey(const ValueKey('linked-plan-options')),
-      const Offset(0, -220),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(ValueKey('plan-node-option:$january')), findsOneWidget);
+    expect(find.byKey(ValueKey('plan-node-option:$rent')), findsNothing);
+    expect(find.byKey(const ValueKey('linked-plan-load-more')), findsNothing);
   });
 }

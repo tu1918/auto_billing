@@ -100,6 +100,7 @@ final class PlanRecurrenceRule {
     required this.effectiveFrom,
     this.endingOn,
     this.maxOccurrences,
+    this.budgetId,
     this.defaults = const PlanRecurrenceDefaults(),
   });
 
@@ -114,6 +115,11 @@ final class PlanRecurrenceRule {
   final DateTime? endingOn;
   final int? maxOccurrences;
   final PlanRecurrencePlacement placement;
+
+  /// 归属预算：期次物化时挂到这条预算规则的同期预算节点下面。
+  ///
+  /// 只对收支类周期规则（`usage = detail`）有意义；预算规则自己是顶层，没有归属。
+  final String? budgetId;
 
   /// 这一版模板从哪一期开始适用；不会切开已经物化的实例。
   final DateTime effectiveFrom;
@@ -131,6 +137,7 @@ final class PlanRecurrenceRule {
     if (endingOn != null)
       'endingOn': planBudgetDay(endingOn!).toIso8601String(),
     if (maxOccurrences != null) 'maxOccurrences': maxOccurrences,
+    if (budgetId != null) 'budgetId': budgetId,
     'placement': placement.name,
     'effectiveFrom': planBudgetDay(effectiveFrom).toIso8601String(),
     'defaults': defaults.toJson(),
@@ -152,6 +159,7 @@ final class PlanRecurrenceRule {
             ? null
             : DateTime.parse(json['endingOn']! as String),
         maxOccurrences: json['maxOccurrences'] as int?,
+        budgetId: json['budgetId'] as String?,
         placement: PlanRecurrencePlacement.values.byName(
           json['placement']! as String,
         ),
@@ -174,6 +182,7 @@ final class CreatePlanRecurrence {
     this.endingOn,
     this.maxOccurrences,
     this.placement = PlanRecurrencePlacement.spread,
+    this.budgetId,
     this.defaults = const PlanRecurrenceDefaults(),
   });
 
@@ -186,6 +195,7 @@ final class CreatePlanRecurrence {
   final DateTime anchorDate;
   final DateTime? endingOn;
   final int? maxOccurrences;
+  final String? budgetId;
   final PlanRecurrencePlacement placement;
   final PlanRecurrenceDefaults defaults;
 }
@@ -199,6 +209,7 @@ final class RevisePlanRecurrence {
     required this.ownAmountCents,
     required this.placement,
     this.endingOn,
+    this.budgetId,
     this.maxOccurrences,
     this.defaults = const PlanRecurrenceDefaults(),
   });
@@ -211,6 +222,7 @@ final class RevisePlanRecurrence {
   final PlanRecurrencePlacement placement;
   final DateTime? endingOn;
   final int? maxOccurrences;
+  final String? budgetId;
   final PlanRecurrenceDefaults defaults;
 }
 

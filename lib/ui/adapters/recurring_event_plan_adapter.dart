@@ -15,6 +15,7 @@ Future<String> createRecurringActivity({
   required DateTime firstDate,
   DateTime? endingOn,
   String? categoryId,
+  String? budgetId,
   bool savingPlan = false,
   PlanRecurrenceDefaults? defaults,
   int? maxOccurrences,
@@ -32,6 +33,7 @@ Future<String> createRecurringActivity({
       endingOn: endingOn,
       maxOccurrences: maxOccurrences,
       placement: PlanRecurrencePlacement.onStartDay,
+      budgetId: budgetId,
       defaults:
           defaults ??
           PlanRecurrenceDefaults(
@@ -63,6 +65,7 @@ Future<String> replaceRecurringActivity({
   required DateTime firstDate,
   DateTime? endingOn,
   String? categoryId,
+  String? budgetId,
   bool savingPlan = false,
   PlanRecurrenceDefaults? defaults,
   int? maxOccurrences,
@@ -82,6 +85,7 @@ Future<String> replaceRecurringActivity({
     categoryId: categoryId,
     savingPlan: savingPlan,
     defaults: defaults,
+    budgetId: budgetId,
     maxOccurrences: maxOccurrences,
   );
 }

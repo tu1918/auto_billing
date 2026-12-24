@@ -134,7 +134,6 @@ Future<AddTxnResult?> showAddTxnDialog(
   ManualTxnDefaults? defaults,
   bool accountTrackingEnabled = true,
   EntryPlanCandidates? planCandidates,
-  EntryPlanPaging? planPaging,
   List<SmartRepaymentPlanProfile> repaymentPlans = const [],
 }) {
   final pageTheme = ledgerPageThemeOf(context);
@@ -148,7 +147,6 @@ Future<AddTxnResult?> showAddTxnDialog(
           defaults: defaults,
           accountTrackingEnabled: accountTrackingEnabled,
           planCandidates: planCandidates,
-          planPaging: planPaging,
           repaymentPlans: repaymentPlans,
         );
         return pageTheme == null ? page : Theme(data: pageTheme, child: page);
@@ -165,10 +163,8 @@ class _AddTxnDialog extends StatefulWidget {
     this.defaults,
     this.accountTrackingEnabled = true,
     this.planCandidates,
-    this.planPaging,
     this.repaymentPlans = const [],
   });
-
   final LedgerView view;
   final DateTime now;
   final bool autoFocusAmount;
@@ -177,9 +173,6 @@ class _AddTxnDialog extends StatefulWidget {
 
   /// 取候选计划的回调；不传就不显示「关联计划」入口。
   final EntryPlanCandidates? planCandidates;
-
-  /// 周期计划下拉的分页；不传时仍可翻阅已经传入的候选。
-  final EntryPlanPaging? planPaging;
 
   /// 可用于承担消费的智能还款计划；已停用或非待还计划会被过滤。
   final List<SmartRepaymentPlanProfile> repaymentPlans;
@@ -1090,7 +1083,6 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
   }
 
   Widget _planRow(ThemeData theme) {
-    final paging = widget.planPaging;
     return Row(
       children: [
         Text('关联计划', style: theme.textTheme.titleSmall),
@@ -1100,16 +1092,9 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
             controlKey: const ValueKey('add-txn-plan-picker'),
             candidates: _planOptions,
             selected: _planCandidate,
-            now: widget.now,
             onChanged: (candidate) {
               setState(() => _planCandidate = candidate);
             },
-            nextPlanMonth: paging == null
-                ? null
-                : (afterMonth) => paging.nextMonth(_flow, afterMonth),
-            loadPlanMonth: paging == null
-                ? null
-                : (month) => paging.loadMonth(_flow, _occurredAt, month),
           ),
         ),
       ],

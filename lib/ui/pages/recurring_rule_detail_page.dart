@@ -380,6 +380,14 @@ class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
               ],
             ),
             const SizedBox(height: 10),
+            if (_budgetTitle(rule) case final title?) ...[
+              const SizedBox(height: 8),
+              Text(
+                '归属预算：$title',
+                key: const ValueKey('recurring-rule-detail-budget'),
+                style: subtle,
+              ),
+            ],
             Align(
               alignment: Alignment.centerRight,
               child: Row(
@@ -399,6 +407,15 @@ class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
         ),
       ),
     );
+  }
+
+  /// 规则归属的预算名；没归属或预算已删除时返回空。
+  String? _budgetTitle(PlanRecurrenceRule rule) {
+    final budgetId = rule.budgetId;
+    if (budgetId == null) return null;
+    final ruleTitle = widget.session.planRecurrences.byId(budgetId)?.title;
+    if (ruleTitle != null) return ruleTitle;
+    return widget.session.planBudgetView.byId(budgetId)?.title ?? '已删除的预算';
   }
 
   /// 状态灯：进行中绿、已停止橙、已结束灰。

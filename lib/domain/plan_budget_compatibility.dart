@@ -273,6 +273,8 @@ int _remainingForNode(
       // 自己的子树在下面统一按剩余额度统计，这里跳过保持不重复。
       continue;
     }
+    // 已经挂在某个计划下面的节点由那个计划自己统计，不再按类目重复匹配。
+    if (candidate.parentId != null) continue;
     if (candidate.direction != node.direction) continue;
     final policy = semantics.of(candidate.id);
     if (policy == null) continue;
