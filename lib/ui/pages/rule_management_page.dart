@@ -846,7 +846,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
   }
 
   Widget _incomeBody() {
-    final theme = Theme.of(context);
     final occurrenceIds = _occurrenceNodeIds;
     final rules = _rules(
       (rule) =>
@@ -868,18 +867,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         widget.bottomInset,
       ),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '周期工资、奖金等固定收入与其他预计到账；报销与待回笼走债务往来。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ],
-        ),
         _sectionTitle(
           '周期收入规则',
           actions: [
