@@ -53,6 +53,23 @@ String advanceRoleLabel(AdvanceRole role, AdvanceKind? kind) => switch (role) {
   },
 };
 
+/// 流水行上的往来标记：欠条结清后统一标出「已结清」，结算流水也带状态。
+String advanceFlowLabel(
+  AdvanceRole role,
+  AdvanceKind? kind,
+  AdvanceState? state,
+) {
+  final base = advanceRoleLabel(role, kind);
+  if (base.isEmpty) return base;
+  if (state == AdvanceState.settled) return '$base · 已结清';
+  if (role == AdvanceRole.origin) {
+    final stateText = advanceStateLabel(kind, state);
+    return stateText.isEmpty ? base : '$base · $stateText';
+  }
+  if (state == AdvanceState.partiallySettled) return '$base · 部分';
+  return base;
+}
+
 String categoryKindLabel(CategoryKind kind) => switch (kind) {
   CategoryKind.expense => '支出',
   CategoryKind.income => '收入',

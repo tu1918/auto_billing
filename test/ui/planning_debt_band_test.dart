@@ -18,14 +18,11 @@ DateTime _day(int year, int month, int day, [int hour = 0]) =>
 
 PlanningLedger _decemberLedger(dynamic session) => buildPlanningLedger(
   session: session,
-  period: ReportPeriod.covering(
-    DateTime(2026, 12, 16),
-    ReportPeriodUnit.month,
-  ),
+  period: ReportPeriod.covering(DateTime(2026, 12, 16), ReportPeriodUnit.month),
 );
 
-PlanningEntry _partyEntry(PlanningLedger ledger, String name) => ledger.entries
-    .firstWhere((entry) => entry.id == 'party-debt:$name');
+PlanningEntry _partyEntry(PlanningLedger ledger, String name) =>
+    ledger.entries.firstWhere((entry) => entry.id == 'party-debt:$name');
 
 void main() {
   test('往来对象色带从发生画到预计结清，金额变化当天切断', () async {
@@ -44,11 +41,8 @@ void main() {
       occurredAt: _day(2026, 12, 10, 9),
       description: '部分收回',
     );
-    await AdvanceUseCase(session: session).settle(
-      borrowId: borrowId,
-      amountCents: 4000,
-      txnId: 'manual:$txnId',
-    );
+    await AdvanceUseCase(session: session)
+        .settle(borrowId: borrowId, amountCents: 4000, txnId: 'manual:$txnId');
 
     final entry = _partyEntry(_decemberLedger(session), '甲公司');
     expect(entry.start, _day(2026, 12, 1));
@@ -94,11 +88,8 @@ void main() {
       occurredAt: _day(2026, 12, 12, 9),
       description: '全额收回',
     );
-    await AdvanceUseCase(session: session).settle(
-      borrowId: borrowId,
-      amountCents: 8000,
-      txnId: 'manual:$txnId',
-    );
+    await AdvanceUseCase(session: session)
+        .settle(borrowId: borrowId, amountCents: 8000, txnId: 'manual:$txnId');
 
     final entry = _partyEntry(_decemberLedger(session), '乙公司');
     expect(entry.archived, isTrue);
@@ -125,11 +116,8 @@ void main() {
       occurredAt: _day(2026, 12, 10, 9),
       description: '部分收回',
     );
-    await AdvanceUseCase(session: session).settle(
-      borrowId: borrowId,
-      amountCents: 4000,
-      txnId: 'manual:$txnId',
-    );
+    await AdvanceUseCase(session: session)
+        .settle(borrowId: borrowId, amountCents: 4000, txnId: 'manual:$txnId');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -154,5 +142,43 @@ void main() {
       find.byKey(const ValueKey('planning-bar:party-debt:甲公司:1')),
       findsOneWidget,
     );
+  });
+
+  test('未绑定流水的收回也按实际结清日收起色带', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    final borrowId = await AdvanceUseCase(session: session).createReceivable(
+      externalParty: '乙公司',
+      amountCents: 8000,
+      borrowedAt: _day(2026, 12, 2),
+      dueAt: _day(2026, 12, 30),
+    );
+    await AdvanceUseCase(session: session)
+        .settle(borrowId: borrowId, amountCents: 8000);
+
+    final entry = _partyEntry(_decemberLedger(session), '乙公司');
+    expect(entry.archived, isTrue);
+    expect(entry.status, PlanningEntryStatus.completed);
+    expect(entry.end, _day(2026, 12, 16));
+    expect(entry.segments.single.amountCents, 8000);
+  });
+
+  test('未绑定流水的部分收回按结算日把色带金额切低', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    final borrowId = await AdvanceUseCase(session: session).createReceivable(
+      externalParty: '甲公司',
+      amountCents: 10000,
+      borrowedAt: _day(2026, 12, 1),
+      dueAt: _day(2026, 12, 20),
+    );
+    await AdvanceUseCase(session: session)
+        .settle(borrowId: borrowId, amountCents: 4000);
+
+    final entry = _partyEntry(_decemberLedger(session), '甲公司');
+    expect(entry.archived, isFalse);
+    expect(entry.segments, hasLength(2));
+    expect(entry.segments.first.end, _day(2026, 12, 15));
+    expect(entry.segments.first.amountCents, 10000);
+    expect(entry.segments.last.start, _day(2026, 12, 16));
+    expect(entry.segments.last.amountCents, 6000);
   });
 }

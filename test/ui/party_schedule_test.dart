@@ -232,4 +232,43 @@ void main() {
     expect(find.text('工资'), findsOneWidget);
     expect(find.text('待收 · 小王'), findsNothing);
   });
+
+  testWidgets('欠条结清后对应排期期次一并标记已结清', (tester) async {
+    final session = await _session();
+    final advances = AdvanceUseCase(session: session);
+    final borrowId = await advances.createReceivable(
+      externalParty: '小王',
+      amountCents: 10000,
+      borrowedAt: _now,
+      reason: '借款',
+    );
+    final partyId = session.view.parties.byName('小王')!.id;
+    await createPartySchedule(
+      session: session,
+      partyId: partyId,
+      receivable: true,
+      draft: PartyScheduleDraft(
+        amountCents: 10000,
+        start: DateTime(2026, 12, 20),
+        frequency: PartyScheduleFrequency.once,
+      ),
+    );
+    final node = session.planBudgetView.nodes.singleWhere(
+      (item) => item.title == '待收 · 小王',
+    );
+    expect(session.planFunding.actualReceivedByNode(node.id), 0);
+
+    // 不绑定流水直接记收回，欠条与排期期次一起结清。
+    await advances.settle(borrowId: borrowId, amountCents: 10000);
+    expect(session.view.borrows.single.isSettled, isTrue);
+    expect(session.planFunding.actualReceivedByNode(node.id), 10000);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PartyDetailPage(session: session, partyName: '小王'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已结清'), findsOneWidget);
+  });
 }

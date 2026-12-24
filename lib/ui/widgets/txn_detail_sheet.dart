@@ -832,6 +832,11 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     // 待收的流水仍然可以归入还款计划，反之也一样。
     final canChargeToPlan =
         isExpense && _canUseSmartRepaymentPlan && widget.advanceActions != null;
+    final advanceSubtitle = _advance == null
+        ? null
+        : _advance!.isSettled
+        ? '已结清'
+        : advanceStateLabel(_advance!.advanceKind, _advance!.state);
     return TxnPlanningMenu(
       menuKey: const ValueKey('txn-actions-menu'),
       confirmEntryKey: const ValueKey('txn-confirm-entry'),
@@ -849,7 +854,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
       canPayable: isIncome ? (canMark || _advance != null) : canChargeToPlan,
       canInstallment: _canRecur && _canInstallment,
       canRecurring: _canRecur,
-      payableSubtitle: repaymentPlan?.title,
+      payableSubtitle: isIncome ? advanceSubtitle : repaymentPlan?.title,
+      receivableSubtitle: isExpense ? advanceSubtitle : null,
       recurringStatus: _recurringVersion == null
           ? null
           : recurringRuleLabel(_recurringVersion!),
@@ -996,7 +1002,9 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
             const SizedBox(width: 8),
             Chip(
               label: Text(
-                advanceStateLabel(advance.advanceKind, advance.state),
+                advance.isSettled
+                    ? '已结清'
+                    : advanceStateLabel(advance.advanceKind, advance.state),
               ),
               labelStyle: theme.textTheme.labelSmall,
               visualDensity: VisualDensity.compact,

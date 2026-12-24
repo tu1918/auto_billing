@@ -497,4 +497,83 @@ void main() {
     expect(occurrence.chargeTxnIds, contains(txnId));
     expect(occurrence.totalCents, 20000);
   });
+
+  test('记还款可以记溢缴：期次按剩余冲减，超额留在信用账户', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    await ClaimAccountUseCase(session: session)(
+      name: '银行卡',
+      type: AccountType.bankCard,
+      openingBalanceCents: 100000,
+    );
+    final plans = SmartRepaymentPlanUseCase(session: session);
+    await plans.configure(
+      profileId: huabeiRepaymentPlanId,
+      title: '花呗',
+      statementDay: 5,
+      dueDay: 25,
+    );
+    final txnId = await _expense(session, _day(2026, 12, 4), 8800);
+    await plans.assignExpense(txnId: txnId, profileId: huabeiRepaymentPlanId);
+    final occurrence = session.smartRepaymentPlans.occurrences.single;
+
+    await plans.recordRepayment(
+      occurrenceId: occurrence.id,
+      amountCents: 8800,
+      transferAmountCents: 10800,
+      fundingAccountId: 'acct:银行卡',
+    );
+
+    expect(session.smartRepaymentPlans.occurrences.single.isSettled, isTrue);
+    expect(session.view.balancesCents['acct:银行卡'], 89200);
+    // 多还的 20 元留在信用账户，作为溢缴款资产。
+    expect(session.view.balancesCents[huabeiPlanAccountId], 2000);
+    expect(session.view.creditBalanceAssetsCents, 2000);
+  });
+
+  test('绑定已有还款流水记还款：流水改成转移并按剩余冲减期次', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    await ClaimAccountUseCase(session: session)(
+      name: '银行卡',
+      type: AccountType.bankCard,
+      openingBalanceCents: 100000,
+    );
+    final plans = SmartRepaymentPlanUseCase(session: session);
+    await plans.configure(
+      profileId: huabeiRepaymentPlanId,
+      title: '花呗',
+      statementDay: 5,
+      dueDay: 25,
+    );
+    final chargeId = await _expense(session, _day(2026, 12, 4), 8800);
+    await plans.assignExpense(
+      txnId: chargeId,
+      profileId: huabeiRepaymentPlanId,
+    );
+    final repayOpId = await AddTxnUseCase(session: session).call(
+      accountHint: '银行卡',
+      amountCents: 10000,
+      flow: FlowKind.expense,
+      direction: Direction.outflow,
+      occurredAt: DateTime(2026, 12, 10, 14),
+      counterparty: '花呗还款',
+      description: '还款',
+    );
+    final repayTxnId = 'manual:$repayOpId';
+
+    await plans.recordLinkedTxnRepayment(
+      profileId: huabeiRepaymentPlanId,
+      txnId: repayTxnId,
+      amountCents: 8800,
+    );
+
+    final occurrence = session.smartRepaymentPlans.occurrences.single;
+    expect(occurrence.isSettled, isTrue);
+    expect(occurrence.payments.single.transferId, repayTxnId);
+    final linked = session.view.txnsOf().firstWhere(
+      (item) => item.id == repayTxnId,
+    );
+    expect(linked.flow, FlowKind.transfer);
+    expect(session.view.balancesCents['acct:银行卡'], 90000);
+    expect(session.view.balancesCents[huabeiPlanAccountId], 1200);
+  });
 }

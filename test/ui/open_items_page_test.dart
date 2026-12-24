@@ -66,9 +66,8 @@ Future<LedgerSession> sessionWithExpenses(List<int> amounts) async {
 void main() {
   testWidgets('原始支出被删除的待收标注来源已删除，首页不再报待确认', (tester) async {
     final session = await sessionWithExpenses([10000]);
-    await AdvanceUseCase(
-      session: session,
-    ).markReimbursable(txnId: 'txn:raw-expense:1', externalParty: '甲公司');
+    await AdvanceUseCase(session: session)
+        .markReimbursable(txnId: 'txn:raw-expense:1', externalParty: '甲公司');
     await DeleteTxnUseCase(session: session)('txn:raw-expense:1');
 
     expect(session.view.borrows.single.originMissing, isTrue);
@@ -237,6 +236,9 @@ void main() {
         matching: find.widgetWithText(FilledButton, '记还款'),
       ),
     );
+    await tester.pumpAndSettle();
+    // 未绑定实际还款流水，二次确认后才记。
+    await tester.tap(find.byKey(const ValueKey('settle-repay-confirm')));
     await tester.pumpAndSettle();
 
     expect(session.view.borrows.single.isSettled, isTrue);

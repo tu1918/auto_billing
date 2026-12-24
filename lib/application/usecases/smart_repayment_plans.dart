@@ -3,6 +3,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/smart_repayment_plan.dart';
 import '../session/ledger_session.dart';
+import 'edit_txn.dart';
 
 /// 规划页的智能还款计划入口。
 ///
@@ -234,11 +235,7 @@ final class SmartRepaymentPlanUseCase {
     }
     final moved = statementDate == null
         ? null
-        : DateTime(
-            statementDate.year,
-            statementDate.month,
-            statementDate.day,
-          );
+        : DateTime(statementDate.year, statementDate.month, statementDate.day);
     await session.run((tx) async {
       tx.append(
         (opId, now) => SmartRepaymentChargeMoved(
@@ -258,11 +255,16 @@ final class SmartRepaymentPlanUseCase {
   Future<void> recordRepayment({
     required String occurrenceId,
     required int amountCents,
+    int? transferAmountCents,
     String? fundingAccountId,
     DateTime? occurredOn,
     String? note,
   }) async {
     if (amountCents <= 0) throw ArgumentError('还款金额必须大于 0');
+    final transferCents = transferAmountCents ?? amountCents;
+    if (transferCents < amountCents) {
+      throw ArgumentError('实际转账金额不能小于记入还款的金额');
+    }
     final view = session.smartRepaymentPlans;
     final occurrence = view.occurrences
         .where((item) => item.id == occurrenceId)
@@ -308,7 +310,7 @@ final class SmartRepaymentPlanUseCase {
             recordedAt: now,
             fromAccountHint: _hintOfAccountId(funding),
             toAccountHint: _hintOfAccountId(profile.accountId),
-            amountCents: amountCents,
+            amountCents: transferCents,
             occurredAt: day,
           );
         });
@@ -369,6 +371,71 @@ final class SmartRepaymentPlanUseCase {
         ),
       );
     });
+  }
+
+  /// 绑定一条已有流水记还款：先把流水改成还款形态，再按不超过剩余应还
+  /// 的金额冲到未结期次上。流水金额超出剩余应还的部分留在负债账户里，
+  /// 表现为溢缴款；计划层只记实际冲减的金额。
+  Future<void> recordLinkedTxnRepayment({
+    required String profileId,
+    required String txnId,
+    required int amountCents,
+  }) async {
+    if (amountCents <= 0) throw ArgumentError('还款金额必须大于 0');
+    final view = session.smartRepaymentPlans;
+    final profile =
+        view.profileById(profileId) ??
+        builtInSmartRepaymentPlanProfileById(profileId);
+    if (profile == null) throw ArgumentError('还款计划不存在');
+    if (profile.direction != SmartRepaymentDirection.payable) {
+      throw ArgumentError('只有待还计划可以记还款');
+    }
+    final txn = session.view
+        .txnsOf()
+        .where((item) => item.id == txnId)
+        .firstOrNull;
+    if (txn == null) throw ArgumentError('流水不存在');
+    if (!txn.isEffective || txn.direction != Direction.outflow) {
+      throw ArgumentError('还款只能绑定有效的出账流水');
+    }
+    if (txn.accountId == profile.accountId) {
+      throw ArgumentError('这笔流水记在该信贷产品的账户上，不能核销它自己的待还');
+    }
+    if (txn.advanceId != null) {
+      throw ArgumentError('这笔流水已经关联到其他往来');
+    }
+    if (session.evidence.decisions.whereType<SmartRepaymentRecorded>().any(
+      (decision) => decision.transferId == txn.id,
+    )) {
+      throw ArgumentError('这笔流水已经记过还款');
+    }
+    if (txn.amountCents < amountCents) {
+      throw ArgumentError('关联流水金额不能小于记入还款的金额');
+    }
+    final accountId = txn.accountId;
+    final canTransfer =
+        accountId != null &&
+        accountId.isNotEmpty &&
+        session.view.accounts.any((account) => account.id == accountId);
+    final edit = EditTxnUseCase(session: session);
+    if (canTransfer) {
+      await edit(
+        txnId: txn.id,
+        flow: FlowKind.transfer,
+        transferFromAccountId: accountId,
+        transferToAccountId: profile.accountId,
+        transferNeedsRepay: false,
+        clearCategory: true,
+      );
+    } else {
+      await edit(txnId: txn.id, flow: FlowKind.excluded, clearCategory: true);
+    }
+    await recordTxnRepayment(
+      profileId: profile.id,
+      txnId: txn.id,
+      amountCents: amountCents,
+      occurredOn: txn.occurredAt,
+    );
   }
 
   int _openingForAssignment(String accountId, Txn current, DateTime now) {

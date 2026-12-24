@@ -482,6 +482,22 @@ final class PendingItem {
   final List<List<String>> candidatePaths;
 }
 
+/// 一笔收回 / 还款的结算事实：金额与到账日独立于是否绑定了流水。
+///
+/// 只记欠条、没有绑定真实流水的还款也有结算记录，规划色带与对象排期
+/// 都按它所在日期结清，而不是等一条流水来证明。
+final class BorrowSettlement {
+  const BorrowSettlement({
+    required this.amountCents,
+    required this.settledAt,
+    this.txnId,
+  });
+
+  final int amountCents;
+  final DateTime settledAt;
+  final String? txnId;
+}
+
 /// 从某个资金位置临时挪到另一个资金位置的钱，以及约定什么时候补回。
 /// 两侧都要能查到：被挪用的一侧待收回，占用的一侧待归还。
 final class Borrow {
@@ -501,7 +517,7 @@ final class Borrow {
     this.settleToOrigin = true,
     this.writtenOffCents = 0,
     this.estimatedLossCents = 0,
-    this.settlementTxnIds = const [],
+    this.settlements = const [],
     this.cancelled = false,
     this.originMissing = false,
     this.budgetId,
@@ -540,8 +556,8 @@ final class Borrow {
   /// 后续收款或核销不会改写当初的名义金额。
   final int estimatedLossCents;
 
-  /// 已关联到真实到账流水的 id。
-  final List<String> settlementTxnIds;
+  /// 每笔收回 / 还款的结算事实，按发生时间保留；绑定流水与否都记。
+  final List<BorrowSettlement> settlements;
 
   final bool cancelled;
 
@@ -568,7 +584,7 @@ final class Borrow {
     settleToOrigin: settleToOrigin,
     writtenOffCents: writtenOffCents,
     estimatedLossCents: estimatedLossCents,
-    settlementTxnIds: settlementTxnIds,
+    settlements: settlements,
     cancelled: cancelled,
     originMissing: originMissing ?? this.originMissing,
     budgetId: budgetId,
@@ -795,8 +811,9 @@ final class LedgerView {
       if (txn.accountId != null) continue;
       if (txn.isClosed || txn.isAccountUnread || !txn.affectsBalance) continue;
       if (anchor != null && !txn.occurredAt.isAfter(anchor)) continue;
-      delta +=
-          txn.direction == Direction.inflow ? txn.amountCents : -txn.amountCents;
+      delta += txn.direction == Direction.inflow
+          ? txn.amountCents
+          : -txn.amountCents;
     }
     return totalFundsBaselineCents + delta;
   }

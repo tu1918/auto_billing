@@ -537,8 +537,7 @@ PlanningLedger buildPlanningLedger({
     end ??= period.end.subtract(const Duration(days: 1));
     final target = summary.funding?.needCents ?? spec.targetCents ?? 0;
     final inflow =
-        spec.targetDirection == PlanTargetDirection.inflow ||
-        spec.savingPlan;
+        spec.targetDirection == PlanTargetDirection.inflow || spec.savingPlan;
     final status = _goalStatus(summary, today);
     final saved = summary.funding?.savedCents ?? 0;
     // 没有目标金额的攒钱计划（随意攒 / 无目标）按已攒显示，不画进度。
@@ -619,12 +618,14 @@ PlanningLedger buildPlanningLedger({
       final born = dateOnly(borrow.borrowedAt);
       if (start == null || born.isBefore(start)) start = born;
       events.add((day: born, deltaCents: sign * borrow.amountCents));
-      for (final txnId in borrow.settlementTxnIds) {
-        final txn = txnsById[txnId];
-        if (txn == null) continue;
+      for (final settlement in borrow.settlements) {
+        if (settlement.amountCents <= 0) continue;
+        final linked = settlement.txnId == null
+            ? null
+            : txnsById[settlement.txnId];
         events.add((
-          day: dateOnly(txn.occurredAt),
-          deltaCents: -sign * txn.advanceSettledCents,
+          day: dateOnly(linked?.occurredAt ?? settlement.settledAt),
+          deltaCents: -sign * settlement.amountCents,
         ));
       }
     }
