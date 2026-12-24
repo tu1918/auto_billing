@@ -385,6 +385,9 @@ LedgerView derive(
   final estimatedLossByBorrowId = <String, int>{};
   final writtenOffBorrows = <BorrowWrittenOff>[];
   final cancelledBorrowIds = <String>{};
+
+  /// 智能还款计划占用的负债账户；消费归入计划后流水的核算账户就在这里面。
+  final repaymentPlanAccounts = <String>{};
   final transferEventRaws = <String>{
     for (final decision in evidence.decisions)
       if (decision is WechatTransferEvent) decision.sourceRawId,
@@ -466,6 +469,8 @@ LedgerView derive(
         writtenOffBorrows.add(decision);
       case BorrowCancelled():
         cancelledBorrowIds.add(decision.borrowId);
+      case SmartRepaymentPlanConfigured():
+        repaymentPlanAccounts.add(decision.accountId);
       default:
         break;
     }
@@ -1701,16 +1706,16 @@ LedgerView derive(
         // 待收和待还（智能还款计划）可以同时存在：消费归入还款计划时，流水
         // 的核算账户会从资金账户改到对应的负债账户，但待收回仍挂在原支出上，
         // 不能因为账户搬迁就把关联断掉。
-        final originMovedToLiability =
+        final originOnRepaymentPlan =
             !isPayable &&
             origin.flow == FlowKind.expense &&
-            (accounts[origin.accountId]?.isLiability ?? false);
+            repaymentPlanAccounts.contains(origin.accountId);
         final matches = isPayable
             ? origin.direction == Direction.inflow &&
                   origin.accountId == borrow.toAccountId
             : origin.direction == Direction.outflow &&
                   (origin.accountId == borrow.fromAccountId ||
-                      originMovedToLiability) &&
+                      originOnRepaymentPlan) &&
                   (origin.flow == FlowKind.expense ||
                       origin.flow == FlowKind.excluded);
         if (matches) {
