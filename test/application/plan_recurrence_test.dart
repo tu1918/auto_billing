@@ -2,6 +2,7 @@ import 'package:flowledger/application/usecases/plan_recurrence.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_recurrence.dart';
+import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/domain/plan_recurrence_schedule.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -31,9 +32,36 @@ void main() {
       _date(2027, 2, 28),
       _date(2027, 3, 31),
     ]);
+    // 预算规则的期次是一个完整预算周期，额度要在整段里平摊与结转。
     expect(slots[0].period.end, _date(2027, 2, 27));
     expect(slots[1].period.end, _date(2027, 3, 30));
     expect(slots[2].period.end, _date(2027, 4, 29));
+
+    // 收支 / 往来 / 目标类期次是「哪一天该发生」的一件事：起止日期落在同一天。
+    final planRule = PlanRecurrenceRule(
+      id: 'rule',
+      title: '工资',
+      direction: PlanBudgetDirection.inflow,
+      amountCents: 1000,
+      ownAmountCents: 1000,
+      unit: PlanRecurrenceUnit.month,
+      interval: 1,
+      anchorDate: _date(2027, 1, 31),
+      placement: PlanRecurrencePlacement.onStartDay,
+      effectiveFrom: _date(2027, 1, 31),
+      defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
+    );
+    final planSlots = planRecurrenceSlots(planRule, _date(2027, 6, 1));
+    expect(planSlots.map((slot) => slot.period.start), [
+      _date(2027, 1, 31),
+      _date(2027, 2, 28),
+      _date(2027, 3, 31),
+      _date(2027, 4, 30),
+      _date(2027, 5, 31),
+    ]);
+    for (final slot in planSlots) {
+      expect(slot.period.end, slot.period.start);
+    }
   });
 
   test('规则总期数只看规则：次数上限 / 结束日 / 长期', () {
@@ -71,6 +99,19 @@ void main() {
         rule(endingOn: _date(2026, 12, 20), unit: PlanRecurrenceUnit.day),
       ),
       5,
+    );
+    // 剩余期次只看规则：长期没有总数，有截止日 / 次数上限才报剩余个数。
+    expect(planRecurrenceRemainingCount(rule(), _date(2026, 12, 16)), isNull);
+    expect(
+      1,
+      planRecurrenceRemainingCount(rule(maxOccurrences: 3), _date(2027, 1, 16)),
+    );
+    expect(
+      planRecurrenceRemainingCount(
+        rule(endingOn: _date(2027, 2, 16)),
+        _date(2026, 12, 16),
+      ),
+      2,
     );
   });
 

@@ -65,7 +65,7 @@ bool _isOccurrenceTime(Widget widget) {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('周期规则详情把具体期次列成卡片：未开始写开始时间、进行中写结束时间', (tester) async {
+  testWidgets('周期规则详情按未完成 / 进行中 / 未开始分段列期次卡片', (tester) async {
     await tester.runAsync(() async {
       // 让模拟器上的容器同意隐私政策，直接进入账本。
       final home = Directory.systemTemp.parent;
@@ -130,17 +130,32 @@ void main() {
     );
     await settle(tester, ms: 600);
 
-    // 只列 2 张卡片：进行中的这一期 + 最近一期未开始；更远的期次不铺出来。
-    expect(find.byWidgetPredicate(_isOccurrenceCard), findsNWidgets(2));
+    // 模板卡带频率、结束时间与状态灯；三段标题都在。
+    expect(
+      find.byKey(const ValueKey('recurring-rule-detail-frequency')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('recurring-rule-detail-end')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('recurring-rule-detail-status-light')),
+      findsOneWidget,
+    );
+    expect(find.text('未完成'), findsOneWidget);
+    expect(find.text('进行中'), findsWidgets);
+    expect(find.text('未开始'), findsOneWidget);
+    // 期次卡写的是期次日期（yyyy.mm.dd），不再写「开始 / 结束」。
+    expect(find.byWidgetPredicate(_isOccurrenceCard), findsWidgets);
     final times = tester
         .widgetList<Text>(find.byWidgetPredicate(_isOccurrenceTime))
         .map((text) => text.data ?? '')
         .toList();
-    expect(times.where((text) => text.startsWith('结束 ')), hasLength(1));
-    expect(times.where((text) => text.startsWith('开始 ')), hasLength(1));
+    expect(times, isNotEmpty);
     expect(
-      find.byKey(const ValueKey('recurring-rule-detail-occurrences-count')),
-      findsNothing,
+      times.every((text) => RegExp(r'^\d{4}\.\d{2}\.\d{2}$').hasMatch(text)),
+      isTrue,
     );
     // 留一点时间给外部截图。
     await settle(tester, ms: 2500);
