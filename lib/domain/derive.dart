@@ -526,13 +526,16 @@ LedgerView derive(
         (writtenOffById[op.borrowId] ?? 0) + op.amountCents;
   }
 
-  final settlementTxnIdsById = <String, List<String>>{};
+  final settlementsById = <String, List<BorrowSettlement>>{};
   for (final entry in repayEventsById.entries) {
-    final ids = [
+    settlementsById[entry.key] = [
       for (final op in entry.value)
-        if (op.txnId != null && op.txnId!.isNotEmpty) op.txnId!,
+        BorrowSettlement(
+          amountCents: op.amountCents,
+          settledAt: op.settledAt ?? op.recordedAt,
+          txnId: op.txnId == null || op.txnId!.isEmpty ? null : op.txnId,
+        ),
     ];
-    if (ids.isNotEmpty) settlementTxnIdsById[entry.key] = ids;
   }
 
   final categoryTree = categoryTreeOf(evidence.decisions);
@@ -579,7 +582,7 @@ LedgerView derive(
         settleToOrigin: op.settleToOrigin,
         writtenOffCents: writtenOffById[op.id] ?? 0,
         estimatedLossCents: estimatedLossByBorrowId[op.id] ?? 0,
-        settlementTxnIds: settlementTxnIdsById[op.id] ?? const [],
+        settlements: settlementsById[op.id] ?? const [],
         cancelled: cancelledBorrowIds.contains(op.id),
         budgetId: op.budgetId,
       ),
@@ -605,8 +608,7 @@ LedgerView derive(
           originTxnId: 'transfer:${op.id}:out',
           settleToOrigin: true,
           writtenOffCents: writtenOffById['transfer:${op.id}'] ?? 0,
-          settlementTxnIds:
-              settlementTxnIdsById['transfer:${op.id}'] ?? const [],
+          settlements: settlementsById['transfer:${op.id}'] ?? const [],
           cancelled: cancelledBorrowIds.contains('transfer:${op.id}'),
         ),
   ]..sort(compareBorrows);
@@ -1413,7 +1415,7 @@ LedgerView derive(
         originTxnId: entry.key,
         settleToOrigin: true,
         writtenOffCents: writtenOffById[borrowId] ?? 0,
-        settlementTxnIds: settlementTxnIdsById[borrowId] ?? const [],
+        settlements: settlementsById[borrowId] ?? const [],
         cancelled: cancelledBorrowIds.contains(borrowId),
       ),
     );

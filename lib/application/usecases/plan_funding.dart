@@ -220,6 +220,48 @@ final class PlanFundingUseCase {
   }) =>
       _linkExisting(PlanSettlementKind.expensePaid, nodeId, txnId, amountCents);
 
+  /// 给没有绑定真实流水的往来结算写一条计划结算记录。
+  ///
+  /// 对象排期期次仍按金额结清；[ledgerTxnId] 用派生层约定给合成结算流水
+  /// 的 id，计划层只按金额和路径汇总，不要求流水真的存在。
+  Future<void> recordBorrowSettlement({
+    required String nodeId,
+    required PlanSettlementKind kind,
+    required int amountCents,
+    required DateTime occurredOn,
+    required String ledgerTxnId,
+    String? accountId,
+  }) async {
+    if (amountCents <= 0) throw ArgumentError('结算金额必须大于 0');
+    await session.run((tx) async {
+      final node = derivePlanBudgetView(tx.evidence).byId(nodeId);
+      if (node == null) throw ArgumentError('计划预算不存在');
+      final expectedDirection = kind == PlanSettlementKind.incomeReceived
+          ? PlanBudgetDirection.inflow
+          : PlanBudgetDirection.outflow;
+      if (node.direction != expectedDirection) {
+        throw ArgumentError('实际收付方向与计划方向不一致');
+      }
+      tx.append(
+        (opId, now) => PlanFundingSettlementConfirmed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          settlement: PlanSettlementConfirmed(
+            id: opId,
+            kind: kind,
+            nodeId: node.id,
+            accountId: accountId ?? unassignedAccountId,
+            amountCents: amountCents,
+            occurredOn: occurredOn,
+            ledgerTxnId: ledgerTxnId,
+            path: _settlementPath(tx.evidence, node.id, occurredOn),
+          ),
+        ),
+      );
+    });
+  }
+
   /// 更换或取消一条流水当前的计划归属。
   ///
   /// [nodeId] 为空时只撤销旧归属；否则在同一批 op 中撤销旧记录并写入新计划，
@@ -230,7 +272,8 @@ final class PlanFundingUseCase {
     required int amountCents,
   }) async {
     await session.run((tx) async {
-      final txn = session.view.txnsOf()
+      final txn = session.view
+          .txnsOf()
           .where((value) => value.id == txnId)
           .firstOrNull;
       if (txn == null) throw ArgumentError('流水不存在');
@@ -341,7 +384,8 @@ final class PlanFundingUseCase {
       if (amountCents <= 0) throw ArgumentError('关联金额必须大于 0');
       final node = derivePlanBudgetView(tx.evidence).byId(nodeId);
       if (node == null) throw ArgumentError('计划预算不存在');
-      final txn = session.view.txnsOf()
+      final txn = session.view
+          .txnsOf()
           .where((value) => value.id == txnId)
           .firstOrNull;
       if (txn == null) throw ArgumentError('流水不存在');

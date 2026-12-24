@@ -5,9 +5,7 @@ import '../../application/session/ledger_session.dart';
 import '../../application/usecases/smart_repayment_plans.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
-import '../../domain/model/ledger_view.dart';
 import '../../domain/model/smart_repayment_plan.dart';
-import '../account_tracking_scope.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_form_dialog.dart';
@@ -15,6 +13,7 @@ import '../widgets/ledger_glass_button.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_toolbar.dart';
+import '../widgets/smart_repayment_dialog.dart';
 import 'smart_repayment_occurrence_page.dart';
 
 /// 规划页里的智能还款计划入口。
@@ -240,84 +239,17 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
   }
 
   Future<void> _repay(SmartRepaymentOccurrence occurrence) async {
-    final amount = TextEditingController(
-      text: (occurrence.remainingCents / 100).toStringAsFixed(2),
-    );
-    String? fundingId;
-    final accountTrackingEnabled = AccountTrackingScope.enabledOf(
+    final input = await showSmartRepaymentDialog(
       context,
-      fallback: widget.session.config.accountTrackingEnabled,
+      session: widget.session,
+      occurrence: occurrence,
     );
-    final funds = accountTrackingEnabled
-        ? widget.session.view.accounts
-              .where(
-                (account) =>
-                    !account.deleted &&
-                    account.claimed &&
-                    account.kind == AccountKind.funds,
-              )
-              .toList()
-        : const <Account>[];
-    final confirmed = await showLedgerDialog<bool>(
-      context: context,
-      builder: (dialogContext) => LedgerFormDialog(
-        title: Text('记一笔${occurrence.title}还款'),
-        confirmLabel: '记还款',
-        onConfirm: () => Navigator.of(dialogContext).pop(true),
-        child: StatefulBuilder(
-          builder: (context, setDialogState) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                key: const ValueKey('smart-repayment-amount'),
-                controller: amount,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText: '还款金额',
-                  prefixText: '¥ ',
-                  helperText: '当前剩余应还 ¥ ${Money(occurrence.remainingCents)}',
-                ),
-              ),
-              if (funds.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String?>(
-                  initialValue: fundingId,
-                  decoration: const InputDecoration(labelText: '从哪个资金账户还'),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                      value: null,
-                      child: Text('暂不关联资金账户'),
-                    ),
-                    for (final account in funds)
-                      DropdownMenuItem<String?>(
-                        value: account.id,
-                        child: Text(account.displayName),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    setDialogState(() => fundingId = value);
-                  },
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final money = Money.tryParse(amount.text);
-    if (money == null || money.cents <= 0) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('请输入正确的还款金额')));
-      return;
-    }
+    if (input == null || !mounted) return;
     await _run(
-      () => SmartRepaymentPlanUseCase(session: widget.session).recordRepayment(
-        occurrenceId: occurrence.id,
-        amountCents: money.cents,
-        fundingAccountId: fundingId,
+      () => applySmartRepayment(
+        session: widget.session,
+        occurrence: occurrence,
+        input: input,
       ),
     );
   }
@@ -528,7 +460,7 @@ String _occurrenceText(SmartRepaymentOccurrence occurrence) {
   final dueText = due == null ? '还款日未设置' : '${due.month}月${due.day}日应还';
   final phase = switch (occurrence.state) {
     SmartRepaymentOccurrenceState.accumulating => '正在累计',
-    SmartRepaymentOccurrenceState.frozen => '已出账并冻结',
+    SmartRepaymentOccurrenceState.frozen => '已出账',
     SmartRepaymentOccurrenceState.overdue => '已逾期',
     SmartRepaymentOccurrenceState.settled => '已结清',
   };

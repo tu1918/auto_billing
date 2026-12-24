@@ -2,6 +2,7 @@ import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_funding.dart' show PlanSettlementKind;
 import '../../domain/model/plan_semantics.dart';
 import '../session/ledger_session.dart';
 import 'parties.dart';
@@ -168,7 +169,10 @@ final class AdvanceUseCase {
     bool settleToOrigin = true,
     String? budgetId,
   }) async {
-    final txn = session.view.txnsOf().where((item) => item.id == txnId).firstOrNull;
+    final txn = session.view
+        .txnsOf()
+        .where((item) => item.id == txnId)
+        .firstOrNull;
     if (txn == null) throw ArgumentError('流水不存在');
     if (!txn.isEffective || txn.direction != Direction.outflow) {
       throw ArgumentError('只有有效的出账流水可以标记为可报销');
@@ -217,7 +221,10 @@ final class AdvanceUseCase {
     String? reason,
     bool settleToOrigin = true,
   }) async {
-    final txn = session.view.txnsOf().where((item) => item.id == txnId).firstOrNull;
+    final txn = session.view
+        .txnsOf()
+        .where((item) => item.id == txnId)
+        .firstOrNull;
     if (txn == null) throw ArgumentError('流水不存在');
     if (!txn.isEffective || txn.direction != Direction.inflow) {
       throw ArgumentError('只有有效的入账流水可以标记为待还');
@@ -276,9 +283,11 @@ final class AdvanceUseCase {
     Borrow borrow,
     int amountCents,
     String? txnId,
+    String settlementOpId,
   ) async {
     final linked = txnId?.trim();
-    if (linked == null || linked.isEmpty) return;
+    final hasLinked = linked != null && linked.isNotEmpty;
+    final ledgerTxnId = hasLinked ? linked : 'advanceSettle:$settlementOpId';
     final partyName = borrow.externalParty?.trim() ?? '';
     if (partyName.isEmpty) return;
     final party = session.view.parties.byName(partyName);
@@ -288,6 +297,7 @@ final class AdvanceUseCase {
         ? PlanBudgetDirection.outflow
         : PlanBudgetDirection.inflow;
     final funding = PlanFundingUseCase(session: session);
+    final occurredOn = session.now;
     var remaining = amountCents;
     try {
       while (remaining > 0) {
@@ -299,17 +309,30 @@ final class AdvanceUseCase {
         final open = node.amountCents - settled;
         if (open <= 0) break;
         final take = open < remaining ? open : remaining;
-        if (payable) {
-          await funding.linkExistingExpense(
-            nodeId: node.id,
-            txnId: linked,
-            amountCents: take,
-          );
+        if (hasLinked) {
+          if (payable) {
+            await funding.linkExistingExpense(
+              nodeId: node.id,
+              txnId: linked,
+              amountCents: take,
+            );
+          } else {
+            await funding.linkExistingIncome(
+              nodeId: node.id,
+              txnId: linked,
+              amountCents: take,
+            );
+          }
         } else {
-          await funding.linkExistingIncome(
+          await funding.recordBorrowSettlement(
             nodeId: node.id,
-            txnId: linked,
+            kind: payable
+                ? PlanSettlementKind.expensePaid
+                : PlanSettlementKind.incomeReceived,
             amountCents: take,
+            occurredOn: occurredOn,
+            ledgerTxnId: ledgerTxnId,
+            accountId: payable ? borrow.toAccountId : borrow.fromAccountId,
           );
         }
         remaining -= take;
@@ -373,7 +396,8 @@ final class AdvanceUseCase {
     }
 
     if (linked != null && linked.isNotEmpty) {
-      final txn = session.view.txnsOf()
+      final txn = session.view
+          .txnsOf()
           .where((item) => item.id == linked)
           .firstOrNull;
       if (txn == null) throw ArgumentError('关联流水不存在');
@@ -400,9 +424,11 @@ final class AdvanceUseCase {
       }
     }
 
+    var settlementOpId = '';
     await session.run((tx) async {
-      tx.append(
-        (opId, now) => BorrowRepaid(
+      tx.append((opId, now) {
+        settlementOpId = opId;
+        return BorrowRepaid(
           id: opId,
           deviceId: tx.deviceId,
           recordedAt: now,
@@ -410,10 +436,10 @@ final class AdvanceUseCase {
           amountCents: amountCents,
           txnId: linked == null || linked.isEmpty ? null : linked,
           settledAt: now,
-        ),
-      );
+        );
+      });
     });
-    await _settleSchedule(borrow, amountCents, linked);
+    await _settleSchedule(borrow, amountCents, linked, settlementOpId);
   }
 
   /// 更新对外应收的预计损失。名义未结金额不改，预计可收回金额由它
@@ -489,20 +515,27 @@ final class AdvanceUseCase {
   Future<int> settleAll(Iterable<String> borrowIds) async {
     final targets = _externalPending(borrowIds);
     if (targets.isEmpty) return 0;
+    final repaidOpIds = <String, String>{};
     await session.run((tx) async {
       for (final borrow in targets) {
-        tx.append(
-          (opId, now) => BorrowRepaid(
+        tx.append((opId, now) {
+          repaidOpIds[borrow.id] = opId;
+          return BorrowRepaid(
             id: opId,
             deviceId: tx.deviceId,
             recordedAt: now,
             borrowId: borrow.id,
             amountCents: borrow.outstandingCents,
             settledAt: now,
-          ),
-        );
+          );
+        });
       }
     });
+    for (final borrow in targets) {
+      final opId = repaidOpIds[borrow.id];
+      if (opId == null) continue;
+      await _settleSchedule(borrow, borrow.outstandingCents, null, opId);
+    }
     return targets.length;
   }
 

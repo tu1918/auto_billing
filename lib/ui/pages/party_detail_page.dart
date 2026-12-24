@@ -160,11 +160,19 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
 
   Future<void> _settleBorrow(Borrow borrow) async {
     if (_busy) return;
-    final amount = await showSettleOpenItemDialog(context, borrow: borrow);
-    if (amount == null || !mounted) return;
+    final input = await showSettleOpenItemDialog(
+      context,
+      borrow: borrow,
+      view: widget.session.view,
+    );
+    if (input == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      await _advances.settle(borrowId: borrow.id, amountCents: amount);
+      await _advances.settle(
+        borrowId: borrow.id,
+        amountCents: input.amountCents,
+        txnId: input.txnId,
+      );
       if (!mounted) return;
       _refresh();
       _showMessage(borrow.isPayable ? '已记还款' : '已记收回');
@@ -725,6 +733,14 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       for (final node in schedules.nodes)
         if (!schedules.ruleNodeIds.contains(node.id)) node,
     ];
+    final settledNodeIds = <String>{
+      for (final node in schedules.nodes)
+        if ((scheduleDirection == PlanBudgetDirection.outflow
+                ? widget.session.planFunding.actualPaidByNode(node.id)
+                : widget.session.planFunding.actualReceivedByNode(node.id)) >=
+            node.amountCents)
+          node.id,
+    };
     final txns = _partyTxns(view, borrows);
     final months = groupTxnsByMonth(txns);
     final accountNames = {
@@ -762,6 +778,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
                   child: _PartySchedules(
                     receivable: scheduleReceivable,
                     nodes: displayNodes,
+                    settledNodeIds: settledNodeIds,
                     rules: schedules.rules,
                     stoppedRuleIds: widget
                         .session
@@ -1081,6 +1098,7 @@ class _PartySchedules extends StatelessWidget {
     required this.rules,
     required this.stoppedRuleIds,
     required this.unscheduledCents,
+    required this.settledNodeIds,
     required this.onAdd,
     required this.onOpenNode,
     required this.onEditRule,
@@ -1091,6 +1109,7 @@ class _PartySchedules extends StatelessWidget {
 
   final bool receivable;
   final List<PlanBudgetNode> nodes;
+  final Set<String> settledNodeIds;
   final List<PlanRecurrenceRule> rules;
   final Set<String> stoppedRuleIds;
   final int unscheduledCents;
@@ -1192,7 +1211,11 @@ class _PartySchedules extends StatelessWidget {
                           right: 4,
                         ),
                         title: Text(node.title),
-                        subtitle: Text(_periodText(node)),
+                        subtitle: Text(
+                          settledNodeIds.contains(node.id)
+                              ? '${_periodText(node)} · 已结清'
+                              : _periodText(node),
+                        ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [

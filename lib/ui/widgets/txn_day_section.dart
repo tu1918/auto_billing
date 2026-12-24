@@ -919,14 +919,16 @@ class _TxnTile extends StatelessWidget {
         Chip(
           key: ValueKey('txn-advance-${txn.id}'),
           label: Text(
-            txn.advanceRole == AdvanceRole.origin
-                ? [
-                    '${advanceRoleLabel(txn.advanceRole, txn.advanceKind)} · '
-                        '${advanceStateLabel(txn.advanceKind, txn.advanceState)}',
-                    if (txn.personalExpenseCents > 0)
-                      '个人承担 ¥ ${Money(txn.personalExpenseCents)}',
-                  ].join(' · ')
-                : advanceRoleLabel(txn.advanceRole, txn.advanceKind),
+            [
+              advanceFlowLabel(
+                txn.advanceRole,
+                txn.advanceKind,
+                txn.advanceState,
+              ),
+              if (txn.advanceRole == AdvanceRole.origin &&
+                  txn.personalExpenseCents > 0)
+                '个人承担 ¥ ${Money(txn.personalExpenseCents)}',
+            ].join(' · '),
           ),
           avatar: Icon(
             txn.advanceRole == AdvanceRole.settlement

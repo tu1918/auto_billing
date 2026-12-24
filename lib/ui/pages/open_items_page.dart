@@ -322,12 +322,20 @@ class _OpenItemsPageState extends State<OpenItemsPage>
   Future<void> _settleBorrow(Borrow borrow) async {
     if (_busy) return;
     final payable = borrow.isPayable;
-    final amount = await showSettleOpenItemDialog(context, borrow: borrow);
-    if (amount == null || !mounted) return;
+    final input = await showSettleOpenItemDialog(
+      context,
+      borrow: borrow,
+      view: widget.session.view,
+    );
+    if (input == null || !mounted) return;
 
     setState(() => _busy = true);
     try {
-      await _advances.settle(borrowId: borrow.id, amountCents: amount);
+      await _advances.settle(
+        borrowId: borrow.id,
+        amountCents: input.amountCents,
+        txnId: input.txnId,
+      );
       if (!mounted) return;
       widget.onChanged?.call();
       setState(() {});
