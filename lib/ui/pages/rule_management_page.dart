@@ -581,8 +581,8 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         .planBudgetLifecycleOn(widget.session.now)
         .closedNodeIds
         .contains(node.id);
-    final body = Padding(
-      padding: EdgeInsets.only(left: 16 + depth * 18, right: 4),
+    final content = Padding(
+      padding: const EdgeInsets.only(left: 16, right: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -673,6 +673,16 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         ],
       ),
     );
+    // 进度挂在节点这一行下面：父计划和每个子计划各画各的，按层级缩进。
+    final progress = _progressOf(node);
+    final Widget presented = progress == null
+        ? content
+        : ledgerCardProgressLayoutOf(context)
+              .present(context, progress, content);
+    final body = Padding(
+      padding: EdgeInsets.only(left: depth * 18),
+      child: presented,
+    );
     return InkWell(
       key: ValueKey('rule-node-${node.id}'),
       onTap: () => _openNode(node),
@@ -724,8 +734,8 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     );
   }
 
-  /// 一个计划（根节点连同子节点）一张卡。带进度的卡片交给
-  /// [LedgerProgressCard] 呈现进度，其余计划只是普通卡片。
+  /// 一个计划（根节点连同子节点）一张卡：进度挂在各自的节点行下面，
+  /// 父计划和子计划各显示自己的进度，不再合并成卡片底部的一条。
   Widget _planCard(_NodeSegment segment) {
     final root = segment.root;
     final rows = <Widget>[];
@@ -733,13 +743,10 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       if (index > 0) rows.add(_divider());
       rows.add(_nodeTile(node, depth));
     }
-    final content = Column(children: rows);
-    final progress = _progressOf(root);
-    final key = ValueKey('plan-card:${root.id}');
-    if (progress == null) {
-      return LedgerGlassCard(key: key, child: content);
-    }
-    return LedgerProgressCard(key: key, progress: progress, child: content);
+    return LedgerGlassCard(
+      key: ValueKey('plan-card:${root.id}'),
+      child: Column(children: rows),
+    );
   }
 
   /// 规则与计划混排的一节：规则一张卡，每个计划各自一张卡。
@@ -759,7 +766,11 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     );
   }
 
-  /// 卡片底部的进度：支出预算沿用节奏分段条；攒钱计划与收入目标按比例。
+  /// 每个节点自己的进度，父子各算各的：
+  /// - 支出预算沿用节奏分段条；
+  /// - 攒钱计划 / 支出目标按「已攒 | 已留 对目标」；
+  /// - 收入目标按「已收 对目标」；
+  /// - 子计划与明细按自己的已结算对应付额。
   LedgerCardProgress? _progressOf(PlanBudgetNode node) {
     final policy = widget.session.planSemantics.of(node.id);
     if (policy == null) return null;
@@ -768,19 +779,18 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     if (envelope != null && !inflow) {
       return BudgetCardProgress(envelope);
     }
-    if (!inflow) return null;
     if (isSavingPlanPolicy(policy)) {
-      // 攒钱计划：目标型按「已攒 / 目标」给比例进度；没有目标就不画进度。
+      // 目标型按「已攒 / 已留 对目标」给比例进度；没有目标就不画进度。
       final funding = widget.session.planView.summaryById(node.id)?.funding;
       final target = funding?.needCents ?? node.amountCents;
       final saved = funding?.savedCents ?? policy.initialSavedCents;
       if (target <= 0) return null;
       return RatioCardProgress(
         ratio: saved / target,
-        label: '已攒 ¥ ${Money(saved)} / ¥ ${Money(target)}',
+        label: '${inflow ? '已攒' : '已留'} ¥ ${Money(saved)} / ¥ ${Money(target)}',
       );
     }
-    if (policy.usage == PlanUsage.budget && node.parentId == null) {
+    if (inflow && policy.usage == PlanUsage.budget) {
       // 收入目标：按「已收 / 目标」给比例进度。
       final target = envelope?.allocatedCents ?? node.amountCents;
       final received =
@@ -792,7 +802,22 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         label: '已收 ¥ ${Money(received)} / ¥ ${Money(target)}',
       );
     }
-    return null;
+    // 子计划与明细：只按节点自己的结算算进度，父计划不替子计划汇总，
+    // 子计划也不把父计划的额度算进来。
+    final received = widget.session.projectionQueries.effectiveReceivedCentsOf(
+      node.id,
+    );
+    final paid = widget.session.projectionQueries.effectivePaidCentsOf(node.id);
+    final net = received - paid;
+    final amount = inflow
+        ? node.amountCents - (net < 0 ? net : 0)
+        : node.amountCents + received;
+    final settled = inflow ? (net > 0 ? net : 0) : paid;
+    if (amount <= 0) return null;
+    return RatioCardProgress(
+      ratio: settled / amount,
+      label: '${inflow ? '已收' : '已结'} ¥ ${Money(settled)} / ¥ ${Money(amount)}',
+    );
   }
 
   Widget _divider() {

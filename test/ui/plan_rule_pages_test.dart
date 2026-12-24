@@ -12,10 +12,10 @@ import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/adapters/expense_budget_plan_adapter.dart';
 import 'package:flowledger/ui/adapters/plan_editor_plan_adapter.dart';
+import 'package:flowledger/ui/adapters/plan_tree_adapter.dart';
 import 'package:flowledger/ui/adapters/recurring_event_plan_adapter.dart';
 import 'package:flowledger/ui/pages/rule_management_page.dart';
 import 'package:flowledger/ui/widgets/budget_pace_bar.dart';
-import 'package:flowledger/ui/widgets/progress_card.dart';
 
 import '../support/planning_test_support.dart';
 
@@ -114,10 +114,7 @@ void main() {
       ),
     );
     await PlanSemanticsUseCase(session: session).configure(
-      ConfigurePlanSemantics(
-        nodeId: incomeRef.id,
-        usage: PlanUsage.detail,
-      ),
+      ConfigurePlanSemantics(nodeId: incomeRef.id, usage: PlanUsage.detail),
     );
 
     await _pumpRules(tester, session, PlanRuleCategory.income);
@@ -180,7 +177,7 @@ void main() {
     expect(envelope.actualBudgetCents, 70000);
     expect(envelope.spendableAvailableCents, 50000);
   });
-  testWidgets('攒钱计划、支出预算、收入目标各自一张独立卡片，底部各有进度', (tester) async {
+  testWidgets('攒钱计划、支出预算、收入目标各自一张独立卡片，进度挂在各自节点行下', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
     final savingId = await createUnifiedGoalFromEditor(
       session: session,
@@ -214,30 +211,102 @@ void main() {
     );
 
     await _pumpRules(tester, session, PlanRuleCategory.allocation);
-    // 每个计划一张独立卡片，而不是同一张卡里的若干行。
+    // 每个计划一张独立卡片，进度挂在节点自己那一行下面。
     final savingCard = find.byKey(ValueKey('plan-card:$savingId'));
     final budgetCard = find.byKey(ValueKey('plan-card:$budgetId'));
     expect(savingCard, findsOneWidget);
     expect(budgetCard, findsOneWidget);
-    expect(tester.widget(savingCard), isA<LedgerProgressCard>());
-    expect(tester.widget(budgetCard), isA<LedgerProgressCard>());
     final savingBar = tester.widget<LinearProgressIndicator>(
       find.descendant(
-        of: savingCard,
+        of: find.byKey(ValueKey('rule-node-$savingId')),
         matching: find.byType(LinearProgressIndicator),
       ),
     );
     expect(savingBar.value, closeTo(0.2, 0.001));
     expect(find.text('已攒 ¥ 1000.00 / ¥ 5000.00'), findsOneWidget);
     expect(
-      find.descendant(of: budgetCard, matching: find.byType(BudgetPaceBar)),
+      find.descendant(
+        of: find.byKey(ValueKey('rule-node-$budgetId')),
+        matching: find.byType(BudgetPaceBar),
+      ),
       findsOneWidget,
     );
 
     await _pumpRules(tester, session, PlanRuleCategory.income);
     final incomeCard = find.byKey(ValueKey('plan-card:$incomeId'));
     expect(incomeCard, findsOneWidget);
-    expect(tester.widget(incomeCard), isA<LedgerProgressCard>());
+    final incomeBar = tester.widget<LinearProgressIndicator>(
+      find.descendant(
+        of: find.byKey(ValueKey('rule-node-$incomeId')),
+        matching: find.byType(LinearProgressIndicator),
+      ),
+    );
+    expect(incomeBar.value, closeTo(0, 0.001));
     expect(find.text('已收 ¥ 0.00 / ¥ 4000.00'), findsOneWidget);
+  });
+
+  testWidgets('父计划和每个子计划各自画自己的进度条，互不汇总', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
+    final rootId = await createExpenseBudgetTree(
+      session: session,
+      title: '生活费',
+      period: PlanBudgetPeriod(
+        start: DateTime(2026, 12, 1),
+        end: DateTime(2026, 12, 31),
+      ),
+      totalCents: 200000,
+      ownCents: 120000,
+      items: const [],
+    );
+    final childId = await addSubPlan(
+      session: session,
+      parentId: rootId,
+      title: '餐饮',
+      amountCents: 80000,
+      start: DateTime(2026, 12, 1),
+      end: DateTime(2026, 12, 31),
+    );
+
+    await _pumpRules(tester, session, PlanRuleCategory.allocation);
+    final rootRow = find.byKey(ValueKey('rule-node-$rootId'));
+    final childRow = find.byKey(ValueKey('rule-node-$childId'));
+    expect(rootRow, findsOneWidget);
+    expect(childRow, findsOneWidget);
+    // 同一张卡里：父计划是预算节奏条，子计划按自己的金额给比例进度。
+    expect(
+      find.descendant(of: rootRow, matching: find.byType(BudgetPaceBar)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: childRow, matching: find.byType(BudgetPaceBar)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: childRow,
+        matching: find.byType(LinearProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    final childBar = tester.widget<LinearProgressIndicator>(
+      find.descendant(
+        of: childRow,
+        matching: find.byType(LinearProgressIndicator),
+      ),
+    );
+    expect(childBar.value, closeTo(0, 0.001));
+    expect(find.text('已结 ¥ 0.00 / ¥ 800.00'), findsOneWidget);
+    // 两条进度条各在自己的行里：子计划在父计划下面，并按层级向右缩进。
+    final rootRect = tester.getRect(
+      find.descendant(of: rootRow, matching: find.byType(BudgetPaceBar)),
+    );
+    final childRect = tester.getRect(
+      find.descendant(
+        of: childRow,
+        matching: find.byType(LinearProgressIndicator),
+      ),
+    );
+    expect(childRect.top, greaterThan(rootRect.bottom));
+    expect(childRect.left, greaterThan(rootRect.left));
   });
 }
