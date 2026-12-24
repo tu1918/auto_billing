@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/edit_txn.dart';
 import '../../core/money.dart';
+import '../../domain/category_usage.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/rules/report.dart';
@@ -735,6 +736,7 @@ class ReportViewState extends State<ReportPage> {
       context,
       tree: _view.categories,
       kind: _classifyKind,
+      frequentCategoryIds: frequentCategoryIdsOf(_view, kind: _classifyKind),
     );
     if (choice == null || !mounted) return;
     final categoryId = choice.clear ? null : choice.id;

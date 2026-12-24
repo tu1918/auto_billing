@@ -7,6 +7,7 @@ import '../../application/usecases/plan_budget.dart';
 import '../../application/usecases/plan_semantics.dart';
 import '../../application/usecases/income_leverage.dart';
 import '../../core/money.dart';
+import '../../domain/category_usage.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan.dart';
@@ -310,6 +311,10 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
       tree: widget.session.view.categories,
       kind: CategoryKind.expense,
       selectedId: _categoryId,
+      frequentCategoryIds: frequentCategoryIdsOf(
+        widget.session.view,
+        kind: CategoryKind.expense,
+      ),
     );
     if (choice == null) return;
     setState(() => _categoryId = choice.clear ? null : choice.id);

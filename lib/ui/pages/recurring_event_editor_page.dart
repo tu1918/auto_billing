@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../core/money.dart';
+import '../../domain/category_usage.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_recurrence.dart';
@@ -198,13 +199,18 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
   }
 
   Future<void> _pickCategory() async {
+    final kind = _direction == PlanBudgetDirection.inflow
+        ? CategoryKind.income
+        : CategoryKind.expense;
     final choice = await showCategoryPicker(
       context,
       tree: widget.session.view.categories,
-      kind: _direction == PlanBudgetDirection.inflow
-          ? CategoryKind.income
-          : CategoryKind.expense,
+      kind: kind,
       selectedId: _categoryId,
+      frequentCategoryIds: frequentCategoryIdsOf(
+        widget.session.view,
+        kind: kind,
+      ),
     );
     if (choice == null) return;
     setState(() => _categoryId = choice.clear ? null : choice.id);
