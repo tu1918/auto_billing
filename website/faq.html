@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>常见问题 · 寄己记</title>
+  <meta name="description" content="寄己记的常见问题：数据是否上传、支持哪些账单、通知短信与无障碍权限的用途、余额校准与换机迁移。">
+  <link rel="canonical" href="https://example.com/faq.html">
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="常见问题 · 寄己记">
+  <meta property="og:description" content="数据是否上传、支持哪些账单、权限用途、余额校准与换机迁移。">
+  <meta property="og:url" content="https://example.com/faq.html">
+  <meta property="og:image" content="https://example.com/assets/icon-1024.png">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/index.html">
+        <img src="/assets/icon.svg" alt="" width="30" height="30">
+        寄己记
+      </a>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="/index.html#features">功能</a>
+        <a href="privacy.html">隐私政策</a>
+        <a class="nav-cta" href="/index.html">首页</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      <div class="page-head">
+        <h1>常见问题</h1>
+        <p class="page-meta">关于数据、权限、账单格式与日常对账。没写到的可以发邮件问。</p>
+      </div>
+
+      <div class="doc">
+        <section>
+          <h2>数据与隐私</h2>
+          <div class="faq-list">
+            <details>
+              <summary>会把我的账本上传吗？</summary>
+              <div class="answer">
+                <p>不会。寄己记没有账号体系，也没有接收账本数据的服务器。通知、短信、页面文字、账单文件和统计结果都在手机本地处理与保存。</p>
+              </div>
+            </details>
+            <details>
+              <summary>数据存在哪里？卸载会怎样？</summary>
+              <div class="answer">
+                <p>账本、采集原文、账单附件与诊断日志都放在应用的私有目录。卸载应用或在设置里「清除本机全部数据」，会删除这些内容，包括系统加密存储里的邮箱授权码。</p>
+                <p>采集原文默认保留 30 天，到期只保留哈希和解析出的流水；导入的账单附件在解析成功后保留 7 天。</p>
+              </div>
+            </details>
+            <details>
+              <summary>能导出自己的数据吗？</summary>
+              <div class="answer">
+                <p>能。设置里可以「导出账本数据」，得到完整的 op_log，包含采集原文与解析出的流水。也可以导出诊断日志，但导出前会提示其中可能包含未识别页面的文字样本。</p>
+              </div>
+            </details>
+            <details>
+              <summary>诊断日志里会有短信和通知正文吗？</summary>
+              <div class="answer">
+                <p>不会有。短信与通知的正文和预览不写日志，只保留长度、关键词命中、金额是否存在这类元数据；页面样本可能包含页面文字，只在主动导出或分享时离开设备。</p>
+              </div>
+            </details>
+            <details>
+              <summary>怎么撤回同意？</summary>
+              <div class="answer">
+                <p>在设置的「自动记账采集」里点「撤回同意并关闭自动记账」。撤回后立即停止后续采集，也可以逐项关闭通知、短信、页面文字读取或截图识别。撤回不影响撤回前已经完成的处理。</p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section>
+          <h2>支持范围</h2>
+          <div class="faq-list">
+            <details>
+              <summary>支持哪些账单和平台？</summary>
+              <div class="answer">
+                <p>账单导入支持微信、支付宝（含小荷包收支明细）、京东和美团。自动记账覆盖微信、支付宝的支付通知与支付结果页，以及银行短信。</p>
+                <p>抖音账单的导入入口暂时停用；已有 PDF 文本层解析能力保留。</p>
+              </div>
+            </details>
+            <details>
+              <summary>有 iOS 版吗？</summary>
+              <div class="answer">
+                <p>目前以 Android 为主，iOS 适配还在计划中。iOS 上通知、短信与页面读取的能力和 Android 不同，需要单独评估。</p>
+              </div>
+            </details>
+            <details>
+              <summary>收费吗？</summary>
+              <div class="answer">
+                <p>目前免费，没有内购、广告或订阅。以后如果调整，会先在应用内和本页说明。</p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section>
+          <h2>权限</h2>
+          <div class="faq-list">
+            <details>
+              <summary>为什么需要通知使用权？</summary>
+              <div class="answer">
+                <p>微信、支付宝的扫码支付通常只在通知栏留下结果。读取支付类通知里的金额、商户、时间与单号，才能自动记一笔。其他通知只记录包名与长度，不保存正文。</p>
+              </div>
+            </details>
+            <details>
+              <summary>为什么需要短信权限？</summary>
+              <div class="answer">
+                <p>银行卡扣款提醒通常以短信到达。应用只把疑似银行通知的短信放进采集队列，读取金额、余额与卡尾号；其他短信只记录脱敏发送方和长度。</p>
+              </div>
+            </details>
+            <details>
+              <summary>无障碍服务具体读什么？</summary>
+              <div class="answer">
+                <p>只在你单独开启「页面文字读取」后，读取已登记的支付结果页上的可见文字。出现密码、验证码等输入控件时直接跳过；聊天页、消息列表和历史账单列表不读。</p>
+                <p>截图识别是另一个独立开关，只对微信转账、红包这类无障碍树为空的页面截一次屏，用内置的 ML Kit 模型在本机识别，图片不落盘。</p>
+              </div>
+            </details>
+            <details>
+              <summary>不开这些权限还能用吗？</summary>
+              <div class="answer">
+                <p>能。手动记账、账单导入、账户与报表都不依赖这些权限。不开通知或短信，只影响对应来源的自动入账；不开无障碍，只是不能从支付结果页补全信息。</p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section>
+          <h2>使用与对账</h2>
+          <div class="faq-list">
+            <details>
+              <summary>同一笔钱为什么出现两条？</summary>
+              <div class="answer">
+                <p>通知、短信、页面和账单可能各记了一次。应用会按金额、时间和账户自动合并；证据不够时会留下「疑似同一笔」的待确认项，由你决定合并还是保留。</p>
+                <p>同额但账户明确不同的两笔消费不会被自动合并，避免把真实的两笔算成一笔。</p>
+              </div>
+            </details>
+            <details>
+              <summary>余额对不上怎么办？</summary>
+              <div class="answer">
+                <p>打开账户详情，点「校准」，填入此刻在微信、支付宝或银行里看到的真实余额。花呗、信用卡等负债填负数。校准保存前会先提醒对账，确认后从此刻重新累加。</p>
+              </div>
+            </details>
+            <details>
+              <summary>换手机怎么迁移？</summary>
+              <div class="answer">
+                <p>先在设置里导出账本留档。目前没有账本导入入口，换机后需要重新导入账单并校准余额；导出的 op_log 用于自己保存和核对。</p>
+              </div>
+            </details>
+            <details>
+              <summary>账单导入的解压码是什么？</summary>
+              <div class="answer">
+                <p>微信、支付宝导出的账单压缩包通常带密码，密码会写在邮件正文或导出页面里。每次导出的密码可能不同，所以应用不按平台复用旧密码，每份账单单独填写。</p>
+              </div>
+            </details>
+            <details>
+              <summary>邮箱导入用的是登录密码吗？</summary>
+              <div class="answer">
+                <p>不是。QQ、163、126 需要在网页版邮箱开启 IMAP 并生成授权码；Gmail、iCloud 需要应用专用密码（Gmail 还需先开启两步验证）。授权码只保存在系统的加密存储里。</p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section>
+          <h2>还有问题</h2>
+          <p>发邮件到 <a href="mailto:hello@example.com">hello@example.com</a>。请附上平台、页面类型和错误提示；不要直接发送完整账单文件。</p>
+          <a class="back-link" href="/index.html">&larr; 回到首页</a>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-top">
+        <a class="brand" href="/index.html">
+          <img src="/assets/icon.svg" alt="" width="26" height="26">
+          寄己记
+        </a>
+        <nav class="footer-links" aria-label="页脚导航">
+          <a href="index.html">首页</a>
+          <a href="faq.html">常见问题</a>
+          <a href="privacy.html">隐私政策</a>
+          <a href="terms.html">用户协议</a>
+          <a href="mailto:hello@example.com">联系</a>
+        </nav>
+      </div>
+      <div class="footer-meta">
+        <span>© 2026 寄己记 · 个人开发者</span>
+        <a href="https://beian.miit.gov.cn/" rel="noopener noreferrer" target="_blank">京ICP备XXXXXXXX号</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

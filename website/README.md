@@ -1,0 +1,67 @@
+# 寄己记官网
+
+用于网站 ICP 备案和 App 上架的纯静态站点。没有构建步骤，不引用外部字体、图标库、CDN 或统计脚本，整个目录可以直接上传到任何静态服务器。
+
+## 本地预览
+
+```bash
+python -m http.server 8123 --directory website
+```
+
+打开 `http://localhost:8123/`。全部页面和资源都在 `website/` 内。
+
+## 页面
+
+| 文件 | 用途 |
+| --- | --- |
+| `index.html` | 首页：产品介绍、自动记账来源、界面截图、能力清单、三步上手、隐私摘要、FAQ 摘要 |
+| `faq.html` | 常见问题：数据与隐私、支持范围、权限、使用与对账 |
+| `privacy.html` | 隐私政策全文，与 App 内 `2026-11-18` 版本一致 |
+| `terms.html` | 用户协议 |
+| `404.html` | 404 页面，Nginx 通过 `error_page` 指向它 |
+
+## 上线前必须替换
+
+1. **域名**：全站把 `https://example.com` 换成实际域名（canonical、Open Graph、sitemap、robots）。
+2. **联系邮箱**：把 `hello@example.com` 换成实际邮箱。
+3. **备案号**：把页脚的 `京ICP备XXXXXXXX号` 换成实际号码，链接已指向 `https://beian.miit.gov.cn/`。
+4. **截图**：`assets/screenshots/` 里补上 `home.png`、`ledger.png`、`accounts.png`。建议从模拟器或真机截 1080×2400（9:20），页面会按 `object-fit: cover` 裁进手机外框。
+
+替换示例：
+
+```bash
+grep -rl "example.com" website | xargs sed -i 's#https://example.com#https://你的域名#g'
+grep -rl "hello@example.com" website | xargs sed -i 's#hello@example.com#你的邮箱#g'
+grep -rl "京ICP备XXXXXXXX号" website | xargs sed -i 's#京ICP备XXXXXXXX号#京ICP备你的号码#g'
+```
+
+## 部署
+
+```bash
+# 上传整个目录
+rsync -av website/ user@server:/var/www/jijiji/
+
+# Nginx 站点配置参考 nginx.conf.example
+```
+
+要点：
+
+- 站点根指向 `website/`，首页是 `index.html`。
+- `error_page 404 /404.html` 指向同目录的 404 页。
+- 页面 HTML 不长缓存，`assets/` 可以短缓存；换图后文件名不变时记得刷新浏览器缓存。
+- 上线后尽快配 HTTPS。备案期间 HTTP 即可，通过后建议 301 到 HTTPS。
+
+## 备案流程（个人主体）
+
+1. 注册域名并完成实名认证，通常需要 2–3 个工作日。
+2. 在服务器提供商处取得备案服务号（自有服务器需确认服务商支持备案）。
+3. 提交网站备案：主体为个人时，网站名称 3 个字符以上，不含「公司」「商城」「支付」等词；站点不要出现经营性内容。
+4. 审核通过后，把备案号填进页脚并链接到 `https://beian.miit.gov.cn/`。
+5. 提交 App 备案，材料包括：包名 `online.jjji.flowledger`、签名 MD5/SHA1、隐私政策公网 URL、主体证件。
+
+## 设计说明
+
+- 配色与圆角取自 App 默认主题 `assets/themes/ios.json`：主色 `#007AFF`，浅色底 `#F2F2F7`，深色底 `#000000`，卡片圆角 24px。
+- 玻璃卡片用 `backdrop-filter: blur(24px) saturate(180%)`，浏览器不支持时自动退化为纯色卡片。
+- 字体只使用系统中文栈，避免外部字体请求和大陆访问延迟。
+- 浅色 / 深色跟随 `prefers-color-scheme`；动效只在允许动效时启用，并尊重 `prefers-reduced-motion`。
