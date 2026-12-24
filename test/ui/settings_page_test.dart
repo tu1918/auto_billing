@@ -95,6 +95,7 @@ Widget settings({
   VoidCallback? onStartThemeEdit,
   bool accountTrackingEnabled = true,
   LedgerSession? session,
+  FakeDeviceBridge? device,
 }) {
   final tuning = ValueNotifier(prefs?.glassTuning ?? GlassTuning.defaults);
   final mode =
@@ -114,7 +115,7 @@ Widget settings({
           child: SettingsPage(
             opCount: 3,
             dataDirectory: '/data/ledger',
-            device: FakeDeviceBridge(),
+            device: device ?? FakeDeviceBridge(),
             themePreference: theme,
             onThemeChanged: onThemeChanged,
             onImport: onImport,
@@ -227,7 +228,25 @@ void main() {
     expect(find.text('本地数据'), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, -2000));
     await tester.pumpAndSettle();
-    expect(find.text('账本、采集原文与日志只存在本机。'), findsOneWidget);
+    expect(find.text('浙ICP备2026108598号-1A'), findsOneWidget);
+  });
+
+  testWidgets('设置页底部悬挂 App 备案号，点击跳工信部备案系统', (tester) async {
+    final device = FakeDeviceBridge();
+    await tester.pumpWidget(
+      settings(showMaintenance: false, device: device),
+    );
+    await tester.pumpAndSettle();
+
+    final link = find.byKey(const ValueKey('settings-icp-filing'));
+    await scrollToSettingsRow(tester, link);
+    expect(find.text('账本、采集原文与日志只存在本机。'), findsNothing);
+    expect(find.text('浙ICP备2026108598号-1A'), findsOneWidget);
+
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    expect(device.openUrlCount, 1);
+    expect(device.openedUrl, 'https://beian.miit.gov.cn/');
   });
 
   testWidgets('同意状态并入隐私政策，撤回同意图标标红', (tester) async {

@@ -110,6 +110,15 @@ final class IosCapturePlugin: NSObject {
             }
             UIApplication.shared.open(url)
             result(nil)
+        case "openUrl":
+            guard let raw = args["url"] as? String,
+                  let url = URL(string: raw),
+                  url.scheme == "https" || url.scheme == "http"
+            else {
+                result(false)
+                return
+            }
+            UIApplication.shared.open(url) { opened in result(opened) }
         case "openShortcuts":
             guard let url = URL(string: "shortcuts://") else {
                 result(FlutterError(code: "shortcuts_failed", message: nil, details: nil))

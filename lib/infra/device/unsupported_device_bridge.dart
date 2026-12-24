@@ -31,6 +31,9 @@ final class UnsupportedDeviceBridge implements DeviceBridge {
   Future<void> openShortcuts() async {}
 
   @override
+  Future<void> openUrl(String url) async {}
+
+  @override
   Future<void> openPaymentShortcutSetup() async {}
 
   @override

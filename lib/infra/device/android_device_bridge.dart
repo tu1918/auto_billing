@@ -54,6 +54,11 @@ final class AndroidDeviceBridge implements DeviceBridge {
   }
 
   @override
+  Future<void> openUrl(String url) async {
+    await _deviceChannel.invokeMethod<Object?>('openUrl', {'url': url});
+  }
+
+  @override
   Future<void> openShortcuts() async {}
 
   @override

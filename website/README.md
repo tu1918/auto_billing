@@ -1,4 +1,4 @@
-# 寄己记官网
+# 寄几记-你的消费记录与规划小助手 官网
 
 用于网站 ICP 备案和 App 上架的纯静态站点。没有构建步骤，不引用外部字体、图标库、CDN 或统计脚本，整个目录可以直接上传到任何静态服务器。
 
@@ -27,9 +27,11 @@ python -m http.server 8123 --directory website
 
 ## 已定稿信息
 
+- 网站名称：`寄几记-你的消费记录与规划小助手`（ICP 备案填写的名称；全站 title、og:site_name、页脚与 JSON-LD 与之一致，顶栏保留短名 `寄几记`）
 - 域名：`https://jjji.online`
 - 联系邮箱：`732100212@qq.com`
-- 备案号：全站页脚展示 `浙ICP备2026108598号-2`，链接指向 `https://beian.miit.gov.cn/`。
+- 网站备案号：全站页脚展示 `浙ICP备2026108598号-2`，链接指向 `https://beian.miit.gov.cn/`。
+- App 备案号：`浙ICP备2026108598号-1A`，在 App「设置」页底部悬挂并链接到 `https://beian.miit.gov.cn/`，文案常量在 `lib/core/app_filing.dart`。
 
 主体或联系方式变更时，全站同步替换即可：
 
