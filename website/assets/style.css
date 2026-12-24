@@ -977,7 +977,13 @@ ol {
 }
 
 .footer-meta a {
-  color: var(--ink-3);
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.footer-meta a:hover {
+  color: var(--ink);
 }
 
 /* ---------- 文档页（隐私 / 协议 / FAQ / 404） ---------- */
