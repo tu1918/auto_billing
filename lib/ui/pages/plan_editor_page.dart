@@ -22,7 +22,6 @@ import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/ledger_glass_card.dart';
-import '../widgets/planning_calendar_card.dart';
 import '../widgets/ledger_glass_adaptation.dart';
 import '../widgets/saving_deposit_dialog.dart';
 
@@ -268,23 +267,6 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
       ? _deadlineMonthlyCents
       : (_monthlyRateCents ?? 0);
 
-  DateTime get _referenceEnd {
-    if (_kind == _PlanEditorKind.saving && _endAt.isAfter(_startAt)) {
-      return _endAt;
-    }
-    return _endAt.isBefore(_startAt) ? _startAt : _endAt;
-  }
-
-  ReportPeriod get _referencePeriod => ReportPeriod(
-    unit: ReportPeriodUnit.day,
-    start: _startAt,
-    end: DateTime(
-      _referenceEnd.year,
-      _referenceEnd.month,
-      _referenceEnd.day + 1,
-    ),
-  );
-
   void _setKind(_PlanEditorKind value) {
     setState(() => _kind = value);
   }
@@ -390,52 +372,6 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
         ];
         return _allocateSources(ordered, monthlyCents);
     }
-  }
-
-  List<PlanningCalendarEntry> get _calendarEntries {
-    final entries = planningCalendarEntriesFromFlows(
-      widget.session.planning.flows,
-    );
-    for (final item in _items) {
-      entries.add(
-        PlanningCalendarEntry(
-          title: item.title,
-          amountCents: item.amountCents,
-          date: item.date,
-          tone: PlanningCalendarTone.expense,
-          kindLabel: '计划支出',
-          tag: '草稿',
-        ),
-      );
-    }
-    if (_kind == _PlanEditorKind.saving &&
-        _savingMode == _SavingPlanMode.goal &&
-        _remainingToSave > 0) {
-      final monthly = _deadlineMonthlyCents;
-      for (var index = 0; index < _deadlineMonths; index++) {
-        final date = addClampedMonths(_startAt, index);
-        if (date.isAfter(_referenceEnd)) break;
-        entries.add(
-          PlanningCalendarEntry(
-            title: '计划留存',
-            amountCents: monthly,
-            date: date,
-            tone: PlanningCalendarTone.neutral,
-            kindLabel: '每月预计',
-            tag: '参考',
-          ),
-        );
-      }
-    }
-    entries.sort((a, b) {
-      final aDate = a.date;
-      final bDate = b.date;
-      if (aDate == null && bDate == null) return 0;
-      if (aDate == null) return 1;
-      if (bDate == null) return -1;
-      return aDate.compareTo(bDate);
-    });
-    return entries;
   }
 
   Future<void> _save() async {
@@ -773,13 +709,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
         ? '${_items.length} 笔明细'
               '${_targetCents == null ? ' · 预算随明细自动汇总' : ''}'
         : goal
-        ? [
-            if (saved > 0) '已攒 ¥ ${Money(saved)}',
-            if (_remainingToSave == 0)
-              '已有留存已覆盖目标'
-            else
-              '还需攒 ¥ ${Money(_remainingToSave)}',
-          ].join(' · ')
+        ? ''
         : fixedMonthly
         ? '固定每月攒，不设目标金额'
         : '想攒多少攒多少，用「攒一笔」随时攒';
@@ -866,14 +796,16 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    headerHint,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  if (headerHint.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      headerHint,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
+                  ],
                   const SizedBox(height: 16),
                   TextFormField(
                     key: const ValueKey('plan-editor-title'),
@@ -932,20 +864,6 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                         ),
                       ),
                     ],
-                    if (goal) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        _remainingToSave == 0
-                            ? '按当前已攒已经达成目标。'
-                            : '到 ${_dateText(_endAt)} 共 $_deadlineMonths 期，'
-                                  '每月攒 ¥ ${Money(_deadlineMonthlyCents)}。',
-                        key: const ValueKey('plan-editor-pace'),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -976,18 +894,6 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
               onSinkingChanged: (value) => setState(() => _sinkingMode = value),
               onAddItem: _addItem,
               onRemoveItem: _removeItem,
-            ),
-          ],
-          if (goal) ...[
-            const SizedBox(height: 16),
-            PlanningCalendarCard(
-              period: _referencePeriod,
-              entries: _calendarEntries,
-              today: widget.session.now,
-              title: '参考收支日历',
-              caption:
-                  '${_dateText(_startAt)} 至 ${_dateText(_referenceEnd)}'
-                  ' · 计划留存会立即出现在日历中',
             ),
           ],
         ],
@@ -1073,7 +979,6 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                     controlKey: const ValueKey('plan-editor-auto-save-switch'),
                     contentPadding: EdgeInsets.zero,
                     title: const Text('每月自动攒'),
-                    subtitle: const Text('到期月份自动从来源预算占用并记入已攒'),
                     value: _autoSave,
                     onChanged: (value) => setState(() => _autoSave = value),
                   ),
@@ -1082,7 +987,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
             ),
           ),
         ),
-        if (goal || fixedMonthly) ...[
+        if ((goal || fixedMonthly) && _autoSave) ...[
           const SizedBox(height: 16),
           _sourceCard(context, monthly: monthly),
         ],
