@@ -7,7 +7,6 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/income_leverage.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
-import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/ui/adapters/plan_editor_plan_adapter.dart';
@@ -129,7 +128,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: goal.id,
-        commitment: CommitmentKind.discretionary,
         usage: PlanUsage.budget,
       ),
     );

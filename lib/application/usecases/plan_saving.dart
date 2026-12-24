@@ -2,7 +2,9 @@ import '../../core/money.dart';
 import '../../domain/derive_plan_budget.dart';
 import '../../domain/derive_plan_saving.dart';
 import '../../domain/derive_plan_semantics.dart';
+import '../../domain/model/draft.dart';
 import '../../domain/model/op.dart';
+import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_saving.dart';
 import '../../domain/model/plan_semantics.dart';
@@ -87,15 +89,17 @@ final class PlanSavingUseCase {
     return savingBudgetConsumableCents(view, node);
   }
 
-  /// 攒一笔：从某个支出计划的预算里调出一部分到攒钱计划。
+  /// 攒一笔：生成一笔不计入收支、不动账户余额的调拨流水，并记入攒钱计划。
   ///
-  /// 来源计划的总额与「自己负责」额度同时减少这笔金额，攒钱计划记一条来源为
-  /// 该预算的存入明细；两个决定各占一次提交，调用前已把条件全部核对完。
-  Future<String> depositFromBudget({
+  /// 来源可以是自由资金，也可以是某个支出计划的预算（[sourceNodeId] 非空时
+  /// 同时从来源预算里让出额度）。开了账户追踪时 [accountId] 记录这笔钱来自
+  /// 哪个账户；流水只是归属记录，不动账户余额。
+  Future<String> deposit({
     required String goalId,
-    required String sourceNodeId,
     required int amountCents,
     DateTime? occurredOn,
+    String? sourceNodeId,
+    String? accountId,
     String? note,
     PlanSavingTrigger trigger = PlanSavingTrigger.manual,
   }) async {
@@ -107,41 +111,174 @@ final class PlanSavingUseCase {
         session.planSemantics.of(goalId)?.usage != PlanUsage.goal) {
       throw ArgumentError('只有攒钱计划可以攒一笔');
     }
-    final source = view.byId(sourceNodeId);
-    if (source == null) throw ArgumentError('来源计划不存在');
-    if (source.id == goalId) throw ArgumentError('不能从攒钱计划自己占用');
-    if (source.direction != PlanBudgetDirection.outflow) {
-      throw ArgumentError('只能从支出计划的预算里攒一笔');
-    }
-    final consumable = savingBudgetConsumableCents(view, source);
-    if (amountCents > consumable) {
-      throw ArgumentError(
-        '「${source.title}」还能占用的预算只有 ¥ ${Money(consumable)}',
+    if (sourceNodeId != null) {
+      final source = view.byId(sourceNodeId);
+      if (source == null) throw ArgumentError('来源计划不存在');
+      if (source.id == goalId) throw ArgumentError('不能从攒钱计划自己占用');
+      if (source.direction != PlanBudgetDirection.outflow) {
+        throw ArgumentError('只能从支出计划的预算里攒一笔');
+      }
+      final consumable = savingBudgetConsumableCents(view, source);
+      if (amountCents > consumable) {
+        throw ArgumentError(
+          '「${source.title}」还能占用的预算只有 ¥ ${Money(consumable)}',
+        );
+      }
+      final own = view.ownAmountAt(source.id);
+      await PlanBudgetUseCase(session: session).revise(
+        RevisePlanBudget(
+          nodeId: source.id,
+          title: source.title,
+          amountCents: source.amountCents - amountCents,
+          ownAmountCents: own - amountCents,
+          period: source.period,
+          projection: source.projection,
+          effectiveOn: planBudgetDay(session.now),
+        ),
       );
     }
-    final own = view.ownAmountAt(source.id);
-    await PlanBudgetUseCase(session: session).revise(
-      RevisePlanBudget(
-        nodeId: source.id,
-        title: source.title,
-        amountCents: source.amountCents - amountCents,
-        ownAmountCents: own - amountCents,
-        period: source.period,
-        projection: source.projection,
-        effectiveOn: planBudgetDay(session.now),
-      ),
-    );
-    return record(
+    final accountHint = _accountHintOf(accountId);
+    final source = sourceNodeId == null
+        ? const PlanSavingSource.freeFunds()
+        : PlanSavingSource(PlanSavingSourceKind.budget, refId: sourceNodeId);
+    return _recordWithTransfer(
       goalId: goalId,
+      goalTitle: goal.title,
       deltaCents: amountCents,
       occurredOn: occurredOn ?? session.now,
-      source: PlanSavingSource(
-        PlanSavingSourceKind.budget,
-        refId: source.id,
-      ),
-      note: note,
+      source: source,
       trigger: trigger,
+      note: note,
+      accountHint: accountHint,
     );
+  }
+
+  /// 从某个支出计划的预算里攒一笔。保留旧入口：来源预算与存入一起记。
+  Future<String> depositFromBudget({
+    required String goalId,
+    required String sourceNodeId,
+    required int amountCents,
+    DateTime? occurredOn,
+    String? note,
+    PlanSavingTrigger trigger = PlanSavingTrigger.manual,
+    String? accountId,
+  }) => deposit(
+    goalId: goalId,
+    amountCents: amountCents,
+    occurredOn: occurredOn,
+    sourceNodeId: sourceNodeId,
+    accountId: accountId,
+    note: note,
+    trigger: trigger,
+  );
+
+  /// 关联已有流水：一笔收入或资金转移流水直接算作攒入。
+  Future<String> linkExistingTxn({
+    required String goalId,
+    required String txnId,
+  }) async {
+    final goal = session.planBudgetView.byId(goalId);
+    if (goal == null) throw ArgumentError('攒钱计划不存在');
+    if (session.planSemantics.of(goalId)?.usage != PlanUsage.goal) {
+      throw ArgumentError('只有攒钱计划可以记入流水');
+    }
+    final txn = session.view.txnsOf()
+        .where((item) => item.id == txnId)
+        .firstOrNull;
+    if (txn == null) throw ArgumentError('流水不存在');
+    if (txn.flow != FlowKind.income && txn.flow != FlowKind.transfer) {
+      throw ArgumentError('只能把收入或资金转移流水记入攒钱计划');
+    }
+    if (session.planSavingLedger
+        .recordsOf(goalId)
+        .any((record) => record.ledgerTxnId == txn.id)) {
+      throw ArgumentError('这笔流水已经在这个攒钱计划里');
+    }
+    final source = txn.flow == FlowKind.income
+        ? PlanSavingSource(PlanSavingSourceKind.incomeOccurrence, refId: txn.id)
+        : txn.accountId == null
+        ? const PlanSavingSource.freeFunds()
+        : PlanSavingSource(PlanSavingSourceKind.account, refId: txn.accountId);
+    late String createdId;
+    await session.run((tx) async {
+      tx.append((id, now) {
+        createdId = id;
+        return PlanSavedAdjusted(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          planId: goalId,
+          deltaCents: txn.amountCents,
+          source: source,
+          trigger: PlanSavingTrigger.manual,
+          occurredOn: txn.occurredAt,
+          ledgerTxnId: txn.id,
+        );
+      });
+    });
+    return createdId;
+  }
+
+  /// 开了账户追踪时，调拨流水要具体到来源账户；没开则只记自由资金。
+  String? _accountHintOf(String? accountId) {
+    if (accountId == null) return null;
+    if (!session.config.accountTrackingEnabled) return null;
+    for (final account in session.view.accounts) {
+      if (account.id == accountId && !account.deleted) {
+        return account.displayName;
+      }
+    }
+    throw ArgumentError('来源账户不存在');
+  }
+
+  /// 写一条调拨流水（不计入收支、不动余额），再记一条带流水引用的存入明细。
+  Future<String> _recordWithTransfer({
+    required String goalId,
+    required String goalTitle,
+    required int deltaCents,
+    required DateTime occurredOn,
+    required PlanSavingSource source,
+    required PlanSavingTrigger trigger,
+    String? note,
+    String? accountHint,
+  }) async {
+    final cleanNote = _optional(note);
+    late String createdId;
+    await session.run((tx) async {
+      late String txnId;
+      tx.append((id, now) {
+        txnId = 'manual:$id';
+        return TxnAdded(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          accountHint: accountHint,
+          occurredAt: occurredOn,
+          amountCents: deltaCents,
+          direction: Direction.outflow,
+          flow: FlowKind.transfer,
+          counterparty: '',
+          description: '攒钱计划 · $goalTitle',
+          affectsBalance: false,
+        );
+      });
+      tx.append((id, now) {
+        createdId = id;
+        return PlanSavedAdjusted(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          planId: goalId,
+          deltaCents: deltaCents,
+          note: cleanNote,
+          source: source,
+          trigger: trigger,
+          occurredOn: occurredOn,
+          ledgerTxnId: txnId,
+        );
+      });
+    });
+    return createdId;
   }
 
   /// 自动攒到期的月份：开启「每月自动攒」的攒钱计划，把从开始月到今天的每个
@@ -190,13 +327,14 @@ final class PlanSavingUseCase {
     required int monthly,
     required DateTime occurredOn,
   }) async {
+    final accountId = _autoAccountId(policy);
     final sources = policy.savingSourceBudgets;
     if (sources.isEmpty) {
-      await record(
+      await deposit(
         goalId: goalId,
-        deltaCents: monthly,
+        amountCents: monthly,
         occurredOn: occurredOn,
-        source: const PlanSavingSource.freeFunds(),
+        accountId: accountId,
         trigger: PlanSavingTrigger.auto,
         note: '每月自动攒',
       );
@@ -211,11 +349,12 @@ final class PlanSavingUseCase {
       final wanted = entry.value < remaining ? entry.value : remaining;
       final take = wanted < available ? wanted : available;
       if (take <= 0) continue;
-      await depositFromBudget(
+      await deposit(
         goalId: goalId,
         sourceNodeId: entry.key,
         amountCents: take,
         occurredOn: occurredOn,
+        accountId: accountId,
         note: '每月自动攒',
         trigger: PlanSavingTrigger.auto,
       );
@@ -224,6 +363,18 @@ final class PlanSavingUseCase {
     }
     if (created == 0) return 0;
     return created;
+  }
+
+  /// 自动攒沿用攒钱计划上选的预计落点账户；没开账户追踪或账户已删就只记自由资金。
+  String? _autoAccountId(PlanSemantics policy) {
+    if (!session.config.accountTrackingEnabled) return null;
+    final id = policy.preferredAccountId;
+    if (id == null) return null;
+    return session.view.accounts.any(
+          (account) => account.id == id && !account.deleted,
+        )
+        ? id
+        : null;
   }
 
   String _monthKey(DateTime day) => '${day.year}-${day.month}';

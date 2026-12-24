@@ -45,14 +45,12 @@ void main() {
       title: '已计划支出',
       amountCents: 50000,
       expectedAt: DateTime(2026, 11, 28),
-      commitment: CommitmentKind.committed,
     );
     await planning.addFutureFlow(
       kind: PlanKind.expense,
       title: '可能支出',
       amountCents: 20000,
       expectedAt: DateTime(2026, 11, 29),
-      commitment: CommitmentKind.discretionary,
     );
 
     await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));

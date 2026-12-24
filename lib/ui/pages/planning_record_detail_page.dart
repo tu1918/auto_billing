@@ -96,7 +96,6 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
         toAccountId: version.toAccountId,
         advanceId: version.advanceId,
         principalCents: version.principalCents,
-        committed: version.commitment == CommitmentKind.committed,
       ),
     );
     if (input == null) return;
@@ -119,7 +118,6 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
         counterparty: version.counterparty,
         autoDebit: version.autoDebit,
         timingCertainty: version.timingCertainty,
-        commitment: version.commitment,
         sourceTxnId: version.sourceTxnId,
       );
       if (!mounted) return;
@@ -157,7 +155,6 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
         toAccountId: spec.toAccountId,
         advanceId: spec.advanceId,
         principalCents: spec.principalCents,
-        committed: spec.commitment == CommitmentKind.committed,
       ),
     );
     if (input == null) return;
@@ -175,9 +172,6 @@ class _PlanningRecordDetailPageState extends State<PlanningRecordDetailPage> {
         toAccountId: input.toAccountId,
         advanceId: input.advanceId,
         principalCents: input.principalCents,
-        commitment: input.committed
-            ? CommitmentKind.committed
-            : CommitmentKind.discretionary,
       );
       if (!mounted) return;
       widget.onChanged?.call();

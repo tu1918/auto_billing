@@ -119,7 +119,7 @@ BudgetView compatibleBudgetView({
         tree.ownAmountAt(descendantId),
       );
       if (left <= 0) continue;
-      if (childPolicy.commitment == CommitmentKind.committed) {
+      if (childPolicy.timingCertainty.isCommitted) {
         committed += left;
       } else {
         forecast += left;

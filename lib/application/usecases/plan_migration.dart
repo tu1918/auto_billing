@@ -404,7 +404,6 @@ final class PlanMigrationUseCase {
       categoryId: version.categoryId,
       counterpartyId: session.view.parties.byName(version.counterparty)?.id,
       preferredAccountId: version.accountId,
-      commitment: version.commitment,
       usage: PlanUsage.detail,
       timingCertainty: version.timingCertainty,
       windowDays: version.windowDays,
@@ -515,7 +514,6 @@ final class PlanMigrationUseCase {
         anchorDate: envelope.periodStart,
         defaults: PlanRecurrenceDefaults(
           categoryId: envelope.categoryId,
-          commitment: CommitmentKind.discretionary,
           rolloverPolicy: envelope.rolloverPolicy,
           dailyPacingEnabled: envelope.dailyPacingEnabled,
           dailyPaceCents: envelope.dailyPaceCents,
@@ -569,7 +567,6 @@ final class PlanMigrationUseCase {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: ref.id,
-        commitment: CommitmentKind.committed,
       ),
     );
     await _recordResolved(LegacyPlanSourceKind.plan, plan.id, ref.id);
@@ -638,7 +635,6 @@ final class PlanMigrationUseCase {
         nodeId: ref.id,
         categoryId: spec.categoryId,
         preferredAccountId: spec.accountId,
-        commitment: spec.commitment,
       ),
     );
     await _recordResolved(LegacyPlanSourceKind.futureFlow, spec.id, ref.id);

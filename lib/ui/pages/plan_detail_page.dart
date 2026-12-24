@@ -583,9 +583,6 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
             nodeId: widget.session.planBudgetView.childrenOf(parent.id).last.id,
             categoryId: input.categoryId,
             preferredAccountId: input.accountId,
-            commitment: input.committed
-                ? CommitmentKind.committed
-                : CommitmentKind.discretionary,
             usage: PlanUsage.detail,
           ),
         );
@@ -607,9 +604,6 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
           advanceId: input.advanceId,
           principalCents: input.principalCents,
           planId: widget.planId,
-          commitment: input.committed
-              ? CommitmentKind.committed
-              : CommitmentKind.discretionary,
         );
       } else {
         await usecase.addFutureFlow(
@@ -625,9 +619,6 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
           advanceId: input.advanceId,
           principalCents: input.principalCents,
           planId: widget.planId,
-          commitment: input.committed
-              ? CommitmentKind.committed
-              : CommitmentKind.discretionary,
         );
       }
     });

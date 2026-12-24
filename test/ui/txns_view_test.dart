@@ -820,7 +820,6 @@ void main() {
                       unit: RecurrenceUnit.month,
                     ),
                     timingCertainty: TimingCertainty.fixed,
-                    commitment: CommitmentKind.committed,
                     sourceTxnId: 't1',
                   ),
                 ],

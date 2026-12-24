@@ -287,7 +287,6 @@ final class PlanRecurrenceUseCase {
               categoryId: rule.defaults.categoryId,
               counterpartyId: rule.defaults.counterpartyId,
               preferredAccountId: rule.defaults.preferredAccountId,
-              commitment: rule.defaults.commitment,
               rolloverPolicy: rule.defaults.rolloverPolicy,
               dailyPacingEnabled: rule.defaults.dailyPacingEnabled,
               dailyPaceCents: rule.defaults.dailyPaceCents,

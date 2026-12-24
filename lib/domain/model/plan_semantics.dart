@@ -34,7 +34,6 @@ PlanUsage planUsageOf(String? raw) => switch (raw) {
 final class PlanSemantics {
   const PlanSemantics({
     required this.nodeId,
-    required this.commitment,
     this.categoryId,
     this.counterpartyId,
     this.preferredAccountId,
@@ -64,7 +63,6 @@ final class PlanSemantics {
   final String? categoryId;
   final String? counterpartyId;
   final String? preferredAccountId;
-  final CommitmentKind commitment;
   final BudgetRolloverPolicy rolloverPolicy;
   final bool dailyPacingEnabled;
   final int? dailyPaceCents;
@@ -103,7 +101,6 @@ final class PlanSemantics {
     if (categoryId != null) 'categoryId': categoryId,
     if (counterpartyId != null) 'counterpartyId': counterpartyId,
     if (preferredAccountId != null) 'preferredAccountId': preferredAccountId,
-    'commitment': commitment.name,
     'rolloverPolicy': rolloverPolicy.name,
     'dailyPacingEnabled': dailyPacingEnabled,
     if (dailyPaceCents != null) 'dailyPaceCents': dailyPaceCents,
@@ -132,7 +129,6 @@ final class PlanSemantics {
     categoryId: json['categoryId'] as String?,
     counterpartyId: json['counterpartyId'] as String?,
     preferredAccountId: json['preferredAccountId'] as String?,
-    commitment: CommitmentKind.values.byName(json['commitment']! as String),
     rolloverPolicy:
         BudgetRolloverPolicy.values.asNameMap()[json['rolloverPolicy']] ??
         BudgetRolloverPolicy.none,
@@ -166,7 +162,6 @@ final class PlanSemantics {
 final class ConfigurePlanSemantics {
   const ConfigurePlanSemantics({
     required this.nodeId,
-    required this.commitment,
     this.categoryId,
     this.counterpartyId,
     this.preferredAccountId,
@@ -196,7 +191,6 @@ final class ConfigurePlanSemantics {
   final String? categoryId;
   final String? counterpartyId;
   final String? preferredAccountId;
-  final CommitmentKind commitment;
   final BudgetRolloverPolicy rolloverPolicy;
   final bool dailyPacingEnabled;
   final int? dailyPaceCents;

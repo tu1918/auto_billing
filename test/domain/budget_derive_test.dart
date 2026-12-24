@@ -39,8 +39,8 @@ void main() {
       title: '已计划晚餐',
       amountCents: 50000,
       expectedAt: DateTime(2026, 11, 28),
+      timingCertainty: TimingCertainty.fixed,
       categoryId: 'cat:expense.food',
-      commitment: CommitmentKind.committed,
     );
     await planning.addFutureFlow(
       kind: PlanKind.expense,
@@ -48,7 +48,6 @@ void main() {
       amountCents: 20000,
       expectedAt: DateTime(2026, 11, 29),
       categoryId: 'cat:expense.food.snacks',
-      commitment: CommitmentKind.discretionary,
     );
 
     final envelope = session.budgetNow.envelopes.single;
@@ -272,7 +271,7 @@ void main() {
       title: '计划支出',
       amountCents: 50000,
       expectedAt: DateTime(2026, 11, 10),
-      commitment: CommitmentKind.committed,
+      timingCertainty: TimingCertainty.fixed,
     );
     final flow = session.planning.flows.single;
     await planning.linkSettlement(

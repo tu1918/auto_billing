@@ -13,20 +13,37 @@ import 'model/plan_semantics.dart';
 ///   `opening` 明细，不再有独立的已攒数字。
 PlanSavingLedger derivePlanSavingLedger(
   Evidence evidence,
-  PlanSemanticsView semantics,
-) {
+  PlanSemanticsView semantics, {
+  Map<String, int> linkedAmounts = const {},
+}) {
   final byGoal = <String, List<PlanSavingRecord>>{};
   void add(PlanSavingRecord record) =>
       byGoal.putIfAbsent(record.goalId, () => []).add(record);
 
   final hasOpening = <String>{};
+  final deletedTxnIds = <String>{};
+  for (final op in evidence.decisions) {
+    if (op is TxnDeleted) deletedTxnIds.add(op.txnId);
+    if (op is TxnRestored) deletedTxnIds.remove(op.txnId);
+  }
   for (final op in evidence.decisions) {
     if (op is! PlanSavedAdjusted) continue;
+    final linked = op.ledgerTxnId;
+    if (linked != null) {
+      if (deletedTxnIds.contains(linked)) continue;
+      // 传了实际流水金额时以流水为准：已攒跟着流水走，流水没了这条也不算。
+      if (linkedAmounts.isNotEmpty && !linkedAmounts.containsKey(linked)) {
+        continue;
+      }
+    }
+    final amount = linked == null ? null : linkedAmounts[linked];
     add(
       PlanSavingRecord(
         id: op.id,
         goalId: op.planId,
-        deltaCents: op.deltaCents,
+        deltaCents: amount == null
+            ? op.deltaCents
+            : (op.deltaCents.isNegative ? -amount : amount),
         occurredOn: op.effectiveOccurredOn,
         source: op.source,
         trigger: op.trigger,

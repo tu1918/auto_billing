@@ -9,12 +9,19 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
-import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/account_tracking_scope.dart';
 import 'package:flowledger/ui/pages/plan_node_detail_page.dart';
+import 'package:flowledger/ui/adapters/plan_editor_plan_adapter.dart';
 
 import '../support/planning_test_support.dart';
 import 'phone_viewport.dart';
+
+Future<void> _openMenuItem(WidgetTester tester, String key) async {
+  await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey(key)));
+  await tester.pumpAndSettle();
+}
 
 void main() {
   testWidgets('统一节点详情可以记一笔结算、修改名称金额并封存', (tester) async {
@@ -40,7 +47,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: ref.id,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.detail,
       ),
     );
@@ -62,7 +68,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.planFunding.actualReceivedByNode(ref.id), 320000);
 
-    await tester.tap(find.byKey(const ValueKey('plan-node-revise')));
+    await _openMenuItem(tester, 'plan-node-edit');
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('plan-node-revise-title')),
@@ -78,7 +84,7 @@ void main() {
     expect(node.title, '年终奖');
     expect(node.amountCents, 500000);
 
-    await tester.tap(find.byKey(const ValueKey('plan-node-seal')));
+    await _openMenuItem(tester, 'plan-node-seal');
     await tester.pumpAndSettle();
     expect(
       session.planBudgetLifecycleOn(session.now).closedNodeIds,
@@ -105,7 +111,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: ref.id,
-        commitment: CommitmentKind.discretionary,
         usage: PlanUsage.subPlan,
       ),
     );
@@ -118,7 +123,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('plan-node-revise')));
+    await _openMenuItem(tester, 'plan-node-edit');
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('plan-node-revise-start')));
@@ -181,7 +186,7 @@ void main() {
     final balanceBefore = session.view.balancesCents[accountId];
     final txnCountBefore = session.view.txnsOf().length;
 
-    await tester.tap(find.byKey(const ValueKey('plan-node-link')));
+    await _openMenuItem(tester, 'plan-node-link');
     await tester.pumpAndSettle();
     expect(
       find.byKey(ValueKey('plan-node-link-txn:${txn.id}')),
@@ -219,7 +224,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: ref.id,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.subPlan,
       ),
     );
@@ -257,7 +261,6 @@ void main() {
     expect(session.planBudgetView.ownAmountAt(ref.id), 200000);
     final policy = session.planSemantics.of(child.id)!;
     expect(policy.usage, PlanUsage.subPlan);
-    expect(policy.commitment, CommitmentKind.committed);
     expect(find.text('定金部分'), findsWidgets);
 
     // 点子计划行进入子计划自己的详情。
@@ -290,7 +293,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: ref.id,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.subPlan,
         preferredAccountId: accountId,
       ),
@@ -367,7 +369,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: ref.id,
-        commitment: CommitmentKind.discretionary,
         usage: PlanUsage.subPlan,
       ),
     );
@@ -426,7 +427,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: ref.id,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.detail,
         preferredAccountId: accountId,
       ),
@@ -446,6 +446,39 @@ void main() {
 
     expect(find.textContaining('账户'), findsNothing);
     expect(find.byKey(const ValueKey('plan-node-settle')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan-node-link')), findsOneWidget);
+  });
+
+  testWidgets('攒钱计划详情隐藏子计划卡片，编辑/关联/封存/删除收进更多操作', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 16, 12));
+    final goalId = await createUnifiedSavingPlan(
+      session: session,
+      title: '旅行基金',
+      mode: SavingPlanCreateMode.free,
+      startAt: DateTime(2026, 12, 16),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlanNodeDetailPage(session: session, nodeId: goalId),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('子计划'), findsNothing);
+    expect(find.text('用途'), findsNothing);
+    expect(find.text('承诺'), findsNothing);
+    expect(find.byKey(const ValueKey('plan-save-one')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('plan-node-edit')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-node-link')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-node-seal')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-node-delete')), findsOneWidget);
   });
 }

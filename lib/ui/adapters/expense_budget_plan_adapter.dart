@@ -63,7 +63,6 @@ Future<String> createExpenseBudgetTree({
   await semantics.configure(
     ConfigurePlanSemantics(
       nodeId: ref.id,
-      commitment: CommitmentKind.discretionary,
       usage: PlanUsage.budget,
       categoryId: categoryId,
       dailyPacingEnabled: dailyPacingEnabled,
@@ -73,7 +72,6 @@ Future<String> createExpenseBudgetTree({
     await semantics.configure(
       ConfigurePlanSemantics(
         nodeId: child.id,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.detail,
         categoryId: categoryId,
       ),
@@ -106,7 +104,6 @@ Future<void> reviseExpenseBudgetHeader({
   await PlanSemanticsUseCase(session: session).configure(
     ConfigurePlanSemantics(
       nodeId: nodeId,
-      commitment: CommitmentKind.discretionary,
       usage: PlanUsage.budget,
       categoryId: categoryId,
       dailyPacingEnabled: dailyPacingEnabled,
@@ -127,7 +124,6 @@ Future<String> addExpenseBudgetItem({
   amountCents: item.amountCents,
   date: item.date,
   categoryId: categoryId,
-  commitment: CommitmentKind.committed,
 );
 
 Future<void> reviseExpenseBudgetItem({
@@ -191,7 +187,6 @@ Future<String?> createCompanionSavingPlan({
   await PlanSemanticsUseCase(session: session).configure(
     ConfigurePlanSemantics(
       nodeId: ref.id,
-      commitment: CommitmentKind.committed,
       usage: PlanUsage.goal,
       goalTargetCents: amountCents,
       servesBudgetId: budgetId,
@@ -249,7 +244,6 @@ Future<void> reviseExpenseGoalFromEditor({
       categoryId: current?.categoryId,
       counterpartyId: current?.counterpartyId,
       preferredAccountId: current?.preferredAccountId,
-      commitment: current?.commitment ?? CommitmentKind.committed,
       rolloverPolicy: current?.rolloverPolicy ?? BudgetRolloverPolicy.none,
       dailyPacingEnabled: current?.dailyPacingEnabled ?? true,
       dailyPaceCents: current?.dailyPaceCents,

@@ -78,7 +78,6 @@ PlannedFlowSpec installmentSpec({
   title: '分期归还',
   amount: AmountPolicy.fixed(amount),
   timingCertainty: TimingCertainty.fixed,
-  commitment: CommitmentKind.committed,
   fromAccountId: fromAccountId,
   toAccountId: toAccountId,
   advanceId: advanceId,

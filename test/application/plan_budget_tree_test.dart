@@ -229,14 +229,12 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: budget.id,
-        commitment: CommitmentKind.discretionary,
         usage: PlanUsage.budget,
       ),
     );
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: goal.id,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.goal,
       ),
     );
@@ -299,7 +297,6 @@ void main() {
     await semantics.configure(
       ConfigurePlanSemantics(
         nodeId: root.id,
-        commitment: CommitmentKind.discretionary,
         usage: PlanUsage.budget,
       ),
     );
@@ -307,15 +304,14 @@ void main() {
     await semantics.configure(
       ConfigurePlanSemantics(
         nodeId: children[0].id,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.detail,
       ),
     );
     await semantics.configure(
       ConfigurePlanSemantics(
         nodeId: children[1].id,
-        commitment: CommitmentKind.discretionary,
         usage: PlanUsage.detail,
+        timingCertainty: TimingCertainty.likely,
       ),
     );
 
@@ -401,7 +397,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: child.id,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.detail,
       ),
     );

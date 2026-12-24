@@ -99,7 +99,6 @@ PlanningView compatiblePlanningView({
           title: node.title,
           amount: AmountPolicy.fixed(amountCents),
           timingCertainty: policy!.timingCertainty,
-          commitment: policy.commitment,
           categoryId: policy.categoryId,
           accountId: policy.preferredAccountId,
           expectedAt: node.period.start,

@@ -2,7 +2,6 @@ import 'package:flowledger/application/usecases/plan_recurrence.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_recurrence.dart';
-import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/plan_recurrence_schedule.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -87,7 +86,6 @@ void main() {
         anchorDate: _date(2026, 12, 1),
         maxOccurrences: 3,
         defaults: const PlanRecurrenceDefaults(
-          commitment: CommitmentKind.committed,
         ),
       ),
     );
@@ -112,10 +110,6 @@ void main() {
       expect(node.title, '每月生活费');
       expect(node.amountCents, 310000);
       expect(node.parentId, isNull);
-      expect(
-        session.planSemantics.of(node.id)?.commitment,
-        CommitmentKind.committed,
-      );
     }
     expect(
       session

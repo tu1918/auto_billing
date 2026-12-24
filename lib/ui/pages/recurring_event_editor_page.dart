@@ -140,7 +140,6 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
         categoryId: _categoryId,
         counterpartyId: rule.defaults.counterpartyId,
         preferredAccountId: rule.defaults.preferredAccountId,
-        commitment: rule.defaults.commitment,
         rolloverPolicy: rule.defaults.rolloverPolicy,
         dailyPacingEnabled: rule.defaults.dailyPacingEnabled,
         dailyPaceCents: rule.defaults.dailyPaceCents,

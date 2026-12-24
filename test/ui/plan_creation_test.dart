@@ -5,6 +5,7 @@ import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan_recurrence.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/domain/model/planning.dart';
@@ -851,6 +852,10 @@ void main() {
     );
     await tester.tap(deposit);
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('saving-deposit-source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('吃饭').last);
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('saving-deposit-amount')),
       '200',
@@ -862,8 +867,14 @@ void main() {
     expect(session.planBudgetView.byId(budgetId)!.amountCents, 80000);
     final record = session.planSavingLedger.recordsOf(goalId).single;
     expect(record.source.refId, budgetId);
+    final transfer = session.view.txnsOf().firstWhere(
+      (txn) => txn.flow == FlowKind.transfer,
+    );
+    expect(transfer.amountCents, 20000);
+    expect(transfer.affectsBalance, isFalse);
+    expect(record.ledgerTxnId, transfer.id);
 
-    // 攒钱计划详情里看攒钱流水：日期 · 手动，来源带上被占用的计划名。
+    // 攒钱计划详情里看攒钱流水：展示真实的调拨流水。
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('plan-node-saving-records')),
       180,
@@ -871,8 +882,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('攒钱流水'), findsOneWidget);
-    expect(find.textContaining('从「吃饭」预算占用'), findsOneWidget);
-    expect(find.textContaining('手动'), findsOneWidget);
+    expect(find.textContaining('攒钱计划 · 随手攒'), findsOneWidget);
+    expect(find.textContaining('调拨'), findsOneWidget);
     expect(find.textContaining('+¥ 200.00'), findsOneWidget);
   });
 

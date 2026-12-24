@@ -4,7 +4,6 @@ import 'package:flowledger/application/usecases/pool_recovery.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
-import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/pool_deficit.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -67,7 +66,6 @@ void main() {
     expect(policy.usage, PlanUsage.goal);
     expect(policy.goalTargetCents, 400000);
     expect(policy.periodicSaveCents, 133334);
-    expect(policy.commitment, CommitmentKind.discretionary);
     expect(
       session.planBudgetView.byId(goalId)!.title,
       contains('补回资金池'),

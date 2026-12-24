@@ -20,7 +20,6 @@ PlannedFlowSpec flow(
   title: id,
   amount: AmountPolicy.fixed(cents),
   timingCertainty: TimingCertainty.fixed,
-  commitment: CommitmentKind.committed,
   expectedAt: at,
 );
 
@@ -98,7 +97,6 @@ void main() {
               unit: RecurrenceUnit.month,
             ),
             timingCertainty: TimingCertainty.fixed,
-            commitment: CommitmentKind.committed,
           ),
         ),
         moved(PlanMemberKind.rule, 'r1', 'p1'),
@@ -158,7 +156,6 @@ void main() {
               unit: RecurrenceUnit.month,
             ),
             timingCertainty: TimingCertainty.fixed,
-            commitment: CommitmentKind.committed,
           ),
         ),
         moved(PlanMemberKind.rule, 'r1', 'p1'),

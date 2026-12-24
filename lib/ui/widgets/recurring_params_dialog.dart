@@ -249,7 +249,6 @@ class _RecurringParamsDialogState extends State<_RecurringParamsDialog> {
           amount: AmountPolicy.fixed(0),
           recurrence: initial.recurrence,
           timingCertainty: TimingCertainty.fixed,
-          commitment: CommitmentKind.committed,
           endDate: initial.endDate,
         ),
       );

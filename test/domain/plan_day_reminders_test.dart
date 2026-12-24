@@ -46,7 +46,6 @@ PlannedFlowSpec flowSpec(
   title: id,
   amount: AmountPolicy.fixed(1000),
   timingCertainty: TimingCertainty.fixed,
-  commitment: CommitmentKind.committed,
   advanceId: advanceId,
   expectedAt: at ?? tomorrow,
   sourceRuleId: ruleId,

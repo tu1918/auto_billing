@@ -37,7 +37,6 @@ void main() {
       title: '车票',
       amountCents: 20000,
       expectedAt: DateTime(2026, 12, 10),
-      commitment: CommitmentKind.committed,
     );
     final pendingId = await planning.addFutureFlow(
       kind: PlanKind.expense,
@@ -353,7 +352,6 @@ void main() {
       ConfigurePlanSemantics(
         nodeId: ref.id,
         counterpartyId: null,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.due,
         sourceTxnId: 'txn:raw:legacy:0',
       ),

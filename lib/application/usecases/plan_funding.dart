@@ -6,7 +6,6 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_funding.dart';
-import '../../domain/model/planning.dart';
 import '../session/ledger_session.dart';
 import 'add_txn.dart';
 
@@ -152,9 +151,6 @@ final class PlanFundingUseCase {
             inflowNodeId: inflow.id,
             amountCents: command.amountCents,
             expectedOn: expectedOn,
-            commitment:
-                session.planSemantics.of(inflow.id)?.commitment ??
-                CommitmentKind.discretionary,
           ),
         );
       });

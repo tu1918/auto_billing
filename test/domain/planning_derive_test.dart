@@ -26,7 +26,6 @@ RecurringRuleVersion rentVersion(
   amount: AmountPolicy.fixed(cents),
   recurrence: recurrence,
   timingCertainty: TimingCertainty.fixed,
-  commitment: CommitmentKind.committed,
   windowDays: windowDays,
   endDate: endDate,
   advanceId: advanceId,
@@ -99,7 +98,6 @@ void main() {
             title: '报销',
             amount: AmountPolicy.fixed(80000),
             timingCertainty: TimingCertainty.unknown,
-            commitment: CommitmentKind.committed,
           ),
         ),
         FutureFlowSkipped(
@@ -128,7 +126,6 @@ void main() {
             title: '报销',
             amount: AmountPolicy.fixed(80000),
             timingCertainty: TimingCertainty.fixed,
-            commitment: CommitmentKind.committed,
             expectedAt: DateTime(2026, 11, 20),
           ),
         ),
@@ -265,7 +262,6 @@ void main() {
       title: '房租',
       amount: AmountPolicy.fixed(500000),
       timingCertainty: TimingCertainty.fixed,
-      commitment: CommitmentKind.committed,
       expectedAt: expectedAt,
     );
 

@@ -32,9 +32,12 @@ PlanKind planKindOfLegacyDirection(PlanDirection direction) =>
 
 enum TimingCertainty { fixed, likely, unknown }
 
-enum AmountCertainty { fixed, range, unknown }
+/// 承诺口径已并入时间确定性：日期确定的计划算已承诺，浮动天数按预计。
+extension TimingCertaintyCommitment on TimingCertainty {
+  bool get isCommitted => this == TimingCertainty.fixed;
+}
 
-enum CommitmentKind { committed, discretionary }
+enum AmountCertainty { fixed, range, unknown }
 
 enum RecurrenceUnit { week, month, year }
 
@@ -161,7 +164,6 @@ final class PlannedFlowSpec {
     required this.title,
     required this.amount,
     required this.timingCertainty,
-    required this.commitment,
     this.categoryId,
     this.accountId,
     this.fromAccountId,
@@ -213,7 +215,6 @@ final class PlannedFlowSpec {
   final String title;
   final AmountPolicy amount;
   final TimingCertainty timingCertainty;
-  final CommitmentKind commitment;
 
   /// 类目，仅收支类允许。
   final String? categoryId;
@@ -258,7 +259,6 @@ final class PlannedFlowSpec {
     'title': title,
     'amount': amount.toJson(),
     'timingCertainty': timingCertainty.name,
-    'commitment': commitment.name,
     if (categoryId != null) 'categoryId': categoryId,
     if (accountId != null) 'accountId': accountId,
     if (fromAccountId != null) 'fromAccountId': fromAccountId,
@@ -287,7 +287,6 @@ final class PlannedFlowSpec {
       timingCertainty: TimingCertainty.values.byName(
         json['timingCertainty']! as String,
       ),
-      commitment: CommitmentKind.values.byName(json['commitment']! as String),
       categoryId: json['categoryId'] as String?,
       accountId: json['accountId'] as String?,
       fromAccountId: json['fromAccountId'] as String?,
@@ -311,7 +310,6 @@ final class RecurringRuleVersion {
     required this.amount,
     required this.recurrence,
     required this.timingCertainty,
-    required this.commitment,
     this.categoryId,
     this.accountId,
     this.fromAccountId,
@@ -364,7 +362,6 @@ final class RecurringRuleVersion {
   final AmountPolicy amount;
   final RecurrenceSpec recurrence;
   final TimingCertainty timingCertainty;
-  final CommitmentKind commitment;
 
   /// 类目，仅收支类允许。
   final String? categoryId;
@@ -407,7 +404,6 @@ final class RecurringRuleVersion {
     'amount': amount.toJson(),
     'recurrence': recurrence.toJson(),
     'timingCertainty': timingCertainty.name,
-    'commitment': commitment.name,
     if (categoryId != null) 'categoryId': categoryId,
     if (accountId != null) 'accountId': accountId,
     if (fromAccountId != null) 'fromAccountId': fromAccountId,
@@ -439,7 +435,6 @@ final class RecurringRuleVersion {
       timingCertainty: TimingCertainty.values.byName(
         json['timingCertainty']! as String,
       ),
-      commitment: CommitmentKind.values.byName(json['commitment']! as String),
       categoryId: json['categoryId'] as String?,
       accountId: json['accountId'] as String?,
       fromAccountId: json['fromAccountId'] as String?,

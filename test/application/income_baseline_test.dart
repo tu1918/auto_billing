@@ -9,7 +9,6 @@ import 'package:flowledger/domain/model/plan_funding.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_recurrence.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
-import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/adapters/plan_editor_plan_adapter.dart';
 import 'package:flowledger/ui/adapters/recurring_event_plan_adapter.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,7 +114,6 @@ void main() {
       PlanSemanticsUseCase(session: session).configure(
         ConfigurePlanSemantics(
           nodeId: expenseId,
-          commitment: CommitmentKind.committed,
           usage: PlanUsage.detail,
           baselineCents: 10000,
         ),
@@ -146,7 +144,6 @@ void main() {
       PlanSemanticsUseCase(session: session).configure(
         ConfigurePlanSemantics(
           nodeId: incomeId,
-          commitment: CommitmentKind.committed,
           usage: PlanUsage.detail,
           baselineCents: 200000,
         ),
@@ -157,7 +154,6 @@ void main() {
       PlanSemanticsUseCase(session: session).configure(
         ConfigurePlanSemantics(
           nodeId: incomeId,
-          commitment: CommitmentKind.committed,
           usage: PlanUsage.budget,
           baselineCents: 50000,
         ),
@@ -196,7 +192,6 @@ void main() {
     expect(roundTrip.baselineCents, 800000);
     final parsed = PlanSemantics(
       nodeId: 'n1',
-      commitment: CommitmentKind.committed,
       baselineCents: 800000,
     );
     expect(PlanSemantics.fromJson(parsed.toJson()).baselineCents, 800000);

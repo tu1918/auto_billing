@@ -124,9 +124,14 @@ final class LedgerSession {
         registry: repaymentRuleRegistry,
       );
 
-  /// 目标账户的存入明细账；已攒金额由明细合计得出。
-  PlanSavingLedger get planSavingLedger =>
-      derivePlanSavingLedger(_evidence, planSemantics);
+  /// 目标账户的存入明细账；已攒金额由明细合计得出，关联了实际流水的按流水金额算。
+  PlanSavingLedger get planSavingLedger => derivePlanSavingLedger(
+    _evidence,
+    planSemantics,
+    linkedAmounts: {
+      for (final txn in _view.txnsOf()) txn.id: txn.amountCents,
+    },
+  );
 
   PlanningView get planning => compatiblePlanningView(
     legacy: _planning,

@@ -1016,7 +1016,6 @@ Future<TxnRecurringEditResult?> _applyRecurring(
     amount: AmountPolicy.fixed(input.amountCents),
     recurrence: params.recurrence,
     timingCertainty: TimingCertainty.fixed,
-    commitment: CommitmentKind.committed,
     categoryId: input.categoryId,
     accountId: input.accountId,
     fromAccountId: input.fromAccountId,

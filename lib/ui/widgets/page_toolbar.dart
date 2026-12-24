@@ -27,6 +27,7 @@ final class PageToolMenuItem {
     this.checked,
     this.enabled = true,
     this.badge = 0,
+    this.destructive = false,
   });
 
   final Key key;
@@ -38,6 +39,9 @@ final class PageToolMenuItem {
   final bool? checked;
   final bool enabled;
   final int badge;
+
+  /// 破坏性操作（删除等）用红字显示。
+  final bool destructive;
 }
 
 extension _PageToolVisuals on PageTool {
@@ -303,6 +307,7 @@ final class PageToolbar extends StatelessWidget {
         title: action.label,
         icon: action.icon == null ? null : Icon(action.icon, size: 20),
         enabled: action.enabled,
+        isDestructive: action.destructive,
         isSelected: action.checked ?? false,
         semanticsChecked: action.checked,
         trailing: action.badge > 0

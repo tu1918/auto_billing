@@ -41,7 +41,6 @@ void main() {
       amountCents: 10000,
       expectedAt: DateTime(2026, 11, 25),
       planId: planId,
-      commitment: CommitmentKind.committed,
     );
 
     final timeline = deriveCashTimeline(
@@ -78,7 +77,6 @@ void main() {
       title: '房租',
       amountCents: 20000,
       expectedAt: DateTime(2026, 11, 25),
-      commitment: CommitmentKind.committed,
     );
     final advanceId = await AdvanceUseCase(session: session).createReceivable(
       externalParty: '小王',

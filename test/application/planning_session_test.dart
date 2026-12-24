@@ -24,7 +24,6 @@ void main() {
             title: '奖金',
             amount: AmountPolicy.fixed(100000),
             timingCertainty: TimingCertainty.likely,
-            commitment: CommitmentKind.discretionary,
             expectedAt: DateTime(2026, 12, 20),
           ),
         ),

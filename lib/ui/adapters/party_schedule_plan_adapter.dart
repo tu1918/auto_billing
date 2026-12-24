@@ -5,7 +5,6 @@ import '../../application/usecases/plan_semantics.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/plan_semantics.dart';
-import '../../domain/model/planning.dart';
 
 /// 对象名下收款 / 还款排期的频率。一次性只生成一个单日计划。
 enum PartyScheduleFrequency { once, daily, weekly, monthly, yearly }
@@ -78,7 +77,6 @@ Future<String?> createPartySchedule({
       ConfigurePlanSemantics(
         nodeId: ref.id,
         counterpartyId: partyId,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.due,
       ),
     );
@@ -99,7 +97,6 @@ Future<String?> createPartySchedule({
       placement: PlanRecurrencePlacement.onStartDay,
       defaults: PlanRecurrenceDefaults(
         counterpartyId: partyId,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.due,
       ),
     ),

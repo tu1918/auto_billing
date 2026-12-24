@@ -36,21 +36,18 @@ void main() {
       title: '房贷',
       amountCents: 680000,
       expectedAt: DateTime(2026, 12, 5),
-      commitment: CommitmentKind.committed,
     );
     await planning.addFutureFlow(
       kind: PlanKind.expense,
       title: '车贷',
       amountCents: 320000,
       expectedAt: DateTime(2026, 12, 10),
-      commitment: CommitmentKind.committed,
     );
     await planning.addFutureFlow(
       kind: PlanKind.income,
       title: '工资',
       amountCents: 1500000,
       expectedAt: DateTime(2026, 12, 25),
-      commitment: CommitmentKind.committed,
     );
 
     final view = session.spendingPlan(
@@ -215,7 +212,6 @@ void main() {
       title: '机票',
       amountCents: 600000,
       expectedAt: DateTime(2026, 12, 8),
-      commitment: CommitmentKind.committed,
       planId: planId,
     );
     // 非本计划的支出不应进入这个池的规划。
@@ -224,7 +220,6 @@ void main() {
       title: '房租',
       amountCents: 300000,
       expectedAt: DateTime(2026, 12, 5),
-      commitment: CommitmentKind.committed,
     );
 
     final view = session.spendingPlan(
@@ -249,7 +244,6 @@ void main() {
       title: '房租',
       amountCents: 150000,
       expectedAt: DateTime(2026, 12, 10),
-      commitment: CommitmentKind.committed,
     );
 
     final view = session.spendingPlan(
@@ -273,14 +267,12 @@ void main() {
       title: '房租',
       amountCents: 150000,
       expectedAt: DateTime(2026, 12, 10),
-      commitment: CommitmentKind.committed,
     );
     await planning.addFutureFlow(
       kind: PlanKind.income,
       title: '工资',
       amountCents: 500000,
       expectedAt: DateTime(2026, 12, 15),
-      commitment: CommitmentKind.committed,
     );
 
     final view = session.spendingPlan(
@@ -317,7 +309,6 @@ void main() {
       title: '房租',
       amountCents: 150000,
       expectedAt: DateTime(2026, 12, 10),
-      commitment: CommitmentKind.committed,
     );
 
     final base = session.spendingPlan(
@@ -369,7 +360,6 @@ void main() {
       title: '工资',
       amountCents: 1000000,
       expectedAt: DateTime(2026, 12, 25),
-      commitment: CommitmentKind.committed,
     );
     await planning.addFutureFlow(
       kind: PlanKind.receivable,
@@ -377,7 +367,6 @@ void main() {
       amountCents: 100000,
       expectedAt: DateTime(2027, 1, 10),
       advanceId: borrowId,
-      commitment: CommitmentKind.committed,
     );
 
     final december = session.spendingPlan(
@@ -430,7 +419,6 @@ void main() {
       amountCents: 200000,
       expectedAt: DateTime(2026, 12, 15),
       advanceId: await _payableBorrow(session),
-      commitment: CommitmentKind.committed,
     );
 
     final view = session.spendingPlan(

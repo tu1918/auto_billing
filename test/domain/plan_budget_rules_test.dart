@@ -1,6 +1,5 @@
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
-import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/plan_budget_rules.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -71,12 +70,10 @@ void main() {
     final semantics = PlanSemanticsView({
       'parent': const PlanSemantics(
         nodeId: 'parent',
-        commitment: CommitmentKind.discretionary,
         preferredAccountId: 'acct:零钱',
       ),
       'child': const PlanSemantics(
         nodeId: 'child',
-        commitment: CommitmentKind.discretionary,
         preferredAccountId: 'acct:银行卡',
       ),
     });

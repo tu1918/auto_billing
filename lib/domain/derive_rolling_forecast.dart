@@ -18,13 +18,13 @@ const _openStates = {
   FutureFlowState.partiallySettled,
 };
 
-/// 时间线上的一个事件。[tier] 决定它进「只算已承诺」还是「全部计入」档。
+/// 时间线上的一个事件。[committed] 决定它进「只算已承诺」还是「全部计入」档。
 final class _Event {
   const _Event(
     this.at,
     this.id,
     this.cents,
-    this.tier,
+    this.committed,
     this.kind, {
     this.planId,
   });
@@ -32,7 +32,7 @@ final class _Event {
   final DateTime at;
   final String id;
   final int cents;
-  final CommitmentKind tier;
+  final bool committed;
   final _EventKind kind;
 
   /// 提前留存规划：外部专款与支出要在自己的留存槽里结算。
@@ -228,7 +228,7 @@ RollingForecastView deriveRollingForecast({
               anchor,
               budgetEventId(plan.id, anchor),
               placeholder,
-              CommitmentKind.committed,
+              true,
               _EventKind.budget,
             ),
           );
@@ -266,7 +266,7 @@ RollingForecastView deriveRollingForecast({
             at,
             'flow:${spec.id}',
             remaining,
-            spec.commitment,
+            spec.timingCertainty.isCommitted,
             accumulates ? _EventKind.slotOut : _EventKind.out,
             planId: flow.planId,
           ),
@@ -280,7 +280,7 @@ RollingForecastView deriveRollingForecast({
             at,
             'flow:${spec.id}',
             remaining,
-            spec.commitment,
+            spec.timingCertainty.isCommitted,
             accumulates ? _EventKind.externalIn : _EventKind.inFlow,
             planId: accumulates ? flow.planId : flow.planId,
           ),
@@ -298,7 +298,7 @@ RollingForecastView deriveRollingForecast({
               outAt,
               'flow:${spec.id}:out',
               remaining,
-              spec.commitment,
+              spec.timingCertainty.isCommitted,
               _EventKind.transferOut,
             ),
           );
@@ -309,7 +309,7 @@ RollingForecastView deriveRollingForecast({
               inAt,
               'flow:${spec.id}:in',
               remaining,
-              spec.commitment,
+              spec.timingCertainty.isCommitted,
               _EventKind.transferIn,
             ),
           );
@@ -334,7 +334,7 @@ RollingForecastView deriveRollingForecast({
     fundingById,
     (event) =>
         event.kind == _EventKind.budget ||
-        event.tier == CommitmentKind.committed,
+        event.committed,
     trackFrom: reportFrom,
     recordStartingBalance: recordStartingBalance,
   );
@@ -353,7 +353,7 @@ RollingForecastView deriveRollingForecast({
   var hasCommittedIn = false;
   for (final event in events) {
     if (event.at.isBefore(reportFrom)) continue;
-    if (event.tier != CommitmentKind.committed) continue;
+    if (!event.committed) continue;
     if (event.kind == _EventKind.externalIn) {
       hasCommittedIn = true;
     } else if (event.kind == _EventKind.inFlow ||
@@ -480,7 +480,7 @@ List<PlanConclusion> _concludePlans({
     final planId = event.planId;
     if (planId == null) continue;
     final discretionaryOut =
-        event.tier == CommitmentKind.discretionary &&
+        !event.committed &&
         (event.kind == _EventKind.out || event.kind == _EventKind.slotOut);
     if (discretionaryOut || event.kind == _EventKind.saving) {
       participating.add(planId);
@@ -490,7 +490,7 @@ List<PlanConclusion> _concludePlans({
   bool Function(_Event) ownEventsOf(String planId) =>
       (event) =>
           event.kind == _EventKind.budget ||
-          event.tier == CommitmentKind.committed ||
+          event.committed ||
           event.planId == planId;
 
   for (final planId in participating) {

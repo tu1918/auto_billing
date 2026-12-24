@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../application/usecases/plan_lifecycle.dart';
 import '../../application/usecases/plan_saving.dart';
@@ -22,6 +23,7 @@ import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/planning_calendar_card.dart';
+import '../widgets/ledger_glass_adaptation.dart';
 import '../widgets/saving_deposit_dialog.dart';
 
 enum _PlanEditorKind { saving, spending }
@@ -711,6 +713,37 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     widget.onChanged?.call();
   }
 
+  Widget _bottomGlassAction() {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.only(
+        left: LedgerPageShell.horizontalPadOf(context),
+        bottom: MediaQuery.paddingOf(context).bottom + 8,
+      ),
+      child: Align(
+        heightFactor: 1,
+        alignment: Alignment.centerLeft,
+        child: Tooltip(
+          message: '攒一笔',
+          child: GlassIconButton(
+            key: const ValueKey('plan-save-one'),
+            icon: const Icon(Icons.savings_outlined),
+            size: 56,
+            iconSize: 24,
+            iconColor: theme.colorScheme.onSurface,
+            semanticLabel: '攒一笔',
+            onPressed: _busy ? () {} : _depositOne,
+            quality: ledgerGlassQualityOf(context),
+            settings: ledgerTraySurfaceSettingsOf(
+              context,
+              tint: theme.colorScheme.surfaceContainerLowest,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showError(Object error) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -754,6 +787,9 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
     return LedgerPageShell(
       key: const ValueKey('plan-editor-page'),
       title: widget.planId == null ? '新建攒钱计划' : '编辑攒钱计划',
+      bottomBar: saving && widget.planId != null
+          ? _bottomGlassAction()
+          : null,
       toolbar: PageToolbar(
         id: 'plan-editor-toolbar',
         pinned: const [PageTool.save],
@@ -783,6 +819,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
               key: const ValueKey('plan-editor-delete'),
               label: '删除计划',
               icon: Icons.delete_outline,
+              destructive: true,
               enabled: !_busy,
               onTap: _deletePlan,
             ),
@@ -793,7 +830,8 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
           context.ledgerSpacing.pagePadding,
           contentTopInset + 4,
           context.ledgerSpacing.pagePadding,
-          LedgerPageShell.bottomInsetOf(context),
+          LedgerPageShell.bottomInsetOf(context) +
+              (saving && widget.planId != null ? 72 : 0),
         ),
         children: [
           LedgerGlassCard(
@@ -861,15 +899,6 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                       selected: {_kind},
                       onSelectionChanged: (selection) =>
                           _setKind(selection.single),
-                    ),
-                  ],
-                  if (saving && widget.planId != null) ...[
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      key: const ValueKey('plan-save-one'),
-                      onPressed: _busy ? null : _depositOne,
-                      icon: const Icon(Icons.savings_outlined),
-                      label: const Text('攒一笔'),
                     ),
                   ],
                 ],

@@ -8,7 +8,6 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
-import 'package:flowledger/domain/model/planning.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/planning_test_support.dart';
@@ -55,7 +54,6 @@ void main() {
         ConfigurePlanSemantics(
           nodeId: parent.id,
           preferredAccountId: accountId,
-          commitment: CommitmentKind.committed,
         ),
       ),
       throwsArgumentError,
@@ -65,13 +63,11 @@ void main() {
       ConfigurePlanSemantics(
         nodeId: child.id,
         preferredAccountId: accountId,
-        commitment: CommitmentKind.committed,
       ),
     );
     await usecase.configure(
       ConfigurePlanSemantics(
         nodeId: parent.id,
-        commitment: CommitmentKind.committed,
       ),
     );
     expect(session.planSemantics.of(parent.id)!.preferredAccountId, isNull);
@@ -111,7 +107,6 @@ void main() {
         categoryId: categoryId,
         counterpartyId: partyId,
         preferredAccountId: accountId,
-        commitment: CommitmentKind.committed,
       ),
     );
 
@@ -119,7 +114,6 @@ void main() {
     expect(semantics.categoryId, categoryId);
     expect(semantics.counterpartyId, partyId);
     expect(semantics.preferredAccountId, accountId);
-    expect(semantics.commitment, CommitmentKind.committed);
     expect(session.view.balancesCents, balanceBefore);
     expect(session.fundingAllocations, isEmpty);
     expect(session.planSemantics.all.map((value) => value.nodeId), [ref.id]);
@@ -158,7 +152,6 @@ void main() {
       PlanSemanticsUseCase(session: session).configure(
         ConfigurePlanSemantics(
           nodeId: ref.id,
-          commitment: CommitmentKind.discretionary,
           usage: PlanUsage.goal,
           servesBudgetId: 'missing',
         ),
@@ -189,17 +182,14 @@ void main() {
       ConfigurePlanSemantics(
         nodeId: ref.id,
         categoryId: incomeCategory,
-        commitment: CommitmentKind.discretionary,
       ),
       ConfigurePlanSemantics(
         nodeId: ref.id,
         counterpartyId: 'missing',
-        commitment: CommitmentKind.discretionary,
       ),
       ConfigurePlanSemantics(
         nodeId: ref.id,
         preferredAccountId: 'missing',
-        commitment: CommitmentKind.discretionary,
       ),
     ]) {
       await expectLater(usecase.configure(command), throwsArgumentError);
@@ -228,7 +218,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: node.id,
-        commitment: CommitmentKind.committed,
         savingPlan: true,
       ),
     );

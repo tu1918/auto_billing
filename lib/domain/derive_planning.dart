@@ -258,7 +258,6 @@ PlannedFlowSpec _specOf(
   title: version.title,
   amount: version.amount,
   timingCertainty: version.timingCertainty,
-  commitment: version.commitment,
   categoryId: version.categoryId,
   accountId: version.accountId,
   fromAccountId: version.fromAccountId,

@@ -15,7 +15,6 @@ void main() {
       amount: AmountPolicy.fixed(500000),
       recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
       timingCertainty: TimingCertainty.fixed,
-      commitment: CommitmentKind.committed,
     );
     final op = RecurringRuleCreated(
       id: 'op:rule',
@@ -42,7 +41,6 @@ void main() {
         maxCents: 520000,
       ),
       timingCertainty: TimingCertainty.likely,
-      commitment: CommitmentKind.committed,
       expectedAt: DateTime(2026, 12, 5),
     );
     final flow = FutureFlowAdded(

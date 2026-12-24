@@ -31,7 +31,6 @@ final class PlanningUseCase {
     int? principalCents,
     String counterparty = '',
     TimingCertainty timingCertainty = TimingCertainty.likely,
-    CommitmentKind commitment = CommitmentKind.discretionary,
     String? planId,
   }) async {
     final cleanTitle = _validateTitleAmount(title, amountCents);
@@ -83,7 +82,6 @@ final class PlanningUseCase {
             title: cleanTitle,
             amount: AmountPolicy.fixed(amountCents),
             timingCertainty: timingCertainty,
-            commitment: commitment,
             categoryId: category,
             accountId: account,
             fromAccountId: from,
@@ -115,7 +113,6 @@ final class PlanningUseCase {
     String? toAccountId,
     String? advanceId,
     int? principalCents,
-    CommitmentKind commitment = CommitmentKind.discretionary,
   }) async {
     final current = _requireFlow(futureFlowId);
     if (current.spec.sourceRuleId != null) {
@@ -179,7 +176,6 @@ final class PlanningUseCase {
             title: cleanTitle,
             amount: AmountPolicy.fixed(amountCents),
             timingCertainty: current.spec.timingCertainty,
-            commitment: commitment,
             categoryId: category,
             accountId: account,
             fromAccountId: from,
@@ -213,7 +209,6 @@ final class PlanningUseCase {
     String counterparty = '',
     bool autoDebit = false,
     TimingCertainty timingCertainty = TimingCertainty.fixed,
-    CommitmentKind commitment = CommitmentKind.committed,
     String? sourceTxnId,
     String? planId,
   }) async {
@@ -254,7 +249,6 @@ final class PlanningUseCase {
             amount: AmountPolicy.fixed(amountCents),
             recurrence: recurrence,
             timingCertainty: timingCertainty,
-            commitment: commitment,
             categoryId: category,
             accountId: account,
             fromAccountId: from,
@@ -291,7 +285,6 @@ final class PlanningUseCase {
     String counterparty = '',
     bool autoDebit = false,
     TimingCertainty timingCertainty = TimingCertainty.fixed,
-    CommitmentKind commitment = CommitmentKind.committed,
     String? sourceTxnId,
   }) async {
     if (session.planning.ruleById(ruleId) == null) {
@@ -334,7 +327,6 @@ final class PlanningUseCase {
             amount: AmountPolicy.fixed(amountCents),
             recurrence: recurrence,
             timingCertainty: timingCertainty,
-            commitment: commitment,
             categoryId: category,
             accountId: account,
             fromAccountId: from,

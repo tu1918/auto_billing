@@ -27,9 +27,6 @@ Future<String?> createUnifiedActivityFromPlanningEntry({
       ? PlanBudgetDirection.inflow
       : PlanBudgetDirection.outflow;
   final firstDay = _day(input.firstDueAt);
-  final commitment = input.repeat || input.committed
-      ? CommitmentKind.committed
-      : CommitmentKind.discretionary;
   final timing = input.windowDays > 0
       ? TimingCertainty.likely
       : TimingCertainty.fixed;
@@ -49,7 +46,6 @@ Future<String?> createUnifiedActivityFromPlanningEntry({
         defaults: PlanRecurrenceDefaults(
           categoryId: input.categoryId,
           preferredAccountId: input.accountId,
-          commitment: commitment,
           usage: PlanUsage.detail,
           timingCertainty: timing,
           windowDays: input.windowDays,
@@ -90,7 +86,6 @@ Future<String?> createUnifiedActivityFromPlanningEntry({
       nodeId: ref.id,
       categoryId: input.categoryId,
       preferredAccountId: input.accountId,
-      commitment: commitment,
       usage: PlanUsage.detail,
       timingCertainty: timing,
       windowDays: input.windowDays,
@@ -124,7 +119,6 @@ Future<String?> createUnifiedRecurringFromTxn({
       defaults: PlanRecurrenceDefaults(
         categoryId: input.categoryId,
         preferredAccountId: input.accountId,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.detail,
         timingCertainty: TimingCertainty.fixed,
         sourceTxnId: input.sourceTxnId,
@@ -160,7 +154,6 @@ Future<void> reviseUnifiedRecurringFromTxn({
       defaults: PlanRecurrenceDefaults(
         categoryId: input.categoryId,
         preferredAccountId: input.accountId,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.detail,
         timingCertainty: TimingCertainty.fixed,
         sourceTxnId: input.sourceTxnId,

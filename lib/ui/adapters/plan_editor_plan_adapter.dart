@@ -5,7 +5,6 @@ import '../../application/usecases/plan_semantics.dart';
 import '../../domain/model/plan.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_semantics.dart';
-import '../../domain/model/planning.dart';
 
 final class PlanGoalItemInput {
   const PlanGoalItemInput({
@@ -95,7 +94,6 @@ Future<String> createUnifiedGoalFromEditor({
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: child.id,
-        commitment: CommitmentKind.discretionary,
         usage: PlanUsage.detail,
       ),
     );
@@ -183,7 +181,6 @@ Future<void> _configure(
   ConfigurePlanSemantics(
     nodeId: nodeId,
     categoryId: categoryId ?? spec.collectCategoryId,
-    commitment: CommitmentKind.committed,
     usage: PlanUsage.goal,
     sinkingMode: spec.sinkingMode,
     periodicSaveCents: spec.periodicSaveCents,
@@ -245,7 +242,6 @@ Future<String> createUnifiedIncomePlan({
   await PlanSemanticsUseCase(session: session).configure(
     ConfigurePlanSemantics(
       nodeId: ref.id,
-      commitment: CommitmentKind.discretionary,
       usage: target ? PlanUsage.budget : PlanUsage.detail,
       baselineCents: target ? null : baselineCents,
     ),
@@ -299,7 +295,6 @@ Future<String> createUnifiedSavingPlan({
   await PlanSemanticsUseCase(session: session).configure(
     ConfigurePlanSemantics(
       nodeId: root.id,
-      commitment: CommitmentKind.committed,
       usage: PlanUsage.goal,
       // 目标攒与固定每月攒都带每月攒钱金额；随意攒没有固定金额。
       periodicSaveCents: mode == SavingPlanCreateMode.free

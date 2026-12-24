@@ -1,5 +1,4 @@
 import 'plan_budget.dart';
-import 'planning.dart';
 
 final class PlanFundingNeed {
   PlanFundingNeed({
@@ -135,7 +134,6 @@ final class IncomeFundingCoverage {
     required this.inflowNodeId,
     required this.amountCents,
     required DateTime expectedOn,
-    this.commitment = CommitmentKind.discretionary,
   }) : expectedOn = planBudgetDay(expectedOn);
 
   final String id;
@@ -143,7 +141,6 @@ final class IncomeFundingCoverage {
   final String inflowNodeId;
   final int amountCents;
   final DateTime expectedOn;
-  final CommitmentKind commitment;
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -151,7 +148,6 @@ final class IncomeFundingCoverage {
     'inflowNodeId': inflowNodeId,
     'amountCents': amountCents,
     'expectedOn': expectedOn.toIso8601String(),
-    'commitment': commitment.name,
   };
 
   factory IncomeFundingCoverage.fromJson(Map<String, Object?> json) =>
@@ -161,9 +157,6 @@ final class IncomeFundingCoverage {
         inflowNodeId: json['inflowNodeId']! as String,
         amountCents: json['amountCents']! as int,
         expectedOn: DateTime.parse(json['expectedOn']! as String),
-        commitment:
-            CommitmentKind.values.asNameMap()[json['commitment']] ??
-            CommitmentKind.discretionary,
       );
 }
 

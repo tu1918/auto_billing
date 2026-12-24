@@ -72,7 +72,6 @@ void main() {
       title: '年货',
       amountCents: 80000,
       expectedAt: DateTime(2026, 11, 29),
-      commitment: CommitmentKind.committed,
     );
 
     expect(session.budgetNow.envelopes.single.spendableAvailableCents, before);

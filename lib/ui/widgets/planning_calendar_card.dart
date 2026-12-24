@@ -132,7 +132,7 @@ List<PlanningCalendarEntry> planningCalendarEntriesFromFlows(
         tag: switch (flow.state) {
           FutureFlowState.overdue => '待确认',
           FutureFlowState.partiallySettled => '部分结清',
-          _ => spec.commitment == CommitmentKind.committed ? '已承诺' : '预计',
+          _ => spec.timingCertainty.isCommitted ? '已承诺' : '预计',
         },
       ),
     );

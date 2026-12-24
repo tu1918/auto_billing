@@ -1,5 +1,4 @@
 import 'package:flowledger/domain/model/plan_budget.dart';
-import 'package:flowledger/domain/model/plan_recurrence.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/op.dart';
@@ -22,7 +21,6 @@ PlanningEntryInput _input({
   recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
   endDate: repeat ? DateTime(2027, 3, 10) : null,
   windowDays: windowDays,
-  committed: true,
 );
 
 void main() {

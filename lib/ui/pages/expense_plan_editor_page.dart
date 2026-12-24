@@ -855,7 +855,6 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
         await PlanSemanticsUseCase(session: session).configure(
           ConfigurePlanSemantics(
             nodeId: node.id,
-            commitment: policy.commitment,
             categoryId: policy.categoryId,
             counterpartyId: policy.counterpartyId,
             preferredAccountId: policy.preferredAccountId,

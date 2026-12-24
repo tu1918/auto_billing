@@ -8,7 +8,6 @@ import 'package:flowledger/domain/model/plan_recurrence.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
-import 'package:flowledger/domain/model/planning.dart';
 
 import '../support/planning_test_support.dart';
 
@@ -71,7 +70,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: detail.id,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.detail,
       ),
     );
@@ -101,7 +99,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: goal.id,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.goal,
         periodicSaveCents: 10000,
         goalTargetCents: 30000,

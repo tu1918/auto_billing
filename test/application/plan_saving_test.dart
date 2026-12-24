@@ -1,3 +1,8 @@
+import 'package:flowledger/application/usecases/add_txn.dart';
+import 'package:flowledger/application/usecases/claim_account.dart';
+import 'package:flowledger/application/usecases/delete_txn.dart';
+import 'package:flowledger/domain/model/draft.dart';
+import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/application/usecases/plan_lifecycle.dart';
 import 'package:flowledger/application/usecases/plan_saving.dart';
@@ -7,7 +12,6 @@ import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/plan_saving.dart';
 import 'package:flowledger/domain/model/plan_semantics.dart';
-import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/ui/adapters/plan_editor_plan_adapter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -126,7 +130,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: nodeId,
-        commitment: CommitmentKind.committed,
         usage: PlanUsage.goal,
         initialSavedCents: 50000,
       ),
@@ -346,5 +349,78 @@ void main() {
     // 已经结束的来源计划原地释放：预算不动，金额留在资金池。
     expect(session.planBudgetView.byId(endedId)!.amountCents, 140000);
     expect(session.planBudgetView.ownAmountAt(endedId), 140000);
+  });
+
+  test('SAV-09 攒一笔生成不计收支、不动余额的调拨流水', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await ClaimAccountUseCase(session: session)(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final accountId = session.view.accounts.single.id;
+    final goalId = await createUnifiedSavingPlan(
+      session: session,
+      title: '旅行基金',
+      mode: SavingPlanCreateMode.free,
+      startAt: DateTime(2026, 12, 15),
+    );
+    await PlanSavingUseCase(session: session).deposit(
+      goalId: goalId,
+      amountCents: 30000,
+      accountId: accountId,
+    );
+
+    expect(session.planSavingLedger.savedCentsOf(goalId), 30000);
+    final txn = session.view.txnsOf().single;
+    expect(txn.flow, FlowKind.transfer);
+    expect(txn.affectsBalance, isFalse);
+    expect(txn.accountId, accountId);
+    expect(txn.description, contains('旅行基金'));
+    expect(txn.countsAsIncome, isFalse);
+    expect(txn.countsAsExpense, isFalse);
+    expect(session.view.txnsOf().where((t) => t.countsAsIncome), isEmpty);
+    expect(session.view.txnsOf().where((t) => t.countsAsExpense), isEmpty);
+    expect(session.view.balancesCents[accountId], 100000);
+    final record = session.planSavingLedger.recordsOf(goalId).single;
+    expect(record.ledgerTxnId, txn.id);
+  });
+
+  test('SAV-10 收入流水可以记入攒钱计划，流水删除后已攒回退', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await ClaimAccountUseCase(session: session)(
+      name: '零钱',
+      type: AccountType.cash,
+      openingBalanceCents: 100000,
+    );
+    final goalId = await createUnifiedSavingPlan(
+      session: session,
+      title: '旅行基金',
+      mode: SavingPlanCreateMode.free,
+      startAt: DateTime(2026, 12, 15),
+    );
+    await AddTxnUseCase(session: session)(
+      accountHint: '零钱',
+      amountCents: 50000,
+      flow: FlowKind.income,
+      direction: Direction.inflow,
+      occurredAt: DateTime(2026, 12, 10, 9),
+      counterparty: '工资',
+    );
+    final income = session.view.txnsOf().single;
+    final saving = PlanSavingUseCase(session: session);
+
+    await saving.linkExistingTxn(goalId: goalId, txnId: income.id);
+    expect(session.planSavingLedger.savedCentsOf(goalId), 50000);
+    final record = session.planSavingLedger.recordsOf(goalId).single;
+    expect(record.ledgerTxnId, income.id);
+    expect(record.source.kind, PlanSavingSourceKind.incomeOccurrence);
+    await expectLater(
+      saving.linkExistingTxn(goalId: goalId, txnId: income.id),
+      throwsArgumentError,
+    );
+
+    await DeleteTxnUseCase(session: session)(income.id);
+    expect(session.planSavingLedger.savedCentsOf(goalId), 0);
   });
 }

@@ -116,7 +116,6 @@ void main() {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: incomeRef.id,
-        commitment: CommitmentKind.discretionary,
         usage: PlanUsage.detail,
       ),
     );

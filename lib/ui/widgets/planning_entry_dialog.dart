@@ -29,7 +29,6 @@ final class PlanningEntryInput {
     this.toAccountId,
     this.advanceId,
     this.principalCents,
-    this.committed = false,
   });
 
   /// 每期本金，仅归还计划；金额减本金是利息。
@@ -58,7 +57,6 @@ final class PlanningEntryInput {
   final String? advanceId;
 
   /// 是否已承诺；只用于一次性收支，重复计划恒为已承诺。
-  final bool committed;
 }
 
 Future<PlanningEntryInput?> showPlanningEntryDialog(
@@ -155,8 +153,6 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
   final _principalController = TextEditingController();
   bool _repeat = false;
 
-  /// 一次性收支的「已承诺」开关，默认关；重复计划恒为已承诺。
-  bool _committed = false;
   int _repeatIndex = 1;
 
   bool get _isIncomeExpense =>
@@ -195,7 +191,6 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
       if (initial.principalCents case final cents?) {
         _principalController.text = Money(cents).toString();
       }
-      _committed = initial.committed;
       final frequencyIndex = _repeatOptions.indexWhere(
         (option) =>
             option.recurrence.interval == initial.recurrence.interval &&
@@ -337,7 +332,6 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
         toAccountId: _isTransfer ? _toAccountId : null,
         advanceId: advance?.id,
         principalCents: _principalTextCents,
-        committed: !_repeat && _committed,
       ),
     );
   }
@@ -568,15 +562,6 @@ class _PlanningEntryDialogState extends State<_PlanningEntryDialog> {
                   title: const Text('重复'),
                   value: _repeat,
                   onChanged: (value) => setState(() => _repeat = value),
-                ),
-              if (!_repeat)
-                LedgerSwitchListTile(
-                  controlKey: const ValueKey('planning-committed'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('已承诺'),
-                  subtitle: const Text('已确定的收支；关闭则按可自由裁量参与预测'),
-                  value: _committed,
-                  onChanged: (value) => setState(() => _committed = value),
                 ),
               if (_repeat) ...[
                 LedgerSelect<int>(

@@ -12,7 +12,6 @@ void main() {
       title: '房租',
       amount: AmountPolicy.fixed(500000),
       timingCertainty: TimingCertainty.fixed,
-      commitment: CommitmentKind.committed,
       categoryId: 'cat:expense.housing',
       accountId: 'acct:招商银行',
       counterparty: '房东',
@@ -43,7 +42,6 @@ void main() {
             unit: RecurrenceUnit.month,
           ),
           timingCertainty: TimingCertainty.fixed,
-          commitment: CommitmentKind.committed,
         ),
       ],
     );
@@ -75,7 +73,6 @@ void main() {
       toAccountId: 'acct:基金',
       amount: AmountPolicy.fixed(200000),
       timingCertainty: TimingCertainty.fixed,
-      commitment: CommitmentKind.committed,
       expectedAt: DateTime(2026, 12, 12),
     );
     expect(spec.direction, isNull);
@@ -96,7 +93,6 @@ void main() {
       'title': '房租',
       'amount': {'expectedCents': 500000},
       'timingCertainty': 'fixed',
-      'commitment': 'committed',
     });
     expect(decoded.kind, PlanKind.expense);
     expect(decoded.direction, PlanDirection.outflow);
@@ -110,7 +106,6 @@ void main() {
         title: '房贷',
         amount: AmountPolicy.fixed(680000),
         timingCertainty: TimingCertainty.fixed,
-        commitment: CommitmentKind.committed,
       ),
       throwsA(isA<AssertionError>()),
       reason: '应收应付必须挂欠条',
@@ -125,7 +120,6 @@ void main() {
         principalCents: 380000,
         amount: AmountPolicy.fixed(680000),
         timingCertainty: TimingCertainty.fixed,
-        commitment: CommitmentKind.committed,
       ).principalOf(680000),
       380000,
     );
@@ -137,7 +131,6 @@ void main() {
         advanceId: 'borrow:rent',
         amount: AmountPolicy.fixed(500000),
         timingCertainty: TimingCertainty.fixed,
-        commitment: CommitmentKind.committed,
       ),
       throwsA(isA<AssertionError>()),
       reason: '收支类不能挂欠条',
@@ -151,7 +144,6 @@ void main() {
         toAccountId: 'acct:零钱',
         amount: AmountPolicy.fixed(200000),
         timingCertainty: TimingCertainty.fixed,
-        commitment: CommitmentKind.committed,
       ),
       throwsA(isA<AssertionError>()),
       reason: '转出与转入账户不能相同',
@@ -166,7 +158,6 @@ void main() {
       amount: AmountPolicy.fixed(1000000),
       recurrence: const RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
       timingCertainty: TimingCertainty.likely,
-      commitment: CommitmentKind.committed,
       windowDays: 5,
     );
     final json = version.toJson();
@@ -184,7 +175,6 @@ void main() {
         'amount': {'expectedCents': 500000},
         'recurrence': {'interval': 1, 'unit': 'month'},
         'timingCertainty': 'fixed',
-        'commitment': 'committed',
       }).windowDays,
       0,
     );
@@ -199,7 +189,6 @@ void main() {
       principalCents: 380000,
       amount: AmountPolicy.fixed(680000),
       timingCertainty: TimingCertainty.fixed,
-      commitment: CommitmentKind.committed,
     );
     expect(spec.principalOf(680000), 380000);
     expect(spec.direction, PlanDirection.outflow);
@@ -211,7 +200,6 @@ void main() {
       advanceId: 'borrow:friend',
       amount: AmountPolicy.fixed(500000),
       timingCertainty: TimingCertainty.fixed,
-      commitment: CommitmentKind.committed,
     );
     expect(freeOfInterest.principalOf(500000), 500000);
   });

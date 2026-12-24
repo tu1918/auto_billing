@@ -56,14 +56,14 @@ void main() {
       title: '房贷',
       amountCents: 680000,
       expectedAt: DateTime(2026, 12, 5),
-      commitment: CommitmentKind.committed,
+      timingCertainty: TimingCertainty.fixed,
     );
     await planning.addFutureFlow(
       kind: PlanKind.expense,
       title: '车贷',
       amountCents: 320000,
       expectedAt: DateTime(2026, 12, 10),
-      commitment: CommitmentKind.committed,
+      timingCertainty: TimingCertainty.fixed,
     );
     await planning.addFutureFlow(
       kind: PlanKind.expense,
@@ -76,7 +76,7 @@ void main() {
       title: '工资',
       amountCents: 1500000,
       expectedAt: DateTime(2026, 12, 25),
-      commitment: CommitmentKind.committed,
+      timingCertainty: TimingCertainty.fixed,
     );
 
     final view = session.rollingForecast(days: 90);
@@ -248,7 +248,7 @@ void main() {
       title: '房租',
       amountCents: 500000,
       expectedAt: DateTime(2026, 12, 5),
-      commitment: CommitmentKind.committed,
+      timingCertainty: TimingCertainty.fixed,
     );
     expect(session.rollingForecast(days: 30).incomeMissing, isTrue);
     await planning.addFutureFlow(
@@ -256,7 +256,7 @@ void main() {
       title: '工资',
       amountCents: 1000000,
       expectedAt: DateTime(2026, 12, 15),
-      commitment: CommitmentKind.committed,
+      timingCertainty: TimingCertainty.fixed,
     );
     expect(session.rollingForecast(days: 30).incomeMissing, isFalse);
   });

@@ -36,7 +36,6 @@ Future<String> createRecurringActivity({
           defaults ??
           PlanRecurrenceDefaults(
             categoryId: categoryId,
-            commitment: CommitmentKind.committed,
             usage: PlanUsage.detail,
             timingCertainty: TimingCertainty.fixed,
             savingPlan: savingPlan,

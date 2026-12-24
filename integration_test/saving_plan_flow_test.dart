@@ -172,7 +172,7 @@ void main() {
     await tester.tap(find.text('旅行基金').first);
     await waitFor(tester, find.byKey(const ValueKey('plan-node-detail-page')));
     await settle(tester, ms: 2500);
-    // 攒一笔在页面顶部卡片里，直接可点。
+    // 攒一笔在左下角的液态玻璃按钮里。
     await tester.tap(find.byKey(const ValueKey('plan-save-one')));
     await settle(tester, ms: 600);
     await tester.enterText(

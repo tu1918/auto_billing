@@ -133,7 +133,7 @@ BudgetView deriveBudgetView({
       final statCents = version.direction == PlanDirection.inflow
           ? effects.incomeCents
           : effects.expenseCents;
-      if (flow.spec.commitment == CommitmentKind.committed) {
+      if (flow.spec.timingCertainty.isCommitted) {
         committed += statCents;
       } else {
         forecast += statCents;
@@ -314,7 +314,7 @@ BudgetView deriveBudgetViewForRange({
           if (!scheduledAt.isBefore(rangeEnd)) continue;
           final remaining = flow.spec.amount.expectedCents - flow.settledCents;
           if (remaining <= 0) continue;
-          if (flow.spec.commitment == CommitmentKind.committed) {
+          if (flow.spec.timingCertainty.isCommitted) {
             committed += remaining;
           } else {
             forecast += remaining;

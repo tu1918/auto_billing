@@ -2,7 +2,6 @@ import '../../domain/derive_pool_deficit.dart';
 import '../../domain/model/op.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_semantics.dart';
-import '../../domain/model/planning.dart';
 import '../../domain/model/pool_deficit.dart';
 import '../session/ledger_session.dart';
 import 'plan_budget.dart';
@@ -52,7 +51,6 @@ final class PoolRecoveryUseCase {
     await PlanSemanticsUseCase(session: session).configure(
       ConfigurePlanSemantics(
         nodeId: ref.id,
-        commitment: CommitmentKind.discretionary,
         usage: PlanUsage.goal,
         goalTargetCents: assessment.deficitCents,
         periodicSaveCents: mode == PoolDeficitMode.installment

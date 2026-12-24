@@ -86,7 +86,6 @@ final class PlanSemanticsUseCase {
         categoryId: categoryId,
         counterpartyId: counterpartyId,
         preferredAccountId: preferredAccountId,
-        commitment: command.commitment,
         rolloverPolicy: command.rolloverPolicy,
         dailyPacingEnabled: command.dailyPacingEnabled,
         dailyPaceCents: command.dailyPaceCents,

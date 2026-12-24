@@ -843,7 +843,6 @@ void main() {
           amount: AmountPolicy.fixed(12860),
           recurrence: RecurrenceSpec(interval: 1, unit: RecurrenceUnit.month),
           timingCertainty: TimingCertainty.fixed,
-          commitment: CommitmentKind.committed,
           accountId: _wechat.id,
           endDate: DateTime(2027, 12, 9),
           sourceTxnId: 'txn',

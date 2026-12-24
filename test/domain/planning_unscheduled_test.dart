@@ -45,7 +45,6 @@ PlannedFlowSpec occurrence({String advanceId = 'r1', DateTime? at}) =>
       title: '归还',
       amount: AmountPolicy.fixed(10000),
       timingCertainty: TimingCertainty.fixed,
-      commitment: CommitmentKind.committed,
       advanceId: advanceId,
       expectedAt: at,
     );

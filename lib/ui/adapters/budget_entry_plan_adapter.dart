@@ -34,7 +34,6 @@ Future<String> createUnifiedBudgetFromEntry({
         categoryId: input.scope == BudgetScope.category
             ? input.categoryId
             : null,
-        commitment: CommitmentKind.discretionary,
         rolloverPolicy: input.rolloverPolicy,
         dailyPacingEnabled: input.dailyPacingEnabled,
         dailyPaceCents: input.dailyPaceCents,
@@ -74,7 +73,6 @@ Future<void> reviseUnifiedBudgetFromEntry({
       categoryId: current?.categoryId,
       counterpartyId: current?.counterpartyId,
       preferredAccountId: current?.preferredAccountId,
-      commitment: current?.commitment ?? CommitmentKind.discretionary,
       rolloverPolicy: input.rolloverPolicy,
       dailyPacingEnabled: input.dailyPacingEnabled,
       dailyPaceCents: input.dailyPaceCents ?? current?.dailyPaceCents,
