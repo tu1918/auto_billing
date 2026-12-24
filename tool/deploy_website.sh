@@ -80,12 +80,20 @@ verify() {
   code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "${SITE_URL}/__deploy_check_missing__" || echo 000)"
   printf '  %-34s %s（期望 404）\n' "/__deploy_check_missing__" "$code"
   [ "$code" = "404" ] || failed=1
-  local home_html
-  home_html="$(curl -sS --max-time 15 "${SITE_URL}/" || true)"
-  case "$home_html" in
-    *"<title>寄己记"*) echo "  首页标题正常" ;;
-    *) echo "  首页标题不对，检查是不是被别的站点覆盖了" >&2; failed=1 ;;
-  esac
+  local home_html expected_title=""
+  if [ -f "$SRC_DIR/index.html" ]; then
+    expected_title="$(grep -m1 -o '<title>[^<]*</title>' "$SRC_DIR/index.html" | sed -e 's:<title>::' -e 's:</title>::' || true)"
+  fi
+  if [ -z "$expected_title" ]; then
+    echo "  无法从 $SRC_DIR/index.html 读取期望标题" >&2
+    failed=1
+  else
+    home_html="$(curl -sS --max-time 15 "${SITE_URL}/" || true)"
+    case "$home_html" in
+      *"<title>${expected_title}</title>"*) echo "  首页标题正常：$expected_title" ;;
+      *) echo "  首页标题不对（期望「$expected_title」），检查是不是被别的站点覆盖了" >&2; failed=1 ;;
+    esac
+  fi
   return "$failed"
 }
 
