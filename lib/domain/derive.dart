@@ -739,8 +739,7 @@ LedgerView derive(
           channel: draft.channel,
           accountInferred: accountTracking && draft.accountInferred,
           billCategoryHint: draft.categoryHint,
-          needsReview:
-              raw?.meta['manual'] == 'true' || draft.needsAmountChoice,
+          needsReview: raw?.meta['manual'] == 'true' || draft.needsAmountChoice,
         ),
       );
     }
@@ -936,8 +935,7 @@ LedgerView derive(
   /// 多少次「入账」都清不掉。
   final reviewedSurvivors = <String>{
     for (final entry in reviewedAt.entries)
-      if (!clearedByDeletion(entry.key, entry.value))
-        survivorId(entry.key),
+      if (!clearedByDeletion(entry.key, entry.value)) survivorId(entry.key),
   };
 
   final merged = mergeOutcome.txns;
@@ -1700,11 +1698,19 @@ LedgerView derive(
         borrows[borrowIndex] = borrow.copyWith(originMissing: true);
       } else {
         final origin = txns[index];
+        // 待收和待还（智能还款计划）可以同时存在：消费归入还款计划时，流水
+        // 的核算账户会从资金账户改到对应的负债账户，但待收回仍挂在原支出上，
+        // 不能因为账户搬迁就把关联断掉。
+        final originMovedToLiability =
+            !isPayable &&
+            origin.flow == FlowKind.expense &&
+            (accounts[origin.accountId]?.isLiability ?? false);
         final matches = isPayable
             ? origin.direction == Direction.inflow &&
                   origin.accountId == borrow.toAccountId
             : origin.direction == Direction.outflow &&
-                  origin.accountId == borrow.fromAccountId &&
+                  (origin.accountId == borrow.fromAccountId ||
+                      originMovedToLiability) &&
                   (origin.flow == FlowKind.expense ||
                       origin.flow == FlowKind.excluded);
         if (matches) {
@@ -2111,10 +2117,9 @@ LedgerView derive(
     balancesCents: accountTracking ? balances : const {},
     netInvestedCents: accountTracking ? netInvested : const {},
     totalFundsBaselineCents: fundsBaseline?.amountCents ?? 0,
-    totalFundsBaselineAt:
-        fundsBaseline == null
-            ? null
-            : (fundsBaseline.occurredOn ?? fundsBaseline.recordedAt),
+    totalFundsBaselineAt: fundsBaseline == null
+        ? null
+        : (fundsBaseline.occurredOn ?? fundsBaseline.recordedAt),
     incomeLeverageLimitPercent:
         leverageLimit?.percent ?? defaultIncomeLeverageLimitPercent,
     categories: categoryTree,

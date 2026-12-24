@@ -1,5 +1,6 @@
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/add_txn.dart';
+import 'package:flowledger/application/usecases/advances.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/smart_repayment_plans.dart';
 import 'package:flowledger/domain/derivation_config.dart';
@@ -420,5 +421,69 @@ void main() {
     final ids = session.view.txnsOf().map((txn) => txn.id).toSet();
     expect(ids, contains('transfer:${payment.transferId}:out'));
     expect(ids, contains('transfer:${payment.transferId}:in'));
+  });
+
+  test('支出先标记待收再归入智能还款计划，待收与待还同时保留', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    final plans = SmartRepaymentPlanUseCase(session: session);
+    await plans.configure(
+      profileId: huabeiRepaymentPlanId,
+      title: '花呗',
+      statementDay: 5,
+      dueDay: 25,
+    );
+    final txnId = await _expense(session, _day(2026, 12, 6), 30000);
+    await AdvanceUseCase(session: session).markReimbursable(
+      txnId: txnId,
+      externalParty: '同事',
+      settleToOrigin: false,
+    );
+
+    var txn = session.view.txnsOf().firstWhere((item) => item.id == txnId);
+    expect(txn.advanceRole, AdvanceRole.origin);
+    expect(session.view.borrows.single.isExternalReceivable, isTrue);
+
+    await plans.assignExpense(txnId: txnId, profileId: huabeiRepaymentPlanId);
+
+    txn = session.view.txnsOf().firstWhere((item) => item.id == txnId);
+    // 待收关联没被账户搬迁断开：流水仍是垫付原支出，欠条继续等收回。
+    expect(txn.advanceId, isNotNull);
+    expect(txn.advanceRole, AdvanceRole.origin);
+    final borrow = session.view.borrows.single;
+    expect(borrow.originMissing, isFalse);
+    expect(borrow.outstandingCents, 30000);
+    // 待还也在：这笔消费同时进了花呗账单。
+    final occurrence = session.smartRepaymentPlans.occurrences.firstWhere(
+      (item) => item.profileId == huabeiRepaymentPlanId,
+    );
+    expect(occurrence.chargeTxnIds, contains(txnId));
+    expect(occurrence.totalCents, 30000);
+  });
+
+  test('支出先归入智能还款计划再标记待收，同样两笔往来同时保留', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 10, 12));
+    final plans = SmartRepaymentPlanUseCase(session: session);
+    await plans.configure(
+      profileId: huabeiRepaymentPlanId,
+      title: '花呗',
+      statementDay: 5,
+      dueDay: 25,
+    );
+    final txnId = await _expense(session, _day(2026, 12, 6), 20000);
+    await plans.assignExpense(txnId: txnId, profileId: huabeiRepaymentPlanId);
+    await AdvanceUseCase(session: session).markReimbursable(
+      txnId: txnId,
+      externalParty: '同事',
+      settleToOrigin: false,
+    );
+
+    final txn = session.view.txnsOf().firstWhere((item) => item.id == txnId);
+    expect(txn.advanceRole, AdvanceRole.origin);
+    expect(session.view.borrows.single.outstandingCents, 20000);
+    final occurrence = session.smartRepaymentPlans.occurrences.firstWhere(
+      (item) => item.profileId == huabeiRepaymentPlanId,
+    );
+    expect(occurrence.chargeTxnIds, contains(txnId));
+    expect(occurrence.totalCents, 20000);
   });
 }
