@@ -664,7 +664,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
           _sectionHeader(theme, '账户间待归还', internal.length),
           for (final borrow in internal)
             _payableTile(theme, borrow, accountNames),
-          _note(theme, '同一笔内部往来会同时出现在待收和待还；合并看净资产时相互抵消。'),
+          _note(theme, '同一笔内部往来会同时出现在待收和待还。'),
         ],
       ],
     );

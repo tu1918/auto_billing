@@ -1317,7 +1317,6 @@ final class _SpendingDetailsCard extends StatelessWidget {
               controlKey: const ValueKey('plan-editor-sinking-switch'),
               contentPadding: EdgeInsets.zero,
               title: const Text('提前从日常预算留存'),
-              subtitle: const Text('在计划用钱前分月准备'),
               value: sinkingMode,
               onChanged: onSinkingChanged,
             ),

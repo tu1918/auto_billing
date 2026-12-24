@@ -18,7 +18,6 @@ Future<SavingPlanCreateMode?> showSavingPlanCreateFlow(
   final kind = await showPlanCreateTray<_SavingKind>(
     context,
     title: '新建攒钱计划',
-    hint: '固定攒每月攒一笔；随意攒想攒多少攒多少。',
     types: const [
       PlanCreateType(
         key: ValueKey('saving-plan-create-fixed'),
@@ -42,7 +41,6 @@ Future<SavingPlanCreateMode?> showSavingPlanCreateFlow(
   final fixed = await showPlanCreateTray<_FixedSavingKind>(
     context,
     title: '固定攒',
-    hint: '目标攒按目标日算出每月金额；无目标只定每月攒多少。',
     types: const [
       PlanCreateType(
         key: ValueKey('saving-plan-create-goal'),

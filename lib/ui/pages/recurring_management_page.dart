@@ -88,7 +88,6 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
     final direction = await showPlanCreateTray<PlanBudgetDirection>(
       context,
       title: '新建周期',
-      hint: '两类周期收支各有一张只填必要字段的创建页。',
       types: const [
         PlanCreateType(
           key: ValueKey('recurring-create-income'),

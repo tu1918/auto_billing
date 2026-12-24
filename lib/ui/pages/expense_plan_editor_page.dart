@@ -1196,7 +1196,6 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                       key: const ValueKey('expense-plan-sinking'),
                       contentPadding: EdgeInsets.zero,
                       title: const Text('提前从日常预算留存'),
-                      subtitle: const Text('在计划用钱前分月准备'),
                       value: _sinkingMode,
                       onChanged: (value) =>
                           setState(() => _sinkingMode = value),
@@ -1400,7 +1399,6 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                 key: const ValueKey('expense-plan-create-companion'),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 title: const Text('同时创建伴生攒钱计划'),
-                subtitle: const Text('从今天到预算开始日前，按月准备这笔钱'),
                 value: _createCompanion,
                 onChanged: (value) => setState(() => _createCompanion = value),
               ),

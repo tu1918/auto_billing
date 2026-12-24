@@ -384,7 +384,7 @@ class ReportViewState extends State<ReportPage> {
         ],
         if (accountTrackingEnabled && sections.accountPie) ...[
           const SizedBox(height: 20),
-          const _ReportSectionTitle(title: '账户占比', subtitle: '资金去向'),
+          const _ReportSectionTitle(title: '账户占比'),
           const SizedBox(height: 8),
           _PieReportCard(
             empty: '这个周期没有支出',
