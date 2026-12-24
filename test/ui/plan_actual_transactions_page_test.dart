@@ -130,11 +130,9 @@ void main() {
       ),
     );
 
-    expect(
-      find.byKey(const ValueKey('plan-actual-transactions')),
-      findsOneWidget,
-    );
-    // 支出计划详情直接看关联流水，不只有入口按钮。
+    // 支出计划详情直接看关联流水：行样式与实际收支明细一致，入口是「查看更多」。
+    expect(find.text('查看更多'), findsOneWidget);
+    expect(find.text('实际收支明细'), findsNothing);
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('plan-node-linked-transactions')),
       200,
@@ -145,7 +143,19 @@ void main() {
     expect(find.textContaining('12 月房租'), findsWidgets);
     expect(find.textContaining('房东'), findsWidgets);
     expect(find.textContaining('-¥ 80.00'), findsWidgets);
+    // 「查看更多」进完整实际收支明细页。
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('plan-actual-transactions')),
+    );
+    await tester.pumpAndSettle();
+    // 顶栏玻璃覆盖在内容上，往下挪一点再点。
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 160));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-actual-transactions')));
+    await tester.pumpAndSettle();
+    expect(find.text('这个计划的流水'), findsOneWidget);
   });
+
   testWidgets('旧计划详情也有实际收支入口', (tester) async {
     final (session, planId) = await sessionWithLegacyLinkedExpense();
 

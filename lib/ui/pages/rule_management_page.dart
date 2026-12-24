@@ -20,6 +20,7 @@ import '../theme/page_themes.dart';
 import '../widgets/progress_card.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
@@ -499,26 +500,8 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     return rules;
   }
 
-  Widget _sectionTitle(String text, {List<Widget> actions = const []}) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 18, 0, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              text,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          ...actions,
-        ],
-      ),
-    );
-  }
+  Widget _sectionTitle(String text, {List<Widget> actions = const []}) =>
+      LedgerSectionHeader(text, actions: actions);
 
   Widget _ruleTile(PlanRecurrenceRule rule) {
     final theme = Theme.of(context);
