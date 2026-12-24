@@ -586,22 +586,16 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
   Future<void> _pickPlan() async {
     if (_saving) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    final session = _sheet.session;
-    final flow = _flow;
     final candidates = _planOptions;
     if (candidates.isEmpty) {
       _message('还没有可选的收支计划');
       return;
     }
-    final paging = entryPlanPagingFor(session);
     final choice = await showLinkedPlanPicker(
       context,
       candidates: candidates,
       selectedNodeId: _planCandidate?.nodeId,
       showClear: _planCandidate != null,
-      now: session.now,
-      nextPlanMonth: (afterMonth) => paging.nextMonth(flow, afterMonth),
-      loadPlanMonth: (month) => paging.loadMonth(flow, _occurredAt, month),
     );
     if (choice == null || !mounted) return;
     setState(() => _planCandidate = choice.candidate);

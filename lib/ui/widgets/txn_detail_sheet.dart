@@ -758,21 +758,11 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     final actions = widget.planLinkActions;
     if (actions == null || _busy) return;
     final links = _planLinks;
-    final flow = _txn.flow;
-    final occurredAt = _txn.occurredAt;
-    final paging = actions.paging;
     final choice = await showLinkedPlanPicker(
       context,
       candidates: actions.candidates(_txn),
       selectedNodeId: links.length == 1 ? links.single.nodeId : null,
       showClear: links.isNotEmpty,
-      now: actions.now ?? DateTime.now(),
-      nextPlanMonth: paging == null
-          ? null
-          : (afterMonth) => paging.nextMonth(flow, afterMonth),
-      loadPlanMonth: paging == null
-          ? null
-          : (month) => paging.loadMonth(flow, occurredAt, month),
     );
     if (choice == null || !mounted) return;
     final picked = choice.candidate;

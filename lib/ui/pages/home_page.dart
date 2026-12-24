@@ -1428,7 +1428,6 @@ class _HomePageState extends State<HomePage>
         requireAccountChoice: widget.accountTrackingEnabled,
       ),
       planCandidates: _planCandidatesFor,
-      planPaging: entryPlanPagingFor(widget.session),
       repaymentPlans: widget.session.smartRepaymentPlans.profiles,
     );
     if (result is! AddTxnEntry || !mounted) return;
@@ -1625,7 +1624,6 @@ class _HomePageState extends State<HomePage>
       autoFocusAmount: autoFocusAmount,
       accountTrackingEnabled: widget.accountTrackingEnabled,
       planCandidates: _planCandidatesFor,
-      planPaging: entryPlanPagingFor(widget.session),
       repaymentPlans: widget.session.smartRepaymentPlans.profiles,
     );
     if (result == null || !mounted) return;

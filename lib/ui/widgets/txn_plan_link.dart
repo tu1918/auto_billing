@@ -3,15 +3,16 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan_funding.dart';
-import '../../application/usecases/plan_recurrence.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_semantics.dart';
-import '../../domain/plan_recurrence_schedule.dart';
 
 /// 一条流水可以归属到的一个计划。
+///
+/// 关联计划只列不随时间展开的计划：周期规则生成的期次只用于核销，
+/// 不在这里出现。
 final class TxnPlanCandidate {
   const TxnPlanCandidate({
     required this.nodeId,
@@ -21,7 +22,6 @@ final class TxnPlanCandidate {
     required this.amountCents,
     required this.settledCents,
     required this.direction,
-    this.recurrenceRuleId,
     this.isIncomeGoal = false,
   });
 
@@ -38,11 +38,6 @@ final class TxnPlanCandidate {
   /// 计划已结算的金额（含后代节点的结算）。
   final int settledCents;
   final PlanBudgetDirection direction;
-
-  /// 由周期规则生成的期次带规则 id；一次性计划为空。
-  final String? recurrenceRuleId;
-
-  bool get isRecurring => recurrenceRuleId != null;
 
   /// 收入目标：流入方向的预算型根节点（不是攒钱计划）。
   final bool isIncomeGoal;
@@ -75,8 +70,6 @@ final class TxnPlanLinkActions {
     required this.linksOf,
     required this.link,
     required this.replaceLinks,
-    this.now,
-    this.paging,
   });
 
   /// 这条流水还能归属到的有效计划。
@@ -91,12 +84,6 @@ final class TxnPlanLinkActions {
   /// 更换或取消整笔流水当前的计划归属。[nodeId] 为空表示全部取消。
   final Future<void> Function(Txn txn, String? nodeId, int amountCents)
   replaceLinks;
-
-  /// 详情里打开关联计划弹层的「当前时间」，与记一笔的分页口径一致。
-  final DateTime? now;
-
-  /// 与记一笔共用的周期计划分页；不支持翻页时为空。
-  final EntryPlanPaging? paging;
 }
 
 /// 把会话里的统一计划节点包成详情弹层要用的写操作。
@@ -132,8 +119,6 @@ TxnPlanLinkActions txnPlanLinkActionsFor(LedgerSession session) =>
           amountCents: amountCents,
         );
       },
-      now: session.now,
-      paging: entryPlanPagingFor(session),
     );
 
 /// 所有未封存的计划。
@@ -162,65 +147,20 @@ List<TxnPlanCandidate> planCandidatesForEntry(
   ];
 }
 
-/// 记一笔下拉面板的周期计划分页。
-///
-/// 「下一月」由周期规则计算，因而尚未物化的下一期也能在松手时按需生成；
-/// 用户已经看过更远区间时，那些已物化期次仍会正常显示。
-final class EntryPlanPaging {
-  const EntryPlanPaging({required this.nextMonth, required this.loadMonth});
-
-  final DateTime? Function(FlowKind flow, DateTime afterMonth) nextMonth;
-  final Future<List<TxnPlanCandidate>> Function(
-    FlowKind flow,
-    DateTime occurredAt,
-    DateTime month,
-  )
-  loadMonth;
-}
-
-EntryPlanPaging entryPlanPagingFor(LedgerSession session) => EntryPlanPaging(
-  nextMonth: (flow, afterMonth) =>
-      nextRecurringPlanMonth(session, flow: flow, afterMonth: afterMonth),
-  loadMonth: (flow, occurredAt, month) async {
-    final through = DateTime(month.year, month.month + 1, 0);
-    await PlanRecurrenceUseCase(session: session)
-        .materializeAllThrough(through);
-    return planCandidatesForEntry(session, flow: flow, occurredAt: occurredAt);
-  },
-);
-
-DateTime? nextRecurringPlanMonth(
-  LedgerSession session, {
-  required FlowKind flow,
-  required DateTime afterMonth,
-}) {
-  if (flow != FlowKind.income && flow != FlowKind.expense) return null;
-  final monthEnd = DateTime(afterMonth.year, afterMonth.month + 1, 0);
-  final recurrence = session.planRecurrences;
-  DateTime? next;
-  for (final rule in recurrence.current.values) {
-    final start = nextPlanRecurrenceStart(rule, monthEnd);
-    if (start == null) continue;
-    final stoppedOn = recurrence.stoppedOn[rule.id];
-    if (stoppedOn != null && !stoppedOn.isAfter(start)) continue;
-    final month = DateTime(start.year, start.month);
-    if (next == null || month.isBefore(next)) next = month;
-  }
-  return next;
-}
-
 List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
   final tree = session.planBudgetView;
   final closed = session.planBudgetLifecycleOn(session.now).closedNodeIds;
   final funding = session.planFunding;
   final projectionQueries = session.projectionQueries;
-  final recurrenceByNode = <String, String>{
-    for (final entry in session.planRecurrences.occurrences.entries)
-      for (final occurrence in entry.value) occurrence.nodeId: entry.key,
+  // 周期规则物化出来的期次只用于核销，不进关联计划。
+  final occurrenceNodeIds = <String>{
+    for (final occurrences in session.planRecurrences.occurrences.values)
+      for (final occurrence in occurrences) occurrence.nodeId,
   };
   final candidates = <TxnPlanCandidate>[];
   for (final node in tree.nodes) {
     if (closed.contains(node.id)) continue;
+    if (occurrenceNodeIds.contains(node.id)) continue;
     final policy = session.planSemantics.of(node.id);
     final savingPolicy =
         policy != null &&
@@ -252,7 +192,6 @@ List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
         amountCents: amount,
         settledCents: settled,
         direction: node.direction,
-        recurrenceRuleId: recurrenceByNode[node.id],
         isIncomeGoal: isIncomeGoal,
       ),
     );
@@ -504,4 +443,3 @@ int _comparePlanEnd(DateTime? left, DateTime? right) {
   if (right == null) return -1;
   return left.compareTo(right);
 }
-
