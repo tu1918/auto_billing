@@ -6,8 +6,13 @@ import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/plan.dart';
+import 'package:flowledger/application/queries/plan_actual_transactions.dart';
 import 'package:flowledger/application/usecases/plan_funding.dart';
+import 'package:flowledger/application/usecases/plan_saving.dart';
+import 'package:flowledger/ui/adapters/plan_editor_plan_adapter.dart';
 import 'package:flowledger/application/usecases/planning.dart';
+import 'package:flowledger/domain/model/plan_semantics.dart';
+import 'package:flowledger/ui/widgets/txn_plan_link.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/plan.dart';
@@ -172,6 +177,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('这个计划的流水'), findsOneWidget);
     expect(find.textContaining('12 月房租'), findsWidgets);
+  });
+
+  testWidgets('攒钱计划攒一笔的调拨流水关联到攒钱计划并显示在关联流水里', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15, 12));
+    final goalId = await createUnifiedSavingPlan(
+      session: session,
+      title: '随手攒',
+      mode: SavingPlanCreateMode.free,
+      startAt: DateTime(2026, 12, 15),
+    );
+    await PlanSavingUseCase(session: session)
+        .deposit(goalId: goalId, amountCents: 20000);
+    final transfer = session.view.txnsOf().singleWhere(
+      (txn) => txn.flow == FlowKind.transfer,
+    );
+
+    // 计划流水查询与流水详情的计划归属都要认得这笔调拨流水。
+    final actual = PlanActualTxnQuery(session: session)(goalId);
+    expect(actual.map((txn) => txn.id), contains(transfer.id));
+    final links = txnPlanLinks(session, transfer);
+    expect(links, hasLength(1));
+    expect(links.single.nodeId, goalId);
+    expect(links.single.amountCents, 20000);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlanNodeDetailPage(session: session, nodeId: goalId),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('关联流水'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('plan-node-linked-transactions')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('200.00'), findsWidgets);
   });
 
   testWidgets('旧计划详情也有实际收支入口', (tester) async {

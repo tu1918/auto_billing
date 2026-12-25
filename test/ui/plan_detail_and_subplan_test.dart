@@ -80,16 +80,24 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('budget-sub-plan-confirm')));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('交通'),
+      40,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('交通'), findsOneWidget);
     // 两张卡互不串：交通不在明细卡里，房租不在子计划卡里。
     final detailCard = find.ancestor(
-      of: find.text('明细'),
+      of: find.byKey(const ValueKey('expense-plan-item-0')),
       matching: find.byType(LedgerGlassCard),
     );
     final subPlanCard = find.ancestor(
-      of: find.text('子计划'),
+      of: find.text('交通'),
       matching: find.byType(LedgerGlassCard),
     );
+    expect(detailCard, findsOneWidget);
+    expect(subPlanCard, findsOneWidget);
     expect(
       find.descendant(of: detailCard, matching: find.text('交通')),
       findsNothing,

@@ -20,6 +20,7 @@ import '../theme/page_themes.dart';
 import '../widgets/progress_card.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_help_tip.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_section_header.dart';
 import '../widgets/ledger_page_shell.dart';
@@ -644,11 +645,19 @@ class _PlanRulesViewState extends State<PlanRulesView> {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    '垫付占用 ¥ ${Money(occupied)}（不改变已用；到账 / 核销后释放）',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        '垫付占用 ¥ ${Money(occupied)}',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const LedgerHelpTip(
+                        message: '垫付占用不改变已用；到账 / 核销后释放。',
+                        iconSize: 14,
+                      ),
+                    ],
                   ),
                 ],
               ),

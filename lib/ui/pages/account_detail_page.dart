@@ -24,6 +24,7 @@ import '../widgets/txn_month_section.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/transfer_mark_dialog.dart';
 import '../theme/page_themes.dart';
@@ -566,33 +567,24 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                     ),
                   ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
-                  child: Row(
-                    children: [
-                      Text(
-                        '这个账户的流水',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const Spacer(),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: LedgerSectionHeader(
+                    '这个账户的流水',
+                    padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
+                    actions: [
                       Text(
                         '${txns.length} 笔',
-                        style: Theme.of(context).textTheme.bodySmall,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 if (txns.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: LedgerGlassCard(
-                      child: LedgerEmptyState(
-                        compact: true,
-                        icon: Icons.receipt_long_outlined,
-                        title: '这里显示这个账户的流水',
-                        message: '导入账单或手动记一笔后会出现在这里。',
-                        padding: EdgeInsets.all(20),
-                      ),
-                    ),
+                  const LedgerEmptyHint(
+                    '导入账单或手动记一笔后会出现在这里。',
+                    padding: EdgeInsets.fromLTRB(20, 0, 16, 8),
                   ),
               ],
             ),
@@ -772,34 +764,45 @@ class _BorrowCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('垫付与应收', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            if (pendingInCents > 0)
-              Text(
-                '需要补入 ¥ ${Money(pendingInCents)}',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            if (pendingOutCents > 0)
-              Text(
-                '需要补出 ¥ ${Money(pendingOutCents)}',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.error,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            for (final borrow in borrows) _borrowTile(context, borrow),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LedgerSectionHeader(
+          '垫付与应收',
+          padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
         ),
-      ),
+        LedgerGlassCard(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (pendingInCents > 0) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '需要补入 ¥ ${Money(pendingInCents)}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                if (pendingOutCents > 0) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '需要补出 ¥ ${Money(pendingOutCents)}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                for (final borrow in borrows) _borrowTile(context, borrow),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 

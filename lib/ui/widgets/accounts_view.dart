@@ -824,6 +824,7 @@ class AccountsViewState extends State<AccountsView> {
                 Text(
                   title,
                   style: theme.textTheme.titleSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

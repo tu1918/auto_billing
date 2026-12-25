@@ -23,6 +23,7 @@ import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_help_tip.dart';
 import '../widgets/ledger_glass_adaptation.dart';
 import '../widgets/saving_deposit_dialog.dart';
 
@@ -699,7 +700,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
         ? ''
         : fixedMonthly
         ? '固定每月攒，不设目标金额'
-        : '想攒多少攒多少，用「攒一笔」随时攒';
+        : '';
 
     return LedgerPageShell(
       key: const ValueKey('plan-editor-page'),
@@ -844,7 +845,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
                       const SizedBox(height: 8),
                       Text(
                         '从 ${_dateText(_startAt)} 起长期攒，没有目标日和截止日。',
-                        style: theme.textTheme.bodyMedium?.copyWith(
+                        style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
@@ -856,16 +857,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
             const SizedBox(height: 16),
             _savingDetails(context, goal: goal, fixedMonthly: fixedMonthly),
           ] else
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Text(
-                '从 ${_dateText(_startAt)} 起长期攒，没有目标金额和固定月额；'
-                '需要时用「攒一笔」从计划预算里攒进来。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
+            LedgerEmptyHint('从 ${_dateText(_startAt)} 起长期攒，需要时用「攒一笔」攒进来。'),
           if (!saving) ...[
             const SizedBox(height: 16),
             _SpendingDetailsCard(
@@ -994,15 +986,15 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('攒钱金额来源', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text(
-              '每月攒的钱可以从支出预算里占用，直接从对应计划里扣掉。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('攒钱金额来源', style: theme.textTheme.titleMedium),
+                ),
+                const LedgerHelpTip(message: '每月攒的钱可以从支出预算里占用，直接从对应计划里扣掉。'),
+              ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             LedgerSegmentedButton<_SavingSourceMode>(
               controlKey: const ValueKey('plan-editor-source-mode'),
               segments: const [
@@ -1025,12 +1017,9 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
             ),
             const SizedBox(height: 12),
             if (candidates.isEmpty)
-              Text(
+              const LedgerEmptyHint(
                 '这里只列出还没被占用的支出预算。',
-                key: const ValueKey('plan-editor-source-empty'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                key: ValueKey('plan-editor-source-empty'),
               )
             else if (_sourceMode == _SavingSourceMode.single)
               LedgerSelect<String>(
@@ -1224,13 +1213,19 @@ final class _SpendingDetailsCard extends StatelessWidget {
                   key: ValueKey('plan-draft-item:${item.id}'),
                   contentPadding: EdgeInsets.zero,
                   title: Text(item.title),
-                  subtitle: Text(_dateText(item.date)),
+                  subtitle: Text(
+                    _dateText(item.date),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         '¥ ${Money(item.amountCents)}',
                         style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),

@@ -22,6 +22,7 @@ import '../widgets/ledger_dropdown.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_help_tip.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/plan_settlement_link.dart';
 
 final class BudgetPage extends StatefulWidget {
@@ -331,7 +332,9 @@ class _BudgetCard extends StatelessWidget {
                     _Metric(
                       label: '垫付占用',
                       cents: envelope.advanceOccupiedCents,
-                      key: ValueKey('budget-advance-occupied:${envelope.planId}'),
+                      key: ValueKey(
+                        'budget-advance-occupied:${envelope.planId}',
+                      ),
                     ),
                     _Metric(
                       label: '实际预算',
@@ -482,68 +485,66 @@ class _OpenBorrowsSection extends StatelessWidget {
     if (borrows.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: LedgerGlassCard(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '未结清借调',
-                key: const ValueKey('budget-borrows-title'),
-                style: theme.textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '预算池之间的临时借调，补回或豁免后从列表消失。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 8),
-              for (final (index, record) in borrows.indexed) ...[
-                if (index > 0) const Divider(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${_budgetLabel(record.fromBudgetId)} '
-                            '→ ${_budgetLabel(record.toBudgetId)} · '
-                            '¥ ${Money(record.amountCents)}',
-                            key: ValueKey('budget-borrow:${record.id}'),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          if (record.note case final note?)
-                            Text(
-                              note,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LedgerSectionHeader(
+            '未结清借调',
+            key: ValueKey('budget-borrows-title'),
+            padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
+            actions: [LedgerHelpTip(message: '预算池之间的临时借调，补回或豁免后从列表消失。')],
+          ),
+          LedgerGlassCard(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (index, record) in borrows.indexed) ...[
+                    if (index > 0) const Divider(height: 20),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${_budgetLabel(record.fromBudgetId)} '
+                                '→ ${_budgetLabel(record.toBudgetId)} · '
+                                '¥ ${Money(record.amountCents)}',
+                                key: ValueKey('budget-borrow:${record.id}'),
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    TextButton(
-                      key: ValueKey('budget-borrow-settle:${record.id}'),
-                      onPressed: busy ? null : () => onSettle(record.id),
-                      child: const Text('补回'),
-                    ),
-                    TextButton(
-                      key: ValueKey('budget-borrow-forgive:${record.id}'),
-                      onPressed: busy ? null : () => onForgive(record.id),
-                      child: const Text('豁免'),
+                              if (record.note case final note?)
+                                Text(
+                                  note,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          key: ValueKey('budget-borrow-settle:${record.id}'),
+                          onPressed: busy ? null : () => onSettle(record.id),
+                          child: const Text('补回'),
+                        ),
+                        TextButton(
+                          key: ValueKey('budget-borrow-forgive:${record.id}'),
+                          onPressed: busy ? null : () => onForgive(record.id),
+                          child: const Text('豁免'),
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              ],
-            ],
+                ],
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

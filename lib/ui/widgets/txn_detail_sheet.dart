@@ -740,8 +740,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
 
   /// 核销到周期期次 / 待收待还 / 一次性明细的标记。
   List<TxnWriteOffMark> get _writeOffMarks =>
-      widget.planLinkActions?.writeOffsOf(_txn) ??
-      const <TxnWriteOffMark>[];
+      widget.planLinkActions?.writeOffsOf(_txn) ?? const <TxnWriteOffMark>[];
 
   /// 只有真实的收支流水能归属到计划（跟用例的口径一致）。
   bool get _canPickPlan =>
@@ -1487,7 +1486,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                                       ),
                                     ),
                                   ],
-                                  if (_canPickPlan) ...[
+                                  if (_canPickPlan ||
+                                      _planLinks.isNotEmpty) ...[
                                     Divider(
                                       height: 1,
                                       color: colors.outlineVariant,
@@ -1495,7 +1495,10 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
                                     _EditableDetailRow(
                                       label: '计划',
                                       value: _planValue,
-                                      onTap: _actions == null || _busy
+                                      onTap:
+                                          _actions == null ||
+                                              _busy ||
+                                              !_canPickPlan
                                           ? null
                                           : _pickPlan,
                                       editKey: const ValueKey('txn-plan-link'),

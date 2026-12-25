@@ -270,7 +270,7 @@ void main() {
     expect(find.text('¥ 5000.00'), findsOneWidget);
     expect(find.text('净投入 ¥ 5000.00 · 累计收益 ¥ 0.00'), findsOneWidget);
     expect(find.text('现金成本口径，不是持仓市值。'), findsOneWidget);
-    expect(find.text('这里显示这个账户的流水'), findsOneWidget);
+    expect(find.text('导入账单或手动记一笔后会出现在这里。'), findsOneWidget);
   });
 
   testWidgets('校准保存前先提示对账，三秒后才能仍要更改', (tester) async {

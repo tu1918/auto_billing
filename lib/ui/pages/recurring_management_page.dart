@@ -12,7 +12,9 @@ import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_help_tip.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/monthly_recurring_sheet.dart';
 import '../widgets/page_more_menu.dart';
@@ -127,16 +129,10 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
         widget.bottomInset,
       ),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '工资、房租、订阅等重复收支的规则。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
+        LedgerSectionHeader(
+          '周期规则',
+          actions: [
+            const LedgerHelpTip(message: '工资、房租、订阅等重复收支的规则。'),
             TextButton.icon(
               key: const ValueKey('recurring-add'),
               onPressed: _create,
@@ -145,11 +141,8 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
             ),
           ],
         ),
-        const SizedBox(height: 4),
         if (rules.isEmpty)
-          const LedgerEmptyHint(
-            '工资、房租或订阅这类周期性收支会列在这里，点右上角「新建周期」添加。',
-          )
+          const LedgerEmptyHint('工资、房租或订阅这类周期性收支会列在这里，点右上角「新建周期」添加。')
         else
           LedgerGlassCard(
             child: Column(

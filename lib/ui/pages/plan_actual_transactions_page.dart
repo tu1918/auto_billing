@@ -170,26 +170,21 @@ class _PlanActualTransactionsPageState
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                   child: LedgerSectionHeader(
                     '这个计划的流水',
+                    padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
                     actions: [
                       Text(
                         '${txns.length} 笔',
-                        style: theme.textTheme.bodySmall,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 if (txns.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: LedgerGlassCard(
-                      child: LedgerEmptyState(
-                        compact: true,
-                        icon: Icons.receipt_long_outlined,
-                        title: '这里显示这个计划关联的实际收支',
-                        message: '记一笔、关联已有流水或导入账单后会出现在这里。',
-                        padding: EdgeInsets.all(20),
-                      ),
-                    ),
+                  const LedgerEmptyHint(
+                    '记一笔、关联已有流水或导入账单后会出现在这里。',
+                    padding: EdgeInsets.fromLTRB(20, 0, 16, 8),
                   ),
               ],
             ),

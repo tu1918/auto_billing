@@ -11,7 +11,9 @@ import '../advance_labels.dart';
 import '../widgets/account_visuals.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/advance_budget_picker.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_section_header.dart';
 import 'party_detail_page.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_app_bar.dart';
@@ -735,9 +737,10 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (position.note.trim().isNotEmpty) position.note.trim(),
     ];
     final selected = _selected.contains(position.name);
-    return Card(
+    return LedgerGlassCard(
       key: ValueKey('party-position-${position.name}'),
       margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
       child: LedgerListTile(
         contentPadding: const EdgeInsets.fromLTRB(4, 2, 14, 2),
         leading: selectable
@@ -834,9 +837,10 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (!account.claimed) '未注册',
       '欠款计入总负债',
     ];
-    return Card(
+    return LedgerGlassCard(
       key: ValueKey('payable-account-${account.id}'),
       margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
       child: LedgerListTile(
         leading: Icon(accountIconOf(account.type)),
         title: Text(account.displayName),
@@ -885,9 +889,10 @@ class _OpenItemsPageState extends State<OpenItemsPage>
       if (borrow.originMissing) '来源流水已删除',
       if (_trackingAccounts) accountNote,
     ];
-    return Card(
+    return LedgerGlassCard(
       key: ValueKey('payable-borrow-${borrow.id}'),
       margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
       child: LedgerListTile(
         leading: Icon(external ? Icons.call_received : Icons.swap_horiz),
         title: Text(title),
@@ -953,9 +958,10 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     ];
     final openable = origin != null && widget.onOpenBorrow != null;
 
-    return Card(
+    return LedgerGlassCard(
       key: ValueKey('receivable-${borrow.id}'),
       margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
       child: LedgerListTile(
         contentPadding: const EdgeInsets.fromLTRB(4, 2, 14, 2),
         leading: Padding(
@@ -1114,38 +1120,24 @@ class _OpenItemsPageState extends State<OpenItemsPage>
     int count, {
     String unit = '笔',
   }) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
-      child: Row(
-        children: [
-          Text(title, style: theme.textTheme.titleSmall),
-          const SizedBox(width: 8),
-          Text(
-            '$count $unit',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+    return LedgerSectionHeader(
+      title,
+      padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
+      actions: [
+        Text(
+          '$count $unit',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
   Widget _emptyState(ThemeData theme, String text) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 48),
-      child: Column(
-        children: [
-          Icon(Icons.task_alt, size: 48, color: theme.colorScheme.outline),
-          const SizedBox(height: 12),
-          Text(
-            text,
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
+    return LedgerEmptyHint(
+      text,
+      padding: const EdgeInsets.fromLTRB(4, 24, 4, 8),
     );
   }
 
