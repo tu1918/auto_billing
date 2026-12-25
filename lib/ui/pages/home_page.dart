@@ -2643,14 +2643,9 @@ class _HomePageState extends State<HomePage>
     switch (page) {
       case ThemePageKind.home:
         if (_batchMode) {
-          // 批量态不是叠一条普通批注栏，而是让整组玻璃顶栏工具换语义。
-          pinned = const [
-            PageTool.batchExit,
-            PageTool.batchSelectAll,
-            PageTool.batchFlow,
-            PageTool.batchLinkPlan,
-            PageTool.batchDelete,
-          ];
+          // 批量态右上角只保留「退出批量操作」的 X；全选 / 改类型 / 关联计划 /
+          // 删除这些具体操作带文案进底部批量托盘，避免顶栏和托盘重复出现。
+          pinned = const [PageTool.batchExit];
           collapsed = const [];
         } else {
           // 右上角只放首页自己的动作：搜索、报表常驻，其余收进「更多操作」。
@@ -2932,12 +2927,6 @@ class _HomePageState extends State<HomePage>
           child: GlassButtonGroup.icons(
             key: const ValueKey('txn-batch-toolbar'),
             items: [
-              item(
-                key: const ValueKey('txn-batch-exit'),
-                label: '退出批量操作',
-                icon: Icons.close,
-                onTap: () => _handlePageTool(PageTool.batchExit),
-              ),
               item(
                 key: const ValueKey('txn-batch-select-all'),
                 label: selection.allSelected ? '取消全选' : '全选当前结果',

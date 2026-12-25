@@ -2979,7 +2979,9 @@ void main() {
     expect(find.byKey(const ValueKey('page-tool-txnSearch')), findsNothing);
     expect(find.byKey(const ValueKey('page-tool-report')), findsNothing);
     expect(find.byKey(const ValueKey('page-tool-batchExit')), findsOneWidget);
-    expect(find.byKey(const ValueKey('page-tool-batchFlow')), findsOneWidget);
+    // 具体操作（改类型/删除/全选/关联计划）已统一收进底部批量托盘。
+    expect(find.byKey(const ValueKey('txn-batch-flow')), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn-batch-delete')), findsOneWidget);
 
     await tester.tap(find.byKey(ValueKey('txn-batch-select-$txnId')));
     await tester.pumpAndSettle();
