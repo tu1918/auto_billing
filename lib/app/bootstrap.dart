@@ -75,9 +75,8 @@ import '../infra/secure/flutter_secure_store.dart';
 import '../infra/store/account_prefs_store.dart';
 import '../infra/store/file_bill_archive_store.dart';
 import '../infra/store/file_bill_password_store.dart';
-import '../infra/store/file_store.dart';
 import '../infra/store/file_ui_prefs_store.dart';
-import '../infra/store/sqlite_projection_store.dart';
+import '../infra/store/ledger_storage_selector.dart';
 import '../infra/text/text_decoder.dart';
 import '../infra/theme/theme_extension_store.dart';
 import '../ports/bill_password_notifier.dart';
@@ -171,10 +170,19 @@ Future<BootData> bootstrap() async {
     if (Platform.isAndroid) {
       await _injectPageWords(diagnostics);
     }
-    final store = FileStore(directory: ledgerDirectory);
-    final projectionStore = SqliteProjectionStore(
-      file: File('${ledgerDirectory.path}${Platform.pathSeparator}projection.sqlite3'),
+    final storage = await selectLedgerStorage(ledgerDirectory);
+    final store = storage.store;
+    diagnostics.log(
+      storage.isReadOnly ? LogLevel.warning : LogLevel.info,
+      storage.isReadOnly ? 'ledger_storage_read_only' : 'ledger_storage',
+      {
+        'backend': storage.description,
+        'migratedFromJsonl': storage.migratedFromJsonl,
+        if (storage.migrationFailure case final failure?)
+          'migrationFailure': failure,
+      },
     );
+    final projectionStore = storage.projectionStore;
     final accountPrefsStore = FileAccountPrefsStore(directory: support);
     final secure = FlutterSecureStore();
     final uiPrefs = UiPrefsUseCase(
@@ -618,7 +626,11 @@ Future<BootData> bootstrap() async {
       uiPrefs: uiPrefs,
       billPasswords: billPasswords,
       billArchive: billArchive,
-      localData: FileLocalData(support: support, secure: secure),
+      localData: FileLocalData(
+        support: support,
+        secure: secure,
+        ledgerStore: store,
+      ),
       features: features,
       passwordBall: passwordBall,
       pageExtensions: pageExtensions,

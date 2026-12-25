@@ -82,9 +82,7 @@ final class ProjectedTxn {
     status: TxnStatus.values.byName(json['status']! as String),
     occurredAt: DateTime.parse(json['occurredAt']! as String),
     recordedAt: DateTime.parse(json['recordedAt']! as String),
-    lifecycle: ProjectionEntityStatus.values.byName(
-      json['lifecycle']! as String,
-    ),
+    lifecycle: ProjectionEntityStatus.values.byName(json['lifecycle']! as String),
     deletedAt: switch (json['deletedAt']) {
       final String value => DateTime.parse(value),
       _ => null,
@@ -274,6 +272,18 @@ final class ProjectionMetadata {
       );
 }
 
+/// 一批事件应用后的目标核心投影。
+///
+/// SQLite writer 可以据此原子替换或更新读模型；该类型只包含领域对象，
+/// 不携带任何 SQLite 依赖。
+final class LedgerProjectionBatch {
+  const LedgerProjectionBatch({required this.projection});
+
+  final LedgerStateProjection projection;
+
+  int get appliedOpSeq => projection.metadata.appliedOpSeq;
+}
+
 /// 核心状态投影：流水生命周期、计划生命周期和计划结算。
 final class LedgerStateProjection {
   LedgerStateProjection._(
@@ -288,6 +298,10 @@ final class LedgerStateProjection {
   final Map<String, ProjectedPlanSettlement> _settlements;
   ProjectionMetadata metadata;
 
+  /// 持久化读模型的语义版本，而不是 SQLite 物理 `schema_version`。
+  ///
+  /// 当字段口径、增量状态机或投影规则发生不兼容变化时递增；启动时版本
+  /// 不一致会触发从权威事件全量重建，而不是尝试信任旧投影。
   static const int projectionVersion = 1;
 
   factory LedgerStateProjection.empty({int appliedOpSeq = 0}) =>
@@ -309,9 +323,14 @@ final class LedgerStateProjection {
     required Map<String, DateTime> deletedTxns,
     Set<String> closedPlanIds = const {},
     Set<String> revokedSettlementIds = const {},
+    Iterable<PlanBudgetNode> planHistory = const [],
     int appliedOpSeq = 0,
   }) {
     final plansById = {for (final plan in plans) plan.id: plan};
+    final historyById = {
+      for (final plan in planHistory) plan.id: plan,
+      ...plansById,
+    };
     List<String> pathOf(PlanSettlementConfirmed settlement) {
       if (settlement.path.isNotEmpty) return settlement.path;
       final path = <String>[];
@@ -368,23 +387,65 @@ final class LedgerStateProjection {
         at: entry.value,
       );
     }
+    final projectedPlans = <String, ProjectedPlan>{
+      for (final plan in plans)
+        plan.id: ProjectedPlan(
+          id: plan.id,
+          parentId: plan.parentId,
+          title: plan.title,
+          direction: plan.direction,
+          amountCents: plan.amountCents,
+          periodStart: plan.period.start,
+          periodEnd: plan.period.end,
+          lifecycle: closedPlanIds.contains(plan.id)
+              ? ProjectionEntityStatus.closed
+              : ProjectionEntityStatus.active,
+        ),
+    };
+
+    // 历史结算可能引用已不在当前视图里的实体（例如解析版本变化后旧流水
+    // 消失，或计划被物理删除）。用非活跃占位实体保留引用完整性，不能让
+    // 正规化表的外键写入失败，也不能把占位实体当成当前有效数据。
+    for (final settlement in settlements) {
+      if (!txns.containsKey(settlement.ledgerTxnId)) {
+        final income = settlement.kind == PlanSettlementKind.incomeReceived;
+        txns[settlement.ledgerTxnId] = ProjectedTxn(
+          id: settlement.ledgerTxnId,
+          accountId: settlement.accountId,
+          amountCents: settlement.amountCents,
+          direction: income ? Direction.inflow : Direction.outflow,
+          flow: income ? FlowKind.income : FlowKind.expense,
+          status: TxnStatus.ok,
+          occurredAt: settlement.occurredOn,
+          recordedAt: settlement.occurredOn,
+          lifecycle: ProjectionEntityStatus.active,
+        ).withLifecycle(
+          ProjectionEntityStatus.deleted,
+          at: settlement.occurredOn,
+        );
+      }
+      var nodeId = settlement.nodeId;
+      while (!projectedPlans.containsKey(nodeId)) {
+        final historical = historyById[nodeId];
+        projectedPlans[nodeId] = ProjectedPlan(
+          id: nodeId,
+          parentId: historical?.parentId,
+          title: historical?.title ?? nodeId,
+          direction: historical?.direction ?? PlanBudgetDirection.outflow,
+          amountCents: historical?.amountCents ?? 0,
+          periodStart: historical?.period.start ?? settlement.occurredOn,
+          periodEnd: historical?.period.end,
+          lifecycle: ProjectionEntityStatus.deleted,
+        );
+        final parentId = historical?.parentId;
+        if (parentId == null || projectedPlans.containsKey(parentId)) break;
+        nodeId = parentId;
+      }
+    }
+
     return LedgerStateProjection._(
       txns,
-      {
-        for (final plan in plans)
-          plan.id: ProjectedPlan(
-            id: plan.id,
-            parentId: plan.parentId,
-            title: plan.title,
-            direction: plan.direction,
-            amountCents: plan.amountCents,
-            periodStart: plan.period.start,
-            periodEnd: plan.period.end,
-            lifecycle: closedPlanIds.contains(plan.id)
-                ? ProjectionEntityStatus.closed
-                : ProjectionEntityStatus.active,
-          ),
-      },
+      projectedPlans,
       {
         for (final settlement in settlements)
           settlement.id: ProjectedPlanSettlement(
@@ -452,13 +513,11 @@ final class LedgerStateProjection {
   void apply(Op op) {
     switch (op) {
       case TxnDeleted(:final txnId):
-        final txn = _txns[txnId];
-        if (txn != null) {
-          _txns[txnId] = txn.withLifecycle(
-            ProjectionEntityStatus.deleted,
-            at: op.recordedAt,
-          );
-        }
+        final txn = _txns[txnId] ?? _placeholderTxn(txnId, op.recordedAt);
+        _txns[txnId] = txn.withLifecycle(
+          ProjectionEntityStatus.deleted,
+          at: op.recordedAt,
+        );
       case TxnRestored(:final txnId):
         final txn = _txns[txnId];
         if (txn != null) {
@@ -467,14 +526,16 @@ final class LedgerStateProjection {
       case TxnMergeConfirmed(:final txnIds, :final keepTxnId):
         final survivor = keepTxnId ?? txnIds.firstOrNull;
         if (survivor == null) break;
+        _txns.putIfAbsent(
+          survivor,
+          () => _placeholderTxn(survivor, op.recordedAt),
+        );
         for (final txnId in txnIds.where((id) => id != survivor)) {
-          final txn = _txns[txnId];
-          if (txn != null) {
-            _txns[txnId] = txn.withLifecycle(
-              ProjectionEntityStatus.merged,
-              survivorTxnId: survivor,
-            );
-          }
+          final txn = _txns[txnId] ?? _placeholderTxn(txnId, op.recordedAt);
+          _txns[txnId] = txn.withLifecycle(
+            ProjectionEntityStatus.merged,
+            survivorTxnId: survivor,
+          );
         }
       case TxnMergeSplit(:final txnIds):
         for (final txnId in txnIds) {
@@ -526,6 +587,18 @@ final class LedgerStateProjection {
     }
     metadata = metadata.copyWith(appliedOpSeq: metadata.appliedOpSeq + 1);
   }
+
+  ProjectedTxn _placeholderTxn(String id, DateTime at) => ProjectedTxn(
+    id: id,
+    accountId: null,
+    amountCents: 0,
+    direction: Direction.outflow,
+    flow: FlowKind.excluded,
+    status: TxnStatus.ok,
+    occurredAt: at,
+    recordedAt: at,
+    lifecycle: ProjectionEntityStatus.active,
+  );
 
   void _upsertPlan(PlanBudgetNode node) {
     final existing = _plans[node.id];

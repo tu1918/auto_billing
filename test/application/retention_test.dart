@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/replay_parses.dart';
@@ -16,7 +17,9 @@ import 'package:flowledger/domain/parser/registry.dart';
 import 'package:flowledger/infra/mail/file_bill_inbox.dart';
 import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
 import 'package:flowledger/infra/store/file_store.dart';
+import 'package:flowledger/infra/store/sqlite_event_store.dart';
 import 'package:flowledger/ports/bill_inbox.dart';
+import 'package:flowledger/ports/ledger_store.dart';
 import 'package:flowledger/ports/mailbox.dart';
 
 final now = DateTime(2026, 12, 10, 12);
@@ -78,7 +81,7 @@ Parsed parsedOp({
   issues: const [],
 );
 
-Future<LedgerSession> sessionWith(FileStore store) async {
+Future<LedgerSession> sessionWith(LedgerStore store) async {
   final session = LedgerSession(
     store: store,
     clock: FixedClock(now),
@@ -139,6 +142,58 @@ void main() {
     expect((await store.readAll()).whereType<RawPurged>(), hasLength(1));
   });
 
+  test('R-01S SQLite 事件存储清理后只脱敏 payload，并保持事件数量与序号', () async {
+    final dir = Directory.systemTemp.createTempSync('retention_sqlite');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final dbFile = File('${dir.path}/ledger.sqlite3');
+    final store = SqliteEventStore(
+      file: dbFile,
+      legacyLogFile: File('${dir.path}/absent-op-log.jsonl'),
+      clock: () => now,
+    );
+    addTearDown(store.close);
+    final old = now.subtract(const Duration(days: 40));
+    const payload = '【招商银行】您账户5678于11月1日12:00支出12.00元';
+    await store.append([
+      rawOp(id: 'raw', at: old, payload: payload),
+      parsedOp(id: 'parsed', rawId: 'raw', at: old),
+    ], base: 0);
+    final session = await sessionWith(store);
+
+    final report = await RetentionUseCase(
+      session: session,
+      inbox: MemoryBillInbox(),
+      clock: () => now,
+    )();
+
+    expect(report.rawCapturesPurged, 1);
+    expect(await store.version(), 3);
+    final persisted = await store.readAll();
+    expect(persisted.map((op) => op.id), ['raw', 'parsed', 'id-0']);
+    final savedRaw = persisted.whereType<RawCaptured>().single;
+    expect(savedRaw.payload, isEmpty);
+    expect(savedRaw.meta, isEmpty);
+    expect(
+      savedRaw.payloadHash,
+      sha256.convert(utf8.encode(payload)).toString(),
+    );
+    expect(session.view.txnsOf(), hasLength(1));
+
+    final db = sqlite3.open(dbFile.path);
+    addTearDown(db.dispose);
+    expect(db.select('SELECT COUNT(*) AS n FROM events').single['n'], 3);
+    expect(
+      db
+          .select("SELECT payload FROM events WHERE kind = 'rawCaptured'")
+          .single['payload'],
+      isNot(contains('账户5678')),
+    );
+    expect(
+      db.select('SELECT COUNT(*) AS n FROM event_redactions').single['n'],
+      1,
+    );
+  });
+
   test('R-02 未满 30 天的原文与未解析提示保持原样', () async {
     final dir = Directory.systemTemp.createTempSync('retention_fresh');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -150,7 +205,9 @@ void main() {
     ], base: 0);
     final session = await sessionWith(store);
     expect(
-      session.view.pending.where((item) => item.kind == PendingKind.unparsedRaw),
+      session.view.pending.where(
+        (item) => item.kind == PendingKind.unparsedRaw,
+      ),
       hasLength(2),
     );
 
@@ -162,7 +219,9 @@ void main() {
     expect(report.rawCapturesPurged, 0);
     expect(session.evidence.raws['raw']!.payload, '新短信');
     expect(
-      session.view.pending.where((item) => item.kind == PendingKind.unparsedRaw),
+      session.view.pending.where(
+        (item) => item.kind == PendingKind.unparsedRaw,
+      ),
       hasLength(2),
     );
   });

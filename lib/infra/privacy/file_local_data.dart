@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import '../../ports/ledger_store.dart';
 import '../../ports/local_data.dart';
 import '../../ports/secure_store.dart';
+import '../store/sqlite_event_store.dart';
 
 /// 本机数据导出与清除。
 ///
@@ -11,11 +13,13 @@ final class FileLocalData implements LocalData {
   FileLocalData({
     required this.support,
     required this.secure,
+    this.ledgerStore,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
   final Directory support;
   final SecureStore secure;
+  final LedgerStore? ledgerStore;
   final DateTime Function() _clock;
   @override
   Future<String> exportLedger() async {
@@ -38,7 +42,10 @@ final class FileLocalData implements LocalData {
     final target = File(
       '${exports.path}${Platform.pathSeparator}ledger-export-$stamp.jsonl',
     );
-    if (await ledger.exists()) {
+    final store = ledgerStore;
+    if (store is SqliteEventStore) {
+      await target.writeAsString(await store.exportJsonl(), flush: true);
+    } else if (await ledger.exists()) {
       await ledger.copy(target.path);
     } else {
       await target.writeAsString('', flush: true);

@@ -38,6 +38,7 @@ import '../../domain/model/plan_semantics.dart';
 import '../../domain/model/plan_recurrence.dart';
 import '../queries/projection_queries.dart';
 import '../../domain/projection/ledger_projection.dart';
+import '../../domain/projection/ledger_projection_projector.dart';
 import '../../domain/model/planning_view.dart';
 import '../../domain/model/spending_guidance.dart';
 import '../../domain/model/smart_repayment_plan.dart';
@@ -104,6 +105,7 @@ final class LedgerSession {
   DerivationConfig _config;
 
   Evidence _evidence = Evidence.empty();
+  List<Op> _ops = const [];
   LedgerView _view = LedgerView.empty();
   PlanningView _planning = PlanningView.empty;
   PlanBudgetView _planBudget = derivePlanBudgetView(Evidence.empty());
@@ -385,6 +387,7 @@ final class LedgerSession {
 
   Future<void> load() async {
     final ops = await _store.readAll();
+    _ops = List.unmodifiable(ops);
     _evidence = fold(ops);
     _appliedSeq = await _store.version();
     await _rebuildViews();
@@ -399,6 +402,7 @@ final class LedgerSession {
     await previous;
     try {
       final ops = await _store.readAll();
+      _ops = List.unmodifiable(ops);
       _evidence = fold(ops);
       _appliedSeq = await _store.version();
       _rebuildViews();
@@ -421,6 +425,7 @@ final class LedgerSession {
         throw StateError('重写后的 op 数量必须与原日志一致');
       }
       await _store.rewrite(after);
+      _ops = List.unmodifiable(after);
       _evidence = fold(after);
       _appliedSeq = await _store.version();
       _rebuildViews();
@@ -480,20 +485,6 @@ final class LedgerSession {
     );
     _planBudget = derivePlanBudgetView(_evidence);
     _planFunding = derivePlanFundingView(_evidence);
-    final deletedTxns = <String, DateTime>{};
-    final revokedSettlements = <String>{};
-    for (final op in _evidence.decisions) {
-      switch (op) {
-        case TxnDeleted(:final txnId):
-          deletedTxns[txnId] = op.recordedAt;
-        case TxnRestored(:final txnId):
-          deletedTxns.remove(txnId);
-        case PlanFundingSettlementRevoked(:final settlementId):
-          revokedSettlements.add(settlementId);
-        default:
-          break;
-      }
-    }
     final persisted = restoreProjection ? await _projectionStore?.load() : null;
     if (persisted != null &&
         persisted.metadata.appliedOpSeq == _appliedSeq &&
@@ -502,17 +493,10 @@ final class LedgerSession {
       _projection = persisted;
       return;
     }
-    _projection = LedgerStateProjection.seed(
-      ledger: _view,
-      plans: _planBudget.nodes,
-      settlements: _evidence.decisions
-          .whereType<PlanFundingSettlementConfirmed>()
-          .map((op) => op.settlement),
-      deletedTxns: deletedTxns,
-      closedPlanIds: planBudgetLifecycleOn(now).closedNodeIds,
-      revokedSettlementIds: revokedSettlements,
-      appliedOpSeq: _appliedSeq,
-    );
+    _projection = LedgerProjectionProjector(
+      config: _config,
+      clock: _clock.now,
+    ).rebuild(_ops);
     await _projectionStore?.save(_projection);
   }
 }
