@@ -467,7 +467,10 @@ final class SqliteEventStore implements LedgerStore, ProjectionStore {
             ),
             amountCents: row['amount_cents']! as int,
             periodStart: DateTime.parse(row['period_start']! as String),
-            periodEnd: DateTime.parse(row['period_end']! as String),
+            periodEnd: switch (row['period_end']) {
+              final String value => DateTime.parse(value),
+              _ => null,
+            },
             lifecycle: ProjectionEntityStatus.values.byName(
               row['lifecycle']! as String,
             ),

@@ -54,7 +54,7 @@ final class SqliteProjectionWriter {
         plan.direction.name,
         plan.amountCents,
         plan.periodStart.toIso8601String(),
-        plan.periodEnd.toIso8601String(),
+        plan.periodEnd?.toIso8601String(),
         plan.lifecycle.name,
       ]);
     }

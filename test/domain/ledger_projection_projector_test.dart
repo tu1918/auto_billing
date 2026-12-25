@@ -13,6 +13,7 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
+import 'package:flowledger/domain/model/plan_funding.dart';
 import 'package:flowledger/domain/projection/ledger_projection.dart';
 import 'package:flowledger/domain/projection/ledger_projection_projector.dart';
 
@@ -120,6 +121,50 @@ void main() {
       projection.txnById(ids.last)?.lifecycle,
       ProjectionEntityStatus.active,
     );
+  });
+
+  test('历史结算引用已消失的流水或计划时保留非活跃占位实体', () async {
+    final (session, clock) = await planningSession();
+    final plan = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 5000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 11, 22),
+          end: DateTime(2026, 12, 31),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => PlanFundingSettlementConfirmed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          settlement: PlanSettlementConfirmed(
+            id: opId,
+            kind: PlanSettlementKind.expensePaid,
+            nodeId: plan.id,
+            accountId: unassignedAccountId,
+            amountCents: 3000,
+            occurredOn: DateTime(2026, 11, 23),
+            ledgerTxnId: 'txn:missing',
+          ),
+        ),
+      );
+    });
+    final projection = LedgerProjectionProjector(
+      clock: () => clock.value,
+    ).rebuild(session.evidence.decisions);
+
+    expect(projection.txnById('txn:missing'), isNotNull);
+    expect(
+      projection.txnById('txn:missing')?.lifecycle,
+      ProjectionEntityStatus.deleted,
+    );
+    expect(projection.effectivePaidCentsOf(plan.id), 0);
   });
 
   test('未知或非核心事件只推进 appliedOpSeq，不改变核心状态', () async {

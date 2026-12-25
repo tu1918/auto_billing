@@ -323,9 +323,14 @@ final class LedgerStateProjection {
     required Map<String, DateTime> deletedTxns,
     Set<String> closedPlanIds = const {},
     Set<String> revokedSettlementIds = const {},
+    Iterable<PlanBudgetNode> planHistory = const [],
     int appliedOpSeq = 0,
   }) {
     final plansById = {for (final plan in plans) plan.id: plan};
+    final historyById = {
+      for (final plan in planHistory) plan.id: plan,
+      ...plansById,
+    };
     List<String> pathOf(PlanSettlementConfirmed settlement) {
       if (settlement.path.isNotEmpty) return settlement.path;
       final path = <String>[];
@@ -382,23 +387,65 @@ final class LedgerStateProjection {
         at: entry.value,
       );
     }
+    final projectedPlans = <String, ProjectedPlan>{
+      for (final plan in plans)
+        plan.id: ProjectedPlan(
+          id: plan.id,
+          parentId: plan.parentId,
+          title: plan.title,
+          direction: plan.direction,
+          amountCents: plan.amountCents,
+          periodStart: plan.period.start,
+          periodEnd: plan.period.end,
+          lifecycle: closedPlanIds.contains(plan.id)
+              ? ProjectionEntityStatus.closed
+              : ProjectionEntityStatus.active,
+        ),
+    };
+
+    // 历史结算可能引用已不在当前视图里的实体（例如解析版本变化后旧流水
+    // 消失，或计划被物理删除）。用非活跃占位实体保留引用完整性，不能让
+    // 正规化表的外键写入失败，也不能把占位实体当成当前有效数据。
+    for (final settlement in settlements) {
+      if (!txns.containsKey(settlement.ledgerTxnId)) {
+        final income = settlement.kind == PlanSettlementKind.incomeReceived;
+        txns[settlement.ledgerTxnId] = ProjectedTxn(
+          id: settlement.ledgerTxnId,
+          accountId: settlement.accountId,
+          amountCents: settlement.amountCents,
+          direction: income ? Direction.inflow : Direction.outflow,
+          flow: income ? FlowKind.income : FlowKind.expense,
+          status: TxnStatus.ok,
+          occurredAt: settlement.occurredOn,
+          recordedAt: settlement.occurredOn,
+          lifecycle: ProjectionEntityStatus.active,
+        ).withLifecycle(
+          ProjectionEntityStatus.deleted,
+          at: settlement.occurredOn,
+        );
+      }
+      var nodeId = settlement.nodeId;
+      while (!projectedPlans.containsKey(nodeId)) {
+        final historical = historyById[nodeId];
+        projectedPlans[nodeId] = ProjectedPlan(
+          id: nodeId,
+          parentId: historical?.parentId,
+          title: historical?.title ?? nodeId,
+          direction: historical?.direction ?? PlanBudgetDirection.outflow,
+          amountCents: historical?.amountCents ?? 0,
+          periodStart: historical?.period.start ?? settlement.occurredOn,
+          periodEnd: historical?.period.end,
+          lifecycle: ProjectionEntityStatus.deleted,
+        );
+        final parentId = historical?.parentId;
+        if (parentId == null || projectedPlans.containsKey(parentId)) break;
+        nodeId = parentId;
+      }
+    }
+
     return LedgerStateProjection._(
       txns,
-      {
-        for (final plan in plans)
-          plan.id: ProjectedPlan(
-            id: plan.id,
-            parentId: plan.parentId,
-            title: plan.title,
-            direction: plan.direction,
-            amountCents: plan.amountCents,
-            periodStart: plan.period.start,
-            periodEnd: plan.period.end,
-            lifecycle: closedPlanIds.contains(plan.id)
-                ? ProjectionEntityStatus.closed
-                : ProjectionEntityStatus.active,
-          ),
-      },
+      projectedPlans,
       {
         for (final settlement in settlements)
           settlement.id: ProjectedPlanSettlement(

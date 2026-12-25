@@ -3,6 +3,7 @@ import '../derive.dart';
 import '../derive_plan_budget.dart';
 import '../fold.dart';
 import '../model/op.dart';
+import '../model/plan_budget.dart';
 import 'ledger_projection.dart';
 
 abstract interface class LedgerProjector {
@@ -47,6 +48,7 @@ final class LedgerProjectionProjector implements LedgerProjector {
 
     final deletedTxns = <String, DateTime>{};
     final revokedSettlements = <String>{};
+    final planHistory = <String, PlanBudgetNode>{};
     for (final op in evidence.decisions) {
       switch (op) {
         case TxnDeleted(:final txnId):
@@ -55,6 +57,9 @@ final class LedgerProjectionProjector implements LedgerProjector {
           deletedTxns.remove(txnId);
         case PlanFundingSettlementRevoked(:final settlementId):
           revokedSettlements.add(settlementId);
+        case PlanBudgetNodeCreated(:final node):
+        case PlanBudgetNodeRevised(:final node):
+          planHistory[node.id] = node;
         default:
           break;
       }
@@ -72,6 +77,7 @@ final class LedgerProjectionProjector implements LedgerProjector {
         day: _clock(),
       ).closedNodeIds,
       revokedSettlementIds: revokedSettlements,
+      planHistory: planHistory.values,
       appliedOpSeq: 0,
     );
 

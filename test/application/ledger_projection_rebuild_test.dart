@@ -12,7 +12,9 @@ import 'package:flowledger/application/usecases/plan_funding.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
+import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
+import 'package:flowledger/domain/model/plan_funding.dart';
 import 'package:flowledger/domain/projection/ledger_projection.dart';
 import 'package:flowledger/infra/store/sqlite_event_store.dart';
 
@@ -157,5 +159,51 @@ void main() {
       afterDeleteCount,
     );
     db.dispose();
+  });
+
+  test('历史结算引用已消失流水时写正规化投影不触发外键失败', () async {
+    final clock = _Clock(DateTime(2026, 11, 22, 12, 1));
+    final ids = _Ids();
+    final (session, _, store) = await _openSession(directory, clock, ids);
+    final plan = await PlanBudgetUseCase(session: session).create(
+      CreatePlanBudget(
+        title: '餐饮',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 5000,
+        period: PlanBudgetPeriod(
+          start: DateTime(2026, 11, 22),
+          end: DateTime(2026, 12, 31),
+        ),
+        projection: const PlanBudgetStraightLineProjection(),
+      ),
+    );
+    await session.run((tx) async {
+      tx.append(
+        (opId, now) => PlanFundingSettlementConfirmed(
+          id: opId,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          settlement: PlanSettlementConfirmed(
+            id: opId,
+            kind: PlanSettlementKind.expensePaid,
+            nodeId: plan.id,
+            accountId: unassignedAccountId,
+            amountCents: 3000,
+            occurredOn: DateTime(2026, 11, 23),
+            ledgerTxnId: 'txn:missing',
+          ),
+        ),
+      );
+    });
+
+    final loaded = await store.load();
+    expect(loaded, isNotNull);
+    expect(loaded!.txnById('txn:missing'), isNotNull);
+    expect(
+      loaded.txnById('txn:missing')?.lifecycle,
+      ProjectionEntityStatus.deleted,
+    );
+    expect(loaded.effectivePaidCentsOf(plan.id), 0);
+    await store.close();
   });
 }

@@ -167,7 +167,7 @@ void _createProjectionV2(Database db) {
       direction TEXT NOT NULL,
       amount_cents INTEGER NOT NULL,
       period_start TEXT NOT NULL,
-      period_end TEXT NOT NULL,
+      period_end TEXT,
       lifecycle TEXT NOT NULL,
       FOREIGN KEY (parent_id) REFERENCES plan_current(id)
         DEFERRABLE INITIALLY DEFERRED
