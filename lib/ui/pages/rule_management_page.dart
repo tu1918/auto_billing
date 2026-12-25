@@ -26,9 +26,6 @@ import '../widgets/ledger_section_header.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
-import '../adapters/plan_lifecycle_adapter.dart';
-import '../adapters/recurring_event_plan_adapter.dart';
-import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/plan_create_tray.dart';
 import '../widgets/saving_plan_create_tray.dart';
@@ -189,9 +186,11 @@ class _PlanRulesViewState extends State<PlanRulesView> {
   }
 
   Future<void> _pushEditor(Widget page) async {
-    final changed = await Navigator.of(context)
-        .push<bool>(MaterialPageRoute<bool>(builder: (_) => page));
-    if (changed == true) await _afterChange();
+    await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(builder: (_) => page));
+    if (!mounted) return;
+    // 详情页里的操作（编辑、停止、封存、重新启用等）可能不带着结果回退，
+    // 返回列表后一律刷新一次。
+    await _afterChange();
   }
 
   /// 点周期规则行先看详情：进行中、未完成、下一次与起止时间；编辑在「更多操作」里。
@@ -199,17 +198,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     await _pushEditor(
       RecurringRuleDetailPage(
         session: widget.session,
-        ruleId: rule.id,
-        onChanged: widget.onChanged,
-      ),
-    );
-  }
-
-  Future<void> _editRule(PlanRecurrenceRule rule) async {
-    await _pushEditor(
-      RecurringEventEditorPage(
-        session: widget.session,
-        initialPeriod: _period,
         ruleId: rule.id,
         onChanged: widget.onChanged,
       ),
@@ -225,22 +213,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         onChanged: widget.onChanged,
       ),
     );
-  }
-
-  /// 编辑页面收在「更多操作 → 编辑」里：攒钱计划走攒钱编辑器，顶层支出预算 /
-  /// 支出目标走支出计划编辑器。
-  Future<void> _editNode(PlanBudgetNode node) async {
-    final editor = planEditorPageForNode(
-      session: widget.session,
-      node: node,
-      initialPeriod: _period,
-      onChanged: widget.onChanged,
-    );
-    if (editor == null) {
-      await _openNode(node);
-      return;
-    }
-    await _pushEditor(editor);
   }
 
   /// 一次性收入 / 收入目标：先在托盘选类型，再进对应类型的独立创建页。
@@ -342,71 +314,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
         onChanged: widget.onChanged,
       ),
     );
-  }
-
-  Future<void> _stopRule(PlanRecurrenceRule rule) async {
-    await _runLifecycle(
-      () => stopRecurringActivity(session: widget.session, ruleId: rule.id),
-    );
-  }
-
-  Future<void> _deleteRule(PlanRecurrenceRule rule) async {
-    if (!await _confirmDelete(
-      title: '删除「${rule.title}」？',
-      message: '之后不再生成新期次，未结算的未来期次会一并关闭；已发生的流水不受影响。',
-    )) {
-      return;
-    }
-    await _runLifecycle(
-      () => deleteRecurringActivity(session: widget.session, ruleId: rule.id),
-    );
-  }
-
-  Future<void> _deleteNode(PlanBudgetNode node) async {
-    if (!await _confirmDelete(
-      title: '删除「${node.title}」？',
-      message: '计划连同它的子计划与明细会从列表移除；已经发生的流水不会变化。',
-    )) {
-      return;
-    }
-    await _runLifecycle(
-      () => deletePlanNode(session: widget.session, nodeId: node.id),
-    );
-  }
-
-  Future<void> _reopenNode(PlanBudgetNode node) async {
-    await _runLifecycle(
-      () => reopenPlanNode(session: widget.session, nodeId: node.id),
-    );
-  }
-
-  Future<void> _runLifecycle(Future<void> Function() action) async {
-    if (!mounted) return;
-    try {
-      await action();
-      await _afterChange();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('操作失败：$error')));
-    }
-  }
-
-  Future<bool> _confirmDelete({
-    required String title,
-    required String message,
-  }) async {
-    final confirmed = await showLedgerDialog<bool>(
-      context: context,
-      builder: (dialogContext) => LedgerFormDialog(
-        title: Text(title),
-        confirmLabel: '删除',
-        destructive: true,
-        onConfirm: () => Navigator.of(dialogContext).pop(true),
-        child: Text(message),
-      ),
-    );
-    return confirmed == true;
   }
 
   /// 所有周期规则物化出来的期次节点（连同子树）不再作为独立规则重复列出。
@@ -520,37 +427,14 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
       title: Text(rule.title),
       subtitle: Text(meta),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '${rule.direction == PlanBudgetDirection.inflow ? '+' : '-'}¥ ${Money(rule.amountCents)}',
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          LedgerPopupMenu<String>(
-            key: ValueKey('rule-menu-${rule.id}'),
-            tooltip: '周期规则操作',
-            icon: const Icon(Icons.more_vert_rounded),
-            iconSize: 18,
-            padding: EdgeInsets.zero,
-            onSelected: (action) => switch (action) {
-              'edit' => _editRule(rule),
-              'stop' => _stopRule(rule),
-              _ => _deleteRule(rule),
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'edit', child: Text('编辑')),
-              if (!stopped)
-                const PopupMenuItem(value: 'stop', child: Text('停止')),
-              const PopupMenuItem(value: 'delete', child: Text('删除')),
-            ],
-          ),
-        ],
+      trailing: Text(
+        '${rule.direction == PlanBudgetDirection.inflow ? '+' : '-'}¥ ${Money(rule.amountCents)}',
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w600,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
-      // 点规则行先看详情；编辑收在「更多操作 → 编辑」里。
+      // 列表只做预览；整行点进详情，编辑 / 停止 / 删除在详情页右上「更多操作」。
       onTap: () => _openRuleDetail(rule),
     );
   }
@@ -604,25 +488,6 @@ class _PlanRulesViewState extends State<PlanRulesView> {
                     fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                ),
-                LedgerPopupMenu<String>(
-                  key: ValueKey('rule-node-menu-${node.id}'),
-                  tooltip: '计划操作',
-                  icon: const Icon(Icons.more_vert_rounded),
-                  iconSize: 18,
-                  padding: EdgeInsets.zero,
-                  onSelected: (action) => switch (action) {
-                    'edit' => _editNode(node),
-                    'reopen' => _reopenNode(node),
-                    _ => _deleteNode(node),
-                  },
-                  itemBuilder: (_) => [
-                    if (planNodeHasEditor(widget.session, node))
-                      const PopupMenuItem(value: 'edit', child: Text('编辑')),
-                    if (closed)
-                      const PopupMenuItem(value: 'reopen', child: Text('重新启用')),
-                    const PopupMenuItem(value: 'delete', child: Text('删除')),
-                  ],
                 ),
               ],
             ),

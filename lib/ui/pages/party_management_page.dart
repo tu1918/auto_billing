@@ -4,15 +4,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
-import '../../application/usecases/parties.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../core/money.dart';
 import '../../domain/derive_party_positions.dart';
 import '../../domain/model/party.dart';
 import '../../domain/model/smart_repayment_plan.dart';
 import '../../domain/model/tray_page.dart';
-import '../widgets/ledger_dropdown.dart';
-import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_help_tip.dart';
@@ -23,7 +20,6 @@ import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/tab_swipe_physics.dart';
 import '../theme/ledger_theme.dart';
-import '../theme/page_themes.dart';
 import 'party_detail_page.dart';
 import 'party_create_page.dart';
 import 'smart_repayment_plans_page.dart';
@@ -55,9 +51,6 @@ final class PartyManagementView extends StatefulWidget {
 class _PartyManagementViewState extends State<PartyManagementView>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 3, vsync: this);
-  bool _busy = false;
-
-  PartyUseCase get _parties => PartyUseCase(session: widget.session);
 
   @override
   void initState() {
@@ -77,59 +70,6 @@ class _PartyManagementViewState extends State<PartyManagementView>
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _run(Future<void> Function() action, String success) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await action();
-      if (!mounted) return;
-      setState(() {});
-      widget.onChanged?.call();
-      _message(success);
-    } catch (error) {
-      if (mounted) _message('$error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<(String, String)?> _askName({
-    required String title,
-    String initialName = '',
-    String initialNote = '',
-  }) {
-    final nameController = TextEditingController(text: initialName);
-    final noteController = TextEditingController(text: initialNote);
-    return showLedgerDialog<(String, String)>(
-      context: context,
-      builder: (dialogContext) => LedgerFormDialog(
-        title: Text(title),
-        confirmLabel: '保存',
-        onConfirm: () =>
-            Navigator.of(dialogContext)
-                .pop((nameController.text.trim(), noteController.text.trim())),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const ValueKey('party-name-field'),
-              controller: nameController,
-              autofocus: true,
-              maxLength: 20,
-              decoration: const InputDecoration(labelText: '对象名称'),
-            ),
-            TextField(
-              key: const ValueKey('party-note-field'),
-              controller: noteController,
-              maxLength: 40,
-              decoration: const InputDecoration(labelText: '备注（可选）'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> _addParty() async {
     final created = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(
@@ -140,35 +80,6 @@ class _PartyManagementViewState extends State<PartyManagementView>
     setState(() {});
     widget.onChanged?.call();
     _message('已新增对象「$created」');
-  }
-
-  Future<void> _rename(Party party) async {
-    final input = await _askName(
-      title: '重命名「${party.name}」',
-      initialName: party.name,
-      initialNote: party.note,
-    );
-    if (input == null ||
-        input.$1.isEmpty ||
-        (input.$1 == party.name && input.$2 == party.note) ||
-        !mounted) {
-      return;
-    }
-    await _run(
-      () => _parties.rename(partyId: party.id, name: input.$1, note: input.$2),
-      '已改名为「${input.$1}」',
-    );
-  }
-
-  Future<void> _setArchived(Party party, bool archived) async {
-    await _run(
-      () => _parties.setArchived(partyId: party.id, archived: archived),
-      archived ? '已停用「${party.name}」' : '已恢复「${party.name}」',
-    );
-  }
-
-  Future<void> _register(String name) async {
-    await _run(() => _parties.add(name), '已登记对象「$name」');
   }
 
   Future<void> _openDetail(String name) async {
@@ -297,32 +208,15 @@ class _PartyManagementViewState extends State<PartyManagementView>
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          LedgerPopupMenu<String>(
-            key: ValueKey('party-menu-${position.name}'),
-            onSelected: (value) {
-              switch (value) {
-                case 'rename':
-                  if (party != null) _rename(party);
-                case 'archive':
-                  if (party != null) _setArchived(party, !archived);
-                case 'register':
-                  _register(position.name);
-              }
-            },
-            itemBuilder: (context) => [
-              if (party == null)
-                const PopupMenuItem(value: 'register', child: Text('登记为对象'))
-              else ...[
-                const PopupMenuItem(value: 'rename', child: Text('重命名')),
-                PopupMenuItem(
-                  value: 'archive',
-                  child: Text(archived ? '恢复' : '停用'),
-                ),
-              ],
-            ],
+          const SizedBox(width: 2),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ],
       ),
+      // 列表只做预览；整行点进对象详情，重命名 / 停用 / 恢复在详情页右上「更多操作」。
       onTap: () => _openDetail(position.name),
     );
   }
@@ -349,14 +243,13 @@ class _PartyManagementViewState extends State<PartyManagementView>
         widget.bottomInset,
       ),
       children: [
-        if (_busy) const LinearProgressIndicator(),
         LedgerSectionHeader(
           '对象列表',
           actions: [
             LedgerHelpTip(message: _hintText(direction)),
             TextButton.icon(
               key: const ValueKey('party-add'),
-              onPressed: _busy ? null : _addParty,
+              onPressed: _addParty,
               icon: const Icon(Icons.add),
               label: const Text('新增对象'),
             ),
@@ -407,12 +300,12 @@ class _PartyManagementViewState extends State<PartyManagementView>
                     key: ValueKey('party-archived-${party.name}'),
                     title: Text(party.name),
                     subtitle: const Text('停用后不进入选择器，历史往来照常显示'),
-                    trailing: TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => _setArchived(party, false),
-                      child: const Text('恢复'),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
+                    onTap: () => _openDetail(party.name),
                   ),
               ],
             ),

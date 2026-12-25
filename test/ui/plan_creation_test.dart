@@ -105,18 +105,20 @@ Future<void> tapNode(WidgetTester tester, String nodeId) async {
   await tester.pumpAndSettle();
 }
 
-/// 节点卡片的编辑入口收在「更多操作 → 编辑」里。
+/// 节点卡片的编辑入口收在详情页右上「更多操作 → 编辑」里。
 Future<void> editNode(WidgetTester tester, String nodeId) async {
-  final menu = find.byKey(ValueKey('rule-node-menu-$nodeId'));
+  final target = find.byKey(ValueKey('rule-node-$nodeId'));
   await tester.scrollUntilVisible(
-    menu,
+    target,
     200,
     scrollable: find.byType(Scrollable).first,
   );
   await tester.pumpAndSettle();
-  await tester.tap(menu);
+  await tester.tap(target);
   await tester.pumpAndSettle();
-  await tester.tap(find.text('编辑').last);
+  await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('plan-node-edit')));
   await tester.pumpAndSettle();
 }
 
@@ -505,6 +507,9 @@ void main() {
     );
     await saveExpensePlan(tester);
     expect(session.budgetNow.envelopes.single.allocatedCents, 150000);
+    // 编辑器关掉后回到计划详情，先退回列表再进下一轮。
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
 
     await editNode(tester, envelope.planId);
     await tapMoreAction(tester, 'expense-plan-delete');
