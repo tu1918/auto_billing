@@ -706,8 +706,8 @@ class AccountsViewState extends State<AccountsView> {
         if (!hasEntries)
           LedgerEmptyState(
             icon: Icons.account_balance_wallet_outlined,
-            title: '还没有账户',
-            message: '先导入账单，或添加一个待收对象 / 信贷账户。',
+            title: '这里管理账户与待收对象',
+            message: '导入账单，或添加一个待收对象 / 信贷账户后会出现在这里。',
             actions: [
               if (widget.onImport != null)
                 FilledButton.icon(

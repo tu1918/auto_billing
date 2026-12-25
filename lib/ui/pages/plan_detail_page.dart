@@ -457,7 +457,7 @@ class _PlanDetailPageState extends State<PlanDetailPage> {
           const SizedBox(height: 8),
           if (members.isEmpty)
             Text(
-              '还没有成员。点「添加成员」加入预计支出、收入或周期规则。',
+              '成员是加入这个计划的预计支出、收入或周期规则，点「添加成员」加入。',
               style: theme.textTheme.bodySmall,
             ),
           for (final flow in members)

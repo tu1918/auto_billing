@@ -599,7 +599,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('debts-smart-repayment')));
     await tester.pumpAndSettle();
 
-    expect(find.text('还没有还款计划'), findsOneWidget);
+    expect(find.text('这里管理信用卡的消费归集与还款排期'), findsOneWidget);
     expect(find.byKey(const ValueKey('smart-repayment-add')), findsOneWidget);
   });
 
@@ -979,7 +979,7 @@ void main() {
     final session = await sessionWith(const []);
     await pumpHome(tester, session);
 
-    expect(find.text('还没有流水'), findsOneWidget);
+    expect(find.text('这里显示全部账单流水'), findsOneWidget);
 
     await openMyPage(tester);
     await tester.tap(find.byKey(const ValueKey('my-accounts')));
@@ -1270,7 +1270,7 @@ void main() {
     // 点首页格回到首页。
     await tester.tap(trayHomeSlot());
     await tester.pumpAndSettle();
-    expect(find.text('还没有流水'), findsOneWidget);
+    expect(find.text('这里显示全部账单流水'), findsOneWidget);
   });
 
   testWidgets('首页格的记一笔在松手时才触发，手指移开不触发', (tester) async {
@@ -3542,7 +3542,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('my-income')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('income-rules-list')), findsOneWidget);
-    expect(find.textContaining('还没有周期收入规则'), findsOneWidget);
+    expect(find.textContaining('工资、奖金、租金这类重复收入'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('加入托盘'));
@@ -3555,7 +3555,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('my-allocation')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('allocation-rules-list')), findsOneWidget);
-    expect(find.textContaining('还没有周期支出规则'), findsOneWidget);
+    expect(find.textContaining('房租、订阅、保费这类重复支出'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 

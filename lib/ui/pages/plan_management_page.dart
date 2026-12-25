@@ -12,6 +12,7 @@ import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
 import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_page_shell.dart';
@@ -487,16 +488,10 @@ class _PlanManagementViewState extends State<PlanManagementView>
         ),
         const SizedBox(height: 4),
         if (entries.isEmpty)
-          LedgerGlassCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                income ? '还没有收入计划。' : '还没有支出预算。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
+          LedgerEmptyHint(
+            income
+                ? '点「新建收入计划」记下预计到账的收入或攒钱目标。'
+                : '点「新建支出预算」设下预算额度或支出目标。',
           )
         else
           LedgerGlassCard(

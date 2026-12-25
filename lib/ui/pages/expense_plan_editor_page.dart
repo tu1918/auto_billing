@@ -1240,9 +1240,9 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                     Text(
                       budget
                           ? (_dynamic
-                                ? '还没有明细。动态预算至少要有一笔待支出。'
-                                : '还没有明细。可以只设一个总额，也可以把它拆成具体事项。')
-                          : '还没有明细。可以只填目标金额，也可以列几笔要花的钱。',
+                                ? '动态预算至少要有一笔待支出。'
+                                : '可以只设一个总额，也可以把它拆成具体事项。')
+                          : '可以只填目标金额，也可以列几笔要花的钱。',
                       style: theme.textTheme.bodySmall,
                     )
                   else ...[

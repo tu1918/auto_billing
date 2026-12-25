@@ -7,6 +7,7 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/parser/page_extension.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_dropdown.dart';
@@ -96,17 +97,14 @@ class _AppDefaultsSettingsPageState extends State<AppDefaultsSettingsPage> {
           32,
         ),
         children: [
-          LedgerGlassCard(
-            child: entries.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      '暂无可配置应用。',
-                      style: theme.settingsCaption,
-                      textAlign: TextAlign.center,
-                    ),
-                  )
-                : Column(
+          if (entries.isEmpty)
+            const LedgerEmptyHint(
+              '可设置默认账户的应用会列在这里。',
+              padding: EdgeInsets.fromLTRB(4, 12, 4, 8),
+            )
+          else
+            LedgerGlassCard(
+              child: Column(
                     children: [
                       if (_busy) const LinearProgressIndicator(minHeight: 2),
                       for (final entry in entries) ...[

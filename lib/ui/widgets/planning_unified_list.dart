@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../planning/planning_ledger.dart';
 import '../theme/brand_colors.dart';
 import '../theme/ledger_theme.dart';
+import 'ledger_empty_state.dart';
 import 'ledger_glass_card.dart';
 
 /// 所有计划共用的列表：预算、收支、周期、往来和专项目标只靠 tag 区分，
@@ -16,7 +17,7 @@ final class PlanningUnifiedPlanList extends StatefulWidget {
     required this.onEntryTap,
     this.onLongPress,
     this.notices = const {},
-    this.emptyMessage = '这个筛选下还没有计划。',
+    this.emptyMessage = '这个筛选下没有匹配的计划。',
   });
 
   final List<PlanningEntry> entries;
@@ -36,17 +37,7 @@ class _PlanningUnifiedPlanListState extends State<PlanningUnifiedPlanList> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     if (widget.entries.isEmpty) {
-      return LedgerGlassCard(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(
-            widget.emptyMessage,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      );
+      return LedgerEmptyHint(widget.emptyMessage);
     }
     return LedgerGlassCard(
       key: const ValueKey('planning-unified-list'),

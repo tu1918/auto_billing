@@ -17,6 +17,7 @@ import '../../domain/model/plan_funding.dart';
 import '../../domain/model/plan_semantics.dart';
 import '../planning/plan_editor_route.dart';
 import '../theme/page_themes.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_section_header.dart';
 import '../widgets/ledger_form_dialog.dart';
@@ -166,36 +167,35 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
             ),
           ],
         ),
-        LedgerGlassCard(
-          key: const ValueKey('plan-node-saving-records'),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: records.isEmpty
-                ? Text(
-                    '还没有攒钱流水。攒一笔、关联收入流水或每月自动攒后会出现在这里。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+        if (records.isEmpty)
+          const LedgerEmptyHint(
+            '攒一笔、关联收入流水或每月自动攒都会记在这里。',
+            key: ValueKey('plan-node-saving-records'),
+          )
+        else
+          LedgerGlassCard(
+            key: const ValueKey('plan-node-saving-records'),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (index, record) in records.indexed)
+                    Padding(
+                      key: ValueKey('plan-saving-record-${record.id}'),
+                      padding: EdgeInsets.only(top: index == 0 ? 0 : 8),
+                      child: _savingRecordRow(
+                        theme,
+                        record,
+                        txnsById[record.ledgerTxnId],
+                        titles,
+                        accountNames,
+                      ),
                     ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final (index, record) in records.indexed)
-                        Padding(
-                          key: ValueKey('plan-saving-record-${record.id}'),
-                          padding: EdgeInsets.only(top: index == 0 ? 0 : 8),
-                          child: _savingRecordRow(
-                            theme,
-                            record,
-                            txnsById[record.ledgerTxnId],
-                            titles,
-                            accountNames,
-                          ),
-                        ),
-                    ],
-                  ),
+                ],
+              ),
+            ),
           ),
-        ),
       ],
     );
   }
@@ -620,40 +620,36 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                   ),
               ],
             ),
-            LedgerGlassCard(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: subPlans.isEmpty
-                    ? Text(
-                        '还没有子计划。可以把这笔计划拆成几部分，各自结算。',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+            if (subPlans.isEmpty)
+              const LedgerEmptyHint('可以把这笔计划拆成几部分，各自结算。')
+            else
+              LedgerGlassCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      for (final (index, child) in subPlans.indexed) ...[
+                        if (index > 0) const Divider(height: 1),
+                        ListTile(
+                          key: ValueKey('plan-node-child-${child.id}'),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(child.title),
+                          subtitle: Text(_periodLabel(child.period)),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('¥ ${Money(child.amountCents)}'),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.chevron_right, size: 18),
+                            ],
+                          ),
+                          onTap: () => _openChild(child.id),
                         ),
-                      )
-                    : Column(
-                        children: [
-                          for (final (index, child) in subPlans.indexed) ...[
-                            if (index > 0) const Divider(height: 1),
-                            ListTile(
-                              key: ValueKey('plan-node-child-${child.id}'),
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(child.title),
-                              subtitle: Text(_periodLabel(child.period)),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text('¥ ${Money(child.amountCents)}'),
-                                  const SizedBox(width: 4),
-                                  const Icon(Icons.chevron_right, size: 18),
-                                ],
-                              ),
-                              onTap: () => _openChild(child.id),
-                            ),
-                          ],
-                        ],
-                      ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
           ],
           LedgerSectionHeader(
             '明细',
@@ -667,36 +663,32 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                 ),
             ],
           ),
-          LedgerGlassCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: details.isEmpty
-                  ? Text(
-                      '还没有明细。明细是一笔待收或待支出，周期收支的每一期也算一笔。',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+          if (details.isEmpty)
+            const LedgerEmptyHint('明细是一笔待收或待支出，周期收支的每一期也算一笔。')
+          else
+            LedgerGlassCard(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    for (final (index, detail) in details.indexed) ...[
+                      if (index > 0) const Divider(height: 1),
+                      ListTile(
+                        key: ValueKey('plan-node-detail-${detail.id}'),
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(detail.title),
+                        subtitle: Text(
+                          '${_date(detail.period.start)} · '
+                          '待${detail.direction == PlanBudgetDirection.inflow ? '收' : '付'}',
+                        ),
+                        trailing: Text('¥ ${Money(detail.amountCents)}'),
+                        onTap: () => _openChild(detail.id),
                       ),
-                    )
-                  : Column(
-                      children: [
-                        for (final (index, detail) in details.indexed) ...[
-                          if (index > 0) const Divider(height: 1),
-                          ListTile(
-                            key: ValueKey('plan-node-detail-${detail.id}'),
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(detail.title),
-                            subtitle: Text(
-                              '${_date(detail.period.start)} · '
-                              '待${detail.direction == PlanBudgetDirection.inflow ? '收' : '付'}',
-                            ),
-                            trailing: Text('¥ ${Money(detail.amountCents)}'),
-                            onTap: () => _openChild(detail.id),
-                          ),
-                        ],
-                      ],
-                    ),
+                    ],
+                  ],
+                ),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -795,38 +787,34 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
             ),
           ],
         ),
-        LedgerGlassCard(
-          key: const ValueKey('plan-node-linked-transactions'),
-          child: txns.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    '还没有关联流水。记一笔、关联已有流水或导入账单后会出现在这里。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+        if (txns.isEmpty)
+          const LedgerEmptyHint(
+            '记一笔、关联已有流水或导入账单后会出现在这里。',
+            key: ValueKey('plan-node-linked-transactions'),
+          )
+        else
+          LedgerGlassCard(
+            key: const ValueKey('plan-node-linked-transactions'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                children: [
+                  for (final day in days)
+                    TxnDaySection(
+                      key: ValueKey(
+                        'plan-node-linked-day-'
+                        '${day.day.year}-${day.day.month}-${day.day.day}',
+                      ),
+                      day: day.day,
+                      txns: day.txns,
+                      accountNames: accountNames,
+                      categories: view.categories,
+                      onTxnTap: (_) => _openActualTransactions(),
                     ),
-                  ),
-                )
-              : Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
-                    children: [
-                      for (final day in days)
-                        TxnDaySection(
-                          key: ValueKey(
-                            'plan-node-linked-day-'
-                            '${day.day.year}-${day.day.month}-${day.day.day}',
-                          ),
-                          day: day.day,
-                          txns: day.txns,
-                          accountNames: accountNames,
-                          categories: view.categories,
-                          onTxnTap: (_) => _openActualTransactions(),
-                        ),
-                    ],
-                  ),
-                ),
-        ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -868,7 +856,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
         .toList();
     if (accounts.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('还没有账户可以落账')));
+          .showSnackBar(const SnackBar(content: Text('没有账户可以落账')));
       return;
     }
     var accountId = accounts.first.id;

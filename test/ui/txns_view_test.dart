@@ -660,8 +660,8 @@ void main() {
       onAddTxn: () => additions++,
     );
 
-    expect(find.text('还没有流水'), findsOneWidget);
-    expect(find.text('先在首页导入微信、支付宝、京东或美团账单。'), findsOneWidget);
+    expect(find.text('这里显示全部账单流水'), findsOneWidget);
+    expect(find.text('导入微信、支付宝、京东或美团账单，或手动记一笔都会记在这里。'), findsOneWidget);
     await tester.tap(find.text('导入账单'));
     await tester.tap(find.text('手动记一笔'));
     expect(imports, 1);

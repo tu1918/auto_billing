@@ -307,7 +307,10 @@ class _PlanFundingPageState extends State<PlanFundingPage> {
           const SizedBox(height: 16),
           const _SectionTitle('支出资金需求'),
           if (funding.needs.isEmpty)
-            const Padding(padding: EdgeInsets.all(24), child: Text('还没有资金需求')),
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('支出预算产生的资金需求会列在这里'),
+            ),
           for (final need in funding.needs)
             Builder(
               builder: (_) {

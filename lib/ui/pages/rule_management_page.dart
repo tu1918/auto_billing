@@ -18,6 +18,7 @@ import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../widgets/progress_card.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_section_header.dart';
@@ -812,20 +813,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     );
   }
 
-  Widget _emptyCard(String message) {
-    final theme = Theme.of(context);
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          message,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _emptyCard(String message) => LedgerEmptyHint(message);
 
   Widget _incomeBody() {
     final occurrenceIds = _occurrenceNodeIds;
@@ -861,7 +849,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
           ],
         ),
         if (rules.isEmpty)
-          _emptyCard('还没有周期收入规则。工资、奖金、租金这类重复收入从这里新建。')
+          _emptyCard('工资、奖金、租金这类重复收入在这里按月记。')
         else
           _rulesCard(rules),
         _sectionTitle(
@@ -876,7 +864,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
           ],
         ),
         if (segments.isEmpty)
-          _emptyCard('还没有收入计划。年终奖、退税这类预计到账或收入目标从这里新建。')
+          _emptyCard('年终奖、退税这类预计到账或收入目标在这里记。')
         else
           _planCards(segments),
       ],
@@ -926,7 +914,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
           ],
         ),
         if (savingRules.isEmpty && savingSegments.isEmpty)
-          _emptyCard('还没有攒钱计划。有目标攒钱、按月存或为某笔支出提前留存从这里新建。')
+          _emptyCard('有目标攒钱、按月存或为某笔支出提前留存都在这里。')
         else
           _plansSection(savingSegments, savingRules),
         _sectionTitle(
@@ -941,7 +929,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
           ],
         ),
         if (expenseSegments.isEmpty)
-          _emptyCard('还没有支出预算。生活费预算、旅游经费、大额支出目标从这里新建。')
+          _emptyCard('生活费预算、旅游经费、大额支出目标都在这里。')
         else
           _planCards(expenseSegments),
         _sectionTitle(
@@ -956,7 +944,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
           ],
         ),
         if (expenseRules.isEmpty)
-          _emptyCard('还没有周期支出规则。房租、订阅、保费这类重复支出从这里新建。')
+          _emptyCard('房租、订阅、保费这类重复支出在这里按月记。')
         else
           _rulesCard(expenseRules),
       ],

@@ -118,7 +118,7 @@ class _TodoSheetState extends State<_TodoSheet> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 24),
                 child: Center(
-                  child: Text('暂无待办', style: theme.textTheme.bodyMedium),
+                  child: Text('有需要核对的流水时会出现在这里', style: theme.textTheme.bodyMedium),
                 ),
               )
             else

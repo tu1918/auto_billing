@@ -298,11 +298,11 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
                     color: theme.colorScheme.primary,
                   ),
                   const SizedBox(height: 12),
-                  Text(focusedId == null ? '还没有还款计划' : '找不到这个还款计划'),
+                  Text(focusedId == null ? '这里管理信用卡的消费归集与还款排期' : '找不到这个还款计划'),
                   if (focusedId == null) ...[
                     const SizedBox(height: 6),
                     Text(
-                      '先创建计划并设置账期；可以关联不同信用卡，分别归集消费和记录还款。',
+                      '创建计划并设置账期后，可以关联不同信用卡，分别归集消费和记录还款。',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodySmall,
                     ),

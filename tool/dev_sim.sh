@@ -141,7 +141,7 @@ take_shot() {
 cmd_start() {
   local pid
   if pid="$(running_pid)"; then
-    echo "已有常驻进程在运行（PID $pid）。改完代码直接：tool/dev_sim.sh reload"
+    echo "已有常驻进程在运行（PID ${pid}）。改完代码直接：tool/dev_sim.sh reload"
     return 0
   fi
   mkdir -p "$STATE_DIR"
@@ -150,7 +150,7 @@ cmd_start() {
   local udid
   udid="$(resolve_udid || true)"
   if [ -z "$udid" ]; then
-    echo "找不到名为「$SIMULATOR_NAME」的可用模拟器；用 xcrun simctl list devices available 查看，或设置 SIMULATOR_UDID。" >&2
+    echo "找不到名为「${SIMULATOR_NAME}」的可用模拟器；用 xcrun simctl list devices available 查看，或设置 SIMULATOR_UDID。" >&2
     return 1
   fi
   printf '%s\n' "$udid" > "$UDID_FILE"
@@ -174,7 +174,7 @@ for items in json.load(sys.stdin)["devices"].values():
   fi
   xcrun simctl bootstatus "$udid" -b >/dev/null
 
-  echo "==> flutter run -d $udid（首次构建需要几分钟，之后热重载是秒级）"
+  echo "==> flutter run -d ${udid}（首次构建需要几分钟，之后热重载是秒级）"
   : > "$LOG"
   # shellcheck disable=SC2086
   nohup "$FLUTTER" run -d "$udid" --pid-file "$PID_FILE" $DEV_SIM_EXTRA_ARGS "$@" \
@@ -184,7 +184,7 @@ for items in json.load(sys.stdin)["devices"].values():
   local from_line=0 rc=0
   wait_log "$from_line" "$BOOT_WAIT" 'Flutter run key commands' "$BUILD_FAIL_RE" >/dev/null || rc=$?
   if [ "$rc" -ne 0 ]; then
-    echo "启动失败或超时，日志尾部（完整日志：$LOG）：" >&2
+    echo "启动失败或超时，日志尾部（完整日志：${LOG}）：" >&2
     tail -n 40 "$LOG" >&2 || true
     exit 1
   fi
@@ -213,12 +213,12 @@ signal_and_wait() {
   chunk="$(wait_log "$from_line" "$RELOAD_WAIT" "$ok_re" "$fail_re")" || rc=$?
   local elapsed=$(( $(date +%s) - start_ts ))
   if [ "$rc" -ne 0 ]; then
-    echo "==> $label失败（${elapsed}s），相关日志：" >&2
+    echo "==> ${label}失败（${elapsed}s），相关日志：" >&2
     log_digest "$chunk" >&2
     echo "完整日志: $LOG" >&2
     exit 1
   fi
-  echo "==> $label完成（${elapsed}s）"
+  echo "==> ${label}完成（${elapsed}s）"
   log_digest "$chunk" | grep -E 'Reloaded|Restarted|Performing' | tail -n 2 || true
   if [ "$NO_SHOT" != "1" ]; then
     local shot
@@ -250,14 +250,14 @@ cmd_status() {
   udid="$(cat "$UDID_FILE" 2>/dev/null || true)"
   [ -n "$udid" ] || udid="$(resolve_udid || true)"
   if pid="$(running_pid)"; then
-    echo "运行中：PID $pid，模拟器 $SIMULATOR_NAME ($udid)"
+    echo "运行中：PID ${pid}，模拟器 $SIMULATOR_NAME ($udid)"
     echo "日志: $LOG"
     echo "最近输出："
     tail -n 5 "$LOG" | sed 's/^/  /'
   else
     echo "未运行。启动：tool/dev_sim.sh"
     if [ -f "$LOG" ]; then
-      echo "上次日志尾部（$LOG）："
+      echo "上次日志尾部（${LOG}）："
       tail -n 5 "$LOG" | sed 's/^/  /'
     fi
   fi
@@ -292,10 +292,10 @@ cmd_fresh() {
   fi
   udid="$(resolve_udid || true)"
   if [ -z "$udid" ]; then
-    echo "找不到名为「$SIMULATOR_NAME」的可用模拟器；用 xcrun simctl list devices available 查看，或设置 SIMULATOR_UDID。" >&2
+    echo "找不到名为「${SIMULATOR_NAME}」的可用模拟器；用 xcrun simctl list devices available 查看，或设置 SIMULATOR_UDID。" >&2
     return 1
   fi
-  echo "==> fresh：卸载 $BUNDLE_ID（会清空模拟器内数据）"
+  echo "==> fresh：卸载 ${BUNDLE_ID}（会清空模拟器内数据）"
   xcrun simctl terminate "$udid" "$BUNDLE_ID" >/dev/null 2>&1 || true
   xcrun simctl uninstall "$udid" "$BUNDLE_ID" >/dev/null 2>&1 || true
   cmd_start "$@"

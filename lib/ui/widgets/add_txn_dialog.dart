@@ -416,7 +416,7 @@ class _AddTxnDialogState extends State<_AddTxnDialog> {
     if (_repaymentPlans.isEmpty) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('还没有可用的智能还款计划')));
+        ..showSnackBar(const SnackBar(content: Text('没有可用的智能还款计划')));
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();

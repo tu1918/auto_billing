@@ -230,7 +230,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('还没有子计划。可以把这笔计划拆成几部分，各自结算。'), findsOneWidget);
+    expect(find.text('可以把这笔计划拆成几部分，各自结算。'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('plan-node-add-child')));
     await tester.pumpAndSettle();
@@ -260,7 +260,7 @@ void main() {
     // 点子计划行进入子计划自己的详情。
     await tester.tap(find.byKey(ValueKey('plan-node-child-${child.id}')));
     await tester.pumpAndSettle();
-    expect(find.text('还没有子计划。可以把这笔计划拆成几部分，各自结算。'), findsOneWidget);
+    expect(find.text('可以把这笔计划拆成几部分，各自结算。'), findsOneWidget);
   });
 
   testWidgets('父计划带预计落点账户时，新增子计划会把账户下移到叶子', (tester) async {

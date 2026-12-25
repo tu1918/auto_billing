@@ -1484,10 +1484,10 @@ class _EmptyTxns extends StatelessWidget {
   Widget build(BuildContext context) {
     return LedgerEmptyState(
       icon: Icons.receipt_long_outlined,
-      title: hasAny ? '没有符合条件的流水' : '还没有流水',
+      title: hasAny ? '没有符合条件的流水' : '这里显示全部账单流水',
       message: hasAny
           ? '换一个时间范围或平台试试。'
-          : '先在首页导入微信、支付宝、京东或美团账单。',
+          : '导入微信、支付宝、京东或美团账单，或手动记一笔都会记在这里。',
       actions: hasAny
           ? [
               if (onShowAll != null)

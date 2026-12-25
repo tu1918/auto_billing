@@ -334,7 +334,7 @@ class _SmartRepaymentOccurrencePageState
           const SizedBox(height: 8),
           if (charges.isEmpty)
             Text(
-              '这一期还没有消费来源。',
+              '关联到这一期的消费流水会列在这里，也可以从流水里调整期次。',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -394,7 +394,7 @@ class _SmartRepaymentOccurrencePageState
           const SizedBox(height: 8),
           if (occurrence.payments.isEmpty)
             Text(
-              '这一期还没有还款记录。',
+              '记下的还款会列在这里。',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

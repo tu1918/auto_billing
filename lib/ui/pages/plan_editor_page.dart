@@ -21,6 +21,7 @@ import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_toolbar.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_glass_adaptation.dart';
 import '../widgets/saving_deposit_dialog.dart';
@@ -1025,7 +1026,7 @@ class _PlanEditorPageState extends State<PlanEditorPage> {
             const SizedBox(height: 12),
             if (candidates.isEmpty)
               Text(
-                '还没有可占用的支出预算。',
+                '这里只列出还没被占用的支出预算。',
                 key: const ValueKey('plan-editor-source-empty'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -1211,16 +1212,9 @@ final class _SpendingDetailsCard extends StatelessWidget {
               ],
             ),
             if (items.isEmpty && !editing)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(
-                    alpha: 0.45,
-                  ),
-                  borderRadius: context.ledgerShapes.circular(12),
-                ),
-                child: const Text('还没有支出明细。'),
+              const LedgerEmptyHint(
+                '添加的支出明细会列在这里。',
+                padding: EdgeInsets.fromLTRB(4, 12, 4, 4),
               )
             else ...[
               const SizedBox(height: 12),

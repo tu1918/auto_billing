@@ -344,7 +344,7 @@ class _PageExtensionManagePageState extends State<PageExtensionManagePage> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text('还没有可识别的应用', style: theme.settingsCaption),
+                child: Text('识别到支付页面后会按应用列在这里', style: theme.settingsCaption),
               ),
             )
           else

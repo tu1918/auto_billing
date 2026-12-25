@@ -588,7 +588,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     FocusManager.instance.primaryFocus?.unfocus();
     final candidates = _planOptions;
     if (candidates.isEmpty) {
-      _message('还没有可选的收支计划');
+      _message('没有可关联的收支计划');
       return;
     }
     final choice = await showLinkedPlanPicker(
@@ -1330,7 +1330,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
                   value: accountId,
                   unselectedLabel: '请选择入账账户',
                   unselectedSubtitle: accountOptions.isEmpty
-                      ? '还没有可用账户'
+                      ? '先在账户页添加账户'
                       : '点击选择资金原来所在的账户',
                   onChanged: (value) => setState(() => _accountId = value),
                 ),

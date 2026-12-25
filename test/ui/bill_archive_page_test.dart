@@ -92,7 +92,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(archive.entries, isEmpty);
-    expect(find.text('还没有导入历史'), findsOneWidget);
+    expect(find.text('这里记录每次账单导入的结果'), findsOneWidget);
   });
 
   testWidgets('点击记录展开新增明细，合并明细默认收起', (tester) async {

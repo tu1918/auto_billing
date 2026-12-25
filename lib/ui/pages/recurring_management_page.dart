@@ -10,6 +10,7 @@ import '../../domain/rules/report.dart';
 import '../adapters/recurring_event_plan_adapter.dart';
 import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_page_shell.dart';
@@ -146,16 +147,8 @@ class _RecurringManagementViewState extends State<RecurringManagementView> {
         ),
         const SizedBox(height: 4),
         if (rules.isEmpty)
-          LedgerGlassCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                '还没有周期事件。点右上角「新建周期」添加工资、房租或订阅。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
+          const LedgerEmptyHint(
+            '工资、房租或订阅这类周期性收支会列在这里，点右上角「新建周期」添加。',
           )
         else
           LedgerGlassCard(
