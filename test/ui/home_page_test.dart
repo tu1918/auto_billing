@@ -599,7 +599,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('debts-smart-repayment')));
     await tester.pumpAndSettle();
 
-    expect(find.text('这里管理信用卡的消费归集与还款排期'), findsOneWidget);
+    expect(find.text('创建计划并设置账期后，可以关联不同信用卡，分别归集消费和记录还款。'), findsOneWidget);
     expect(find.byKey(const ValueKey('smart-repayment-add')), findsOneWidget);
   });
 

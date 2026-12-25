@@ -14,6 +14,7 @@ import '../account_tracking_scope.dart';
 import '../advance_labels.dart';
 import '../txn_filter.dart';
 import '../widgets/category_picker_sheet.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_selection_page.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/report_charts.dart';
@@ -818,7 +819,13 @@ class _ReportSectionTitle extends StatelessWidget {
             runSpacing: 2,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(title, style: theme.textTheme.titleSmall),
+              Text(
+                title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               if (subtitle != null)
                 Text(
                   subtitle!,
@@ -961,6 +968,44 @@ class _ReportRankCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final visible = entries.take(maxRows).toList();
     final truncated = totalCount > visible.length;
+    final header = Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            key: const ValueKey('report-rank-title'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          truncated
+              ? '共 $totalCount 笔 · 前 ${visible.length} 笔'
+              : '$totalCount 笔',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+    if (visible.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 0),
+            child: header,
+          ),
+          const SizedBox(height: 2),
+          const LedgerEmptyHint('范围内没有可排行的流水'),
+        ],
+      );
+    }
     return LedgerGlassCard(
       kind: ThemeComponentKind.reportCard,
       margin: EdgeInsets.zero,
@@ -969,91 +1014,60 @@ class _ReportRankCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    key: const ValueKey('report-rank-title'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  truncated
-                      ? '共 $totalCount 笔 · 前 ${visible.length} 笔'
-                      : '$totalCount 笔',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-            if (visible.isEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                '范围内没有可排行的流水',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ] else ...[
-              const SizedBox(height: 6),
-              for (var index = 0; index < visible.length; index++)
-                Padding(
-                  key: ValueKey('report-rank-row-$index'),
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 22,
-                        child: Text(
-                          '${index + 1}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              visible[index].title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              [
-                                _shortDate(visible[index].date),
-                                if (showCategory) visible[index].categoryLabel,
-                              ].join(' · '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '¥ ${Money(visible[index].cents)}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+            header,
+            const SizedBox(height: 6),
+            for (var index = 0; index < visible.length; index++)
+              Padding(
+                key: ValueKey('report-rank-row-$index'),
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 22,
+                      child: Text(
+                        '${index + 1}',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            visible[index].title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyLarge,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              _shortDate(visible[index].date),
+                              if (showCategory) visible[index].categoryLabel,
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '¥ ${Money(visible[index].cents)}',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
-            ],
+              ),
           ],
         ),
       ),

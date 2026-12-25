@@ -9,6 +9,7 @@ import '../../domain/model/smart_repayment_plan.dart';
 import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_button.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_page_shell.dart';
@@ -288,26 +289,10 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
                 pagePadding,
                 LedgerPageShell.bottomInsetOf(context),
               ),
-              child: Column(
-                children: [
-                  Icon(
-                    focusedId == null
-                        ? Icons.event_repeat_outlined
-                        : Icons.search_off_rounded,
-                    size: 40,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(focusedId == null ? '这里管理信用卡的消费归集与还款排期' : '找不到这个还款计划'),
-                  if (focusedId == null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      '创建计划并设置账期后，可以关联不同信用卡，分别归集消费和记录还款。',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ],
+              child: LedgerEmptyHint(
+                focusedId == null
+                    ? '创建计划并设置账期后，可以关联不同信用卡，分别归集消费和记录还款。'
+                    : '找不到这个还款计划',
               ),
             )
           : ListView.separated(
@@ -338,7 +323,7 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
                             Expanded(
                               child: Text(
                                 profile.title,
-                                style: Theme.of(context).textTheme.titleMedium,
+                                style: Theme.of(context).textTheme.bodyLarge,
                               ),
                             ),
                             IconButton(
@@ -363,20 +348,26 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
                             ),
                           ],
                         ),
-                        Text(_scheduleText(profile)),
+                        Text(
+                          _scheduleText(profile),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                        ),
                         if (linkedAccountName != null) ...[
                           const SizedBox(height: 3),
                           Text(
                             '关联信用卡：$linkedAccountName',
-                            style: Theme.of(context).textTheme.bodySmall,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
                           ),
                         ],
                         if (occurrences.isEmpty) ...[
                           const SizedBox(height: 12),
-                          Text(
-                            '目前没有待还金额',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
+                          const LedgerEmptyHint('目前没有待还金额'),
                         ],
                         for (final occurrence in occurrences) ...[
                           const Divider(height: 24),
@@ -406,7 +397,12 @@ class _SmartRepaymentPlansPageState extends State<SmartRepaymentPlansPage> {
                                         _occurrenceText(occurrence),
                                         style: Theme.of(context)
                                             .textTheme
-                                            .bodySmall,
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                            ),
                                       ),
                                     ],
                                   ),

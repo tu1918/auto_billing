@@ -8,8 +8,11 @@ import '../../domain/model/ledger_view.dart';
 import '../../domain/model/smart_repayment_plan.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_help_tip.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/smart_repayment_dialog.dart';
 import '../widgets/txn_detail_sheet.dart';
 
@@ -309,40 +312,34 @@ class _SmartRepaymentOccurrencePageState
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  if (profile?.statementDay == null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      '没设出账日时所有消费会落在同一个未定账期；'
-                      '在计划列表里设置出账日后会按交易时间自动分期。',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
           ),
           const SizedBox(height: 20),
-          Row(
-            children: [
-              Text('消费来源', style: theme.textTheme.titleMedium),
-              const Spacer(),
-              Text('${charges.length} 笔', style: theme.textTheme.bodySmall),
+          LedgerSectionHeader(
+            '消费来源',
+            padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
+            actions: [
+              if (profile?.statementDay == null)
+                const LedgerHelpTip(
+                  message: '没设出账日时所有消费会落在同一个未定账期；在计划列表里设置出账日后会按交易时间自动分期。',
+                ),
+              Text(
+                '${charges.length} 笔',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 8),
           if (charges.isEmpty)
-            Text(
-              '关联到这一期的消费流水会列在这里，也可以从流水里调整期次。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+            const LedgerEmptyHint('关联到这一期的消费流水会列在这里，也可以从流水里调整期次。'),
           for (final txn in charges)
-            Card(
+            LedgerGlassCard(
               key: ValueKey('occurrence-charge-${txn.id}'),
               margin: const EdgeInsets.only(bottom: 8),
+              clipBehavior: Clip.antiAlias,
               child: LedgerListTile(
                 leading: const Icon(Icons.shopping_bag_outlined),
                 title: Text(txn.displayTitle),
@@ -374,35 +371,25 @@ class _SmartRepaymentOccurrencePageState
               ),
             ),
           const SizedBox(height: 20),
-          Row(
-            children: [
-              Text('还款记录', style: theme.textTheme.titleMedium),
-              const Spacer(),
+          LedgerSectionHeader(
+            '还款记录',
+            padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
+            actions: [
+              const LedgerHelpTip(message: '还款对负债账户是进入的流水（冲减欠款），对资金池是指出的流水。'),
               Text(
                 '${occurrence.payments.length} 笔',
-                style: theme.textTheme.bodySmall,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            '还款对负债账户是进入的流水（冲减欠款），对资金池是指出的流水。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (occurrence.payments.isEmpty)
-            Text(
-              '记下的还款会列在这里。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+          if (occurrence.payments.isEmpty) const LedgerEmptyHint('记下的还款会列在这里。'),
           for (final payment in occurrence.payments)
-            Card(
+            LedgerGlassCard(
               key: ValueKey('occurrence-payment-${payment.opId}'),
               margin: const EdgeInsets.only(bottom: 8),
+              clipBehavior: Clip.antiAlias,
               child: LedgerListTile(
                 leading: const Icon(Icons.payments_outlined),
                 title: Text('还款 ¥ ${Money(payment.amountCents)}'),

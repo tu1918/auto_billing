@@ -285,6 +285,18 @@ List<TxnPlanLink> txnPlanLinks(LedgerSession session, Txn txn) {
       ifAbsent: () => settlement.amountCents,
     );
   }
+  // 攒钱计划「攒一笔」生成的调拨流水挂在该攒钱计划的存入明细上：
+  // 流水详情里也要显示它归属的计划。
+  for (final record in session.planSavingLedger.all) {
+    final goalId = record.goalId;
+    if (record.ledgerTxnId != txn.id) continue;
+    if (tree.byId(goalId) == null) continue;
+    byNode.update(
+      goalId,
+      (value) => value + record.amountCents,
+      ifAbsent: () => record.amountCents,
+    );
+  }
   return [
     for (final entry in byNode.entries)
       TxnPlanLink(

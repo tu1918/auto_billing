@@ -28,8 +28,11 @@ import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/category_picker_sheet.dart';
 import '../widgets/ledger_controls.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_help_tip.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/plan_tree_dialogs.dart';
 import '../widgets/planning_calendar_card.dart';
 import 'plan_node_detail_page.dart';
@@ -664,8 +667,7 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
       return;
     }
     final added = total - root.amountCents;
-    if (added > 0 &&
-        !await _confirmIncomeLeverage(addedFloorCents: added)) {
+    if (added > 0 && !await _confirmIncomeLeverage(addedFloorCents: added)) {
       return;
     }
     setState(() => _busy = true);
@@ -1051,16 +1053,22 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    budget
-                        ? '定额度，按剩余额度和剩余天数算出今日还能花多少。'
-                        : '为一件要花的钱定目标金额和截止日，可以提前留存。',
-                    key: const ValueKey('expense-plan-type-hint'),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          budget ? '支出预算' : '支出目标',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                      const LedgerHelpTip(
+                        key: ValueKey('expense-plan-type-hint'),
+                        message:
+                            '支出预算定额度，按剩余额度和剩余天数算出今日还能花多少；支出目标定目标金额和截止日，可以提前留存。',
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   TextField(
                     key: const ValueKey('expense-plan-title'),
                     controller: _titleController,
@@ -1107,23 +1115,27 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                   ),
                   const SizedBox(height: 4),
                   if (budget) ...[
-                    LedgerSegmentedButton<bool>(
-                      controlKey: const ValueKey('expense-plan-mode'),
-                      segments: const [
-                        ButtonSegment(value: false, label: Text('静态预算')),
-                        ButtonSegment(value: true, label: Text('动态预算')),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: LedgerSegmentedButton<bool>(
+                            controlKey: const ValueKey('expense-plan-mode'),
+                            segments: const [
+                              ButtonSegment(value: false, label: Text('静态预算')),
+                              ButtonSegment(value: true, label: Text('动态预算')),
+                            ],
+                            selected: {_dynamic},
+                            onSelectionChanged: (value) {
+                              setState(() => _dynamic = value.first);
+                            },
+                          ),
+                        ),
+                        LedgerHelpTip(
+                          message: _dynamic
+                              ? '先列明事项，合计就是预算总额。'
+                              : '先定预算总额，再把额度分给明细。',
+                        ),
                       ],
-                      selected: {_dynamic},
-                      onSelectionChanged: (value) {
-                        setState(() => _dynamic = value.first);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _dynamic ? '先列明事项，合计就是预算总额。' : '先定预算总额，再把额度分给明细。',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
                     ),
                     const SizedBox(height: 12),
                     if (!_dynamic)
@@ -1221,41 +1233,46 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
             ),
           ),
           const SizedBox(height: 16),
-          LedgerGlassCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('明细', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 2),
-                  Text(
-                    '从右上角「更多操作」添加明细。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_items.isEmpty)
-                    Text(
-                      budget
-                          ? (_dynamic
-                                ? '动态预算至少要有一笔待支出。'
-                                : '可以只设一个总额，也可以把它拆成具体事项。')
-                          : '可以只填目标金额，也可以列几笔要花的钱。',
-                      style: theme.textTheme.bodySmall,
-                    )
-                  else ...[
+          const LedgerSectionHeader(
+            '明细',
+            actions: [LedgerHelpTip(message: '从右上角「更多操作」添加明细。')],
+          ),
+          if (_items.isEmpty)
+            LedgerEmptyHint(
+              budget
+                  ? (_dynamic ? '动态预算至少要有一笔待支出。' : '可以只设一个总额，也可以把它拆成具体事项。')
+                  : '可以只填目标金额，也可以列几笔要花的钱。',
+            )
+          else
+            LedgerGlassCard(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     for (final (index, item) in _items.indexed) ...[
                       if (index > 0) const Divider(height: 1),
                       ListTile(
                         key: ValueKey('expense-plan-item-$index'),
                         title: Text(item.title),
-                        subtitle: Text(_dateText(item.date)),
+                        subtitle: Text(
+                          _dateText(item.date),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('¥ ${Money(item.amountCents)}'),
+                            Text(
+                              '¥ ${Money(item.amountCents)}',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                             IconButton(
                               tooltip: '编辑明细',
                               onPressed: _busy ? null : () => _editItem(index),
@@ -1288,10 +1305,9 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                       ],
                     ),
                   ],
-                ],
+                ),
               ),
             ),
-          ),
           if (!budget) ...[
             const SizedBox(height: 16),
             PlanningCalendarCard(
@@ -1314,29 +1330,20 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
           ],
           if (budget && _editing) ...[
             const SizedBox(height: 12),
-            LedgerGlassCard(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('子计划', style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 2),
-                    Text(
-                      '从右上角「更多操作」新增子计划。',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    if (_subPlans.isEmpty)
-                      Text(
-                        '子计划把这笔预算拆成几部分，各自结算；子计划下面还能再挂明细。',
-                        style: theme.textTheme.bodySmall,
-                      )
-                    else
-                      for (final node in _subPlans) ...[
-                        const Divider(height: 1),
+            const LedgerSectionHeader(
+              '子计划',
+              actions: [LedgerHelpTip(message: '从右上角「更多操作」新增子计划。')],
+            ),
+            if (_subPlans.isEmpty)
+              const LedgerEmptyHint('子计划把这笔预算拆成几部分，各自结算；子计划下面还能再挂明细。')
+            else
+              LedgerGlassCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      for (final (index, node) in _subPlans.indexed) ...[
+                        if (index > 0) const Divider(height: 1),
                         ListTile(
                           key: ValueKey('expense-plan-sub-plan-${node.id}'),
                           title: Text(node.title),
@@ -1345,11 +1352,22 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                                 ? '${_dateText(node.period.start)} 起'
                                 : '${_dateText(node.period.start)} – '
                                       '${_dateText(node.period.end!)}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('¥ ${Money(node.amountCents)}'),
+                              Text(
+                                '¥ ${Money(node.amountCents)}',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
                               const SizedBox(width: 4),
                               const Icon(Icons.chevron_right, size: 18),
                             ],
@@ -1357,10 +1375,10 @@ class _ExpensePlanEditorPageState extends State<ExpensePlanEditorPage> {
                           onTap: () => _openSubPlan(node.id),
                         ),
                       ],
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
           ],
           if (budget && _editing) ...[
             const SizedBox(height: 16),
@@ -1534,10 +1552,9 @@ class _BudgetRebalanceDialogState extends State<_BudgetRebalanceDialog> {
 
   void _select(_RebalanceSource source) {
     final needed = widget.needCents;
-    final suggested =
-        needed > 0 && needed < source.reducibleCents
-            ? needed
-            : source.reducibleCents;
+    final suggested = needed > 0 && needed < source.reducibleCents
+        ? needed
+        : source.reducibleCents;
     setState(() {
       _selectedId = source.nodeId;
       _controller.text = Money(suggested).toString();
@@ -1560,9 +1577,8 @@ class _BudgetRebalanceDialogState extends State<_BudgetRebalanceDialog> {
       setState(() => _error = '超过该预算可让出的额度');
       return;
     }
-    Navigator.of(
-      context,
-    ).pop(_RebalancePick(nodeId: source.nodeId, cents: money.cents));
+    Navigator.of(context)
+        .pop(_RebalancePick(nodeId: source.nodeId, cents: money.cents));
   }
 
   @override
@@ -1594,9 +1610,7 @@ class _BudgetRebalanceDialogState extends State<_BudgetRebalanceDialog> {
                     key: ValueKey('rebalance-source:${source.nodeId}'),
                     selected: source.nodeId == _selectedId,
                     title: Text(source.title),
-                    subtitle: Text(
-                      '可让出 ¥ ${Money(source.reducibleCents)}',
-                    ),
+                    subtitle: Text('可让出 ¥ ${Money(source.reducibleCents)}'),
                     trailing: source.nodeId == _selectedId
                         ? const Icon(Icons.check_circle_outline)
                         : null,

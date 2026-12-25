@@ -30,6 +30,12 @@ final class PlanActualTxnQuery {
       add(txnsById[settlement.ledgerTxnId]);
     }
 
+    // 攒钱计划「攒一笔」写入的调拨流水 / 关联的收入流水记在存入明细上。
+    for (final record in session.planSavingLedger.recordsOf(planId)) {
+      final txnId = record.ledgerTxnId;
+      if (txnId != null) add(txnsById[txnId]);
+    }
+
     final legacyLinks = _activeLegacyLinks();
     final flowById = {
       for (final flow in session.planning.flows) flow.spec.id: flow,

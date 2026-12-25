@@ -10,8 +10,12 @@ import '../theme/ledger_theme.dart';
 import '../widgets/category_icon_picker.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_dropdown.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_help_tip.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/tab_swipe_physics.dart';
@@ -87,10 +91,9 @@ class _CategoriesPageState extends State<CategoriesPage>
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
           final theme = Theme.of(dialogContext);
-          void submit() => Navigator.of(dialogContext).pop((
-            name: controller.text.trim(),
-            iconKey: iconKey,
-          ));
+          void submit() =>
+              Navigator.of(dialogContext)
+                  .pop((name: controller.text.trim(), iconKey: iconKey));
           Future<void> pickIcon() async {
             final choice = await showCategoryIconPicker(
               dialogContext,
@@ -264,8 +267,9 @@ class _CategoriesPageState extends State<CategoriesPage>
     final theme = Theme.of(context);
     final tree = widget.session.view.categories;
     final archived = tree.isArchived(category.id);
-    return Card(
+    return LedgerGlassCard(
       margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           LedgerListTile(
@@ -374,29 +378,49 @@ class _CategoriesPageState extends State<CategoriesPage>
       ),
       children: [
         if (_busy) const LinearProgressIndicator(),
-        Text(
-          kind == CategoryKind.expense
-              ? '支出大类与小类。旧流水没有类目时显示「未分类」。'
-              : '收入大类与小类。垫付收回不算收入。',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 12),
-        for (final root in roots)
-          _card(root, tree.childrenOf(root.id, includeArchived: true)),
-        if (archived.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Text('已停用', style: Theme.of(context).textTheme.titleSmall),
-          for (final root in archived)
-            LedgerListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: _iconBadge(root, size: 28),
-              title: Text(root.name),
-              subtitle: const Text('恢复后重新出现在选择器里'),
-              trailing: TextButton(
-                onPressed: () => _setArchived(root, false),
-                child: const Text('恢复'),
-              ),
+        LedgerSectionHeader(
+          kind == CategoryKind.expense ? '支出类目' : '收入类目',
+          padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
+          actions: [
+            LedgerHelpTip(
+              message: kind == CategoryKind.expense
+                  ? '支出大类与小类。旧流水没有类目时显示「未分类」。'
+                  : '收入大类与小类。垫付收回不算收入。',
             ),
+          ],
+        ),
+        if (roots.isEmpty)
+          LedgerEmptyHint(
+            '点右上角「+」新增${kind == CategoryKind.expense ? '支出' : '收入'}大类。',
+          )
+        else
+          for (final root in roots)
+            _card(root, tree.childrenOf(root.id, includeArchived: true)),
+        if (archived.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const LedgerSectionHeader(
+            '已停用',
+            padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
+          ),
+          LedgerGlassCard(
+            child: Column(
+              children: [
+                for (final (index, root) in archived.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  LedgerListTile(
+                    contentPadding: const EdgeInsets.only(left: 12, right: 8),
+                    leading: _iconBadge(root, size: 28),
+                    title: Text(root.name),
+                    subtitle: const Text('恢复后重新出现在选择器里'),
+                    trailing: TextButton(
+                      onPressed: () => _setArchived(root, false),
+                      child: const Text('恢复'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ],
     );

@@ -88,9 +88,20 @@ class _LedgerListTileState extends State<LedgerListTile> {
     final foreground = style?.foreground == null
         ? null
         : Color(style!.foreground!);
+    final theme = Theme.of(context);
+    final titleStyle = theme.textTheme.bodyLarge;
+    final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     final tile = ListTile(
       title: widget.title,
       subtitle: widget.subtitle,
+      titleTextStyle: foreground == null
+          ? titleStyle
+          : titleStyle?.copyWith(color: foreground),
+      subtitleTextStyle: foreground == null
+          ? subtitleStyle
+          : subtitleStyle?.copyWith(color: foreground),
       trailing: widget.trailing,
       onTap: widget.onTap,
       onLongPress: widget.onLongPressAt == null

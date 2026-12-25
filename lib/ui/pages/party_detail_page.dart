@@ -23,6 +23,7 @@ import '../widgets/ledger_app_bar.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/advance_budget_picker.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
@@ -809,33 +810,24 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
                     ),
                   ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
-                  child: Row(
-                    children: [
-                      Text(
-                        '这个对象的流水',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const Spacer(),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: LedgerSectionHeader(
+                    '这个对象的流水',
+                    padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
+                    actions: [
                       Text(
                         '${txns.length} 笔',
-                        style: Theme.of(context).textTheme.bodySmall,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 if (txns.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: LedgerGlassCard(
-                      child: LedgerEmptyState(
-                        compact: true,
-                        icon: Icons.receipt_long_outlined,
-                        title: '这里显示这个对象的往来流水',
-                        message: '记一笔待收或待还后会出现在这里。',
-                        padding: EdgeInsets.all(20),
-                      ),
-                    ),
+                  const LedgerEmptyHint(
+                    '记一笔待收或待还后会出现在这里。',
+                    padding: EdgeInsets.fromLTRB(20, 0, 16, 8),
                   ),
               ],
             ),
@@ -1024,68 +1016,77 @@ class _AdvanceRecords extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
-          child: Text('未结往来记录', style: theme.textTheme.titleSmall),
+        const LedgerSectionHeader(
+          '未结往来记录',
+          padding: EdgeInsets.fromLTRB(4, 0, 4, 8),
         ),
-        for (final borrow in borrows)
-          Card(
-            key: ValueKey('party-advance-${borrow.id}'),
-            margin: const EdgeInsets.only(bottom: 8),
-            child: LedgerListTile(
-              leading: Icon(
-                borrow.isPayable
-                    ? Icons.call_received
-                    : Icons.request_quote_outlined,
-              ),
-              title: Text(
-                borrow.reason.trim().isEmpty
-                    ? (borrow.isPayable ? '借入' : '借出')
-                    : borrow.reason,
-              ),
-              subtitle: Text(
-                [
-                  borrow.isPayable ? '待还' : '待收',
-                  advanceStateLabel(borrow.advanceKind, borrow.state),
-                  if (borrow.dueAt != null) '约定 ${_dateText(borrow.dueAt!)}',
-                  if (borrow.fromAccountId != null)
-                    '出账 ${accountNames[borrow.fromAccountId] ?? borrow.fromAccountId}',
-                  if (borrow.toAccountId != null)
-                    '到账 ${accountNames[borrow.toAccountId] ?? borrow.toAccountId}',
-                  if (!borrow.isPayable && borrow.appliedEstimatedLossCents > 0)
-                    '名义 ¥ ${Money(borrow.outstandingCents)} · '
-                        '预计损失 ¥ ${Money(borrow.appliedEstimatedLossCents)}',
-                ].join(' · '),
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '¥ ${Money(borrow.isPayable ? borrow.outstandingCents : borrow.recoverableCents)}',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+        LedgerGlassCard(
+          child: Column(
+            children: [
+              for (final (index, borrow) in borrows.indexed) ...[
+                if (index > 0) const Divider(height: 1),
+                LedgerListTile(
+                  key: ValueKey('party-advance-${borrow.id}'),
+                  leading: Icon(
+                    borrow.isPayable
+                        ? Icons.call_received
+                        : Icons.request_quote_outlined,
                   ),
-                  if (!borrow.isPayable)
-                    IconButton(
-                      key: ValueKey('party-estimate-recoverable-${borrow.id}'),
-                      tooltip: '设置预计可收回',
-                      onPressed: busy ? null : () => onEstimate(borrow),
-                      icon: const Icon(Icons.fact_check_outlined, size: 20),
-                    ),
-                  IconButton(
-                    key: ValueKey('party-settle-${borrow.id}'),
-                    tooltip: borrow.isPayable ? '记还款' : '记收回',
-                    onPressed: busy ? null : () => onSettle(borrow),
-                    icon: const Icon(Icons.payments_outlined, size: 20),
+                  title: Text(
+                    borrow.reason.trim().isEmpty
+                        ? (borrow.isPayable ? '借入' : '借出')
+                        : borrow.reason,
                   ),
-                ],
-              ),
-            ),
+                  subtitle: Text(
+                    [
+                      borrow.isPayable ? '待还' : '待收',
+                      advanceStateLabel(borrow.advanceKind, borrow.state),
+                      if (borrow.dueAt != null)
+                        '约定 ${_dateText(borrow.dueAt!)}',
+                      if (borrow.fromAccountId != null)
+                        '出账 ${accountNames[borrow.fromAccountId] ?? borrow.fromAccountId}',
+                      if (borrow.toAccountId != null)
+                        '到账 ${accountNames[borrow.toAccountId] ?? borrow.toAccountId}',
+                      if (!borrow.isPayable &&
+                          borrow.appliedEstimatedLossCents > 0)
+                        '名义 ¥ ${Money(borrow.outstandingCents)} · '
+                            '预计损失 ¥ ${Money(borrow.appliedEstimatedLossCents)}',
+                    ].join(' · '),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '¥ ${Money(borrow.isPayable ? borrow.outstandingCents : borrow.recoverableCents)}',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      if (!borrow.isPayable)
+                        IconButton(
+                          key: ValueKey(
+                            'party-estimate-recoverable-${borrow.id}',
+                          ),
+                          tooltip: '设置预计可收回',
+                          onPressed: busy ? null : () => onEstimate(borrow),
+                          icon: const Icon(Icons.fact_check_outlined, size: 20),
+                        ),
+                      IconButton(
+                        key: ValueKey('party-settle-${borrow.id}'),
+                        tooltip: borrow.isPayable ? '记还款' : '记收回',
+                        onPressed: busy ? null : () => onSettle(borrow),
+                        icon: const Icon(Icons.payments_outlined, size: 20),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
           ),
+        ),
       ],
     );
   }
@@ -1156,10 +1157,10 @@ class _PartySchedules extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Text(title, style: theme.textTheme.titleMedium),
-            const Spacer(),
+        LedgerSectionHeader(
+          title,
+          padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
+          actions: [
             TextButton.icon(
               key: const ValueKey('party-schedule-add'),
               onPressed: onAdd,
@@ -1182,143 +1183,123 @@ class _PartySchedules extends StatelessWidget {
         else
           const SizedBox(height: 4),
         if (empty)
-          const LedgerEmptyHint(
-            '记在对象名下的往来不自动生成计划，要排期就给它加一条规则，没日期就是未排期。',
-          )
+          const LedgerEmptyHint('要排期就加一条规则；没日期就是未排期。')
         else
           LedgerGlassCard(
             child: Column(
-
-                children: [
-                    for (final (index, node) in nodes.indexed) ...[
-                      if (index > 0)
-                        Divider(
-                          height: 1,
-                          indent: 18,
-                          endIndent: 14,
-                          color: theme.colorScheme.outlineVariant.withValues(
-                            alpha: 0.4,
+              children: [
+                for (final (index, node) in nodes.indexed) ...[
+                  if (index > 0)
+                    Divider(
+                      height: 1,
+                      indent: 18,
+                      endIndent: 14,
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.4,
+                      ),
+                    ),
+                  LedgerListTile(
+                    key: ValueKey('party-schedule-node-${node.id}'),
+                    contentPadding: const EdgeInsets.only(left: 16, right: 4),
+                    title: Text(node.title),
+                    subtitle: Text(
+                      settledNodeIds.contains(node.id)
+                          ? '${_periodText(node)} · 已结清'
+                          : _periodText(node),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '¥ ${Money(node.amountCents)}',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
-                      LedgerListTile(
-                        key: ValueKey('party-schedule-node-${node.id}'),
-                        contentPadding: const EdgeInsets.only(
-                          left: 16,
-                          right: 4,
+                        LedgerPopupMenu<String>(
+                          key: ValueKey('party-schedule-node-menu-${node.id}'),
+                          tooltip: '排期操作',
+                          icon: const Icon(Icons.more_vert_rounded),
+                          iconSize: 18,
+                          padding: EdgeInsets.zero,
+                          onSelected: (action) => action == 'edit'
+                              ? onOpenNode(node.id)
+                              : onDeleteNode(node),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'edit', child: Text('编辑')),
+                            PopupMenuItem(value: 'delete', child: Text('删除')),
+                          ],
                         ),
-                        title: Text(node.title),
-                        subtitle: Text(
-                          settledNodeIds.contains(node.id)
-                              ? '${_periodText(node)} · 已结清'
-                              : _periodText(node),
+                      ],
+                    ),
+                    onTap: () => onOpenNode(node.id),
+                  ),
+                ],
+                for (final rule in rules) ...[
+                  if (nodes.isNotEmpty)
+                    Divider(
+                      height: 1,
+                      indent: 18,
+                      endIndent: 14,
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.4,
+                      ),
+                    ),
+                  LedgerListTile(
+                    key: ValueKey('party-schedule-rule-${rule.id}'),
+                    contentPadding: const EdgeInsets.only(left: 16, right: 4),
+                    title: Text(rule.title),
+                    subtitle: Text(
+                      stoppedRuleIds.contains(rule.id)
+                          ? '${_ruleText(rule)} · 已停止'
+                          : _ruleText(rule),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '¥ ${Money(rule.amountCents)}',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '¥ ${Money(node.amountCents)}',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
+                        LedgerPopupMenu<String>(
+                          key: ValueKey('party-schedule-rule-menu-${rule.id}'),
+                          tooltip: '排期规则操作',
+                          icon: const Icon(Icons.more_vert_rounded),
+                          iconSize: 18,
+                          padding: EdgeInsets.zero,
+                          onSelected: (action) => switch (action) {
+                            'edit' => onEditRule(rule),
+                            'stop' => onStopRule(rule),
+                            _ => onDeleteRule(rule),
+                          },
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(
+                              value: 'edit',
+                              child: Text('编辑'),
                             ),
-                            LedgerPopupMenu<String>(
-                              key: ValueKey(
-                                'party-schedule-node-menu-${node.id}',
+                            if (!stoppedRuleIds.contains(rule.id))
+                              const PopupMenuItem(
+                                value: 'stop',
+                                child: Text('停止'),
                               ),
-                              tooltip: '排期操作',
-                              icon: const Icon(Icons.more_vert_rounded),
-                              iconSize: 18,
-                              padding: EdgeInsets.zero,
-                              onSelected: (action) => action == 'edit'
-                                  ? onOpenNode(node.id)
-                                  : onDeleteNode(node),
-                              itemBuilder: (_) => const [
-                                PopupMenuItem(value: 'edit', child: Text('编辑')),
-                                PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('删除'),
-                                ),
-                              ],
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Text('删除'),
                             ),
                           ],
                         ),
-                        onTap: () => onOpenNode(node.id),
-                      ),
-                    ],
-                    for (final rule in rules) ...[
-                      if (nodes.isNotEmpty)
-                        Divider(
-                          height: 1,
-                          indent: 18,
-                          endIndent: 14,
-                          color: theme.colorScheme.outlineVariant.withValues(
-                            alpha: 0.4,
-                          ),
-                        ),
-                      LedgerListTile(
-                        key: ValueKey('party-schedule-rule-${rule.id}'),
-                        contentPadding: const EdgeInsets.only(
-                          left: 16,
-                          right: 4,
-                        ),
-                        title: Text(rule.title),
-                        subtitle: Text(
-                          stoppedRuleIds.contains(rule.id)
-                              ? '${_ruleText(rule)} · 已停止'
-                              : _ruleText(rule),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '¥ ${Money(rule.amountCents)}',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                            LedgerPopupMenu<String>(
-                              key: ValueKey(
-                                'party-schedule-rule-menu-${rule.id}',
-                              ),
-                              tooltip: '排期规则操作',
-                              icon: const Icon(Icons.more_vert_rounded),
-                              iconSize: 18,
-                              padding: EdgeInsets.zero,
-                              onSelected: (action) => switch (action) {
-                                'edit' => onEditRule(rule),
-                                'stop' => onStopRule(rule),
-                                _ => onDeleteRule(rule),
-                              },
-                              itemBuilder: (_) => [
-                                const PopupMenuItem(
-                                  value: 'edit',
-                                  child: Text('编辑'),
-                                ),
-                                if (!stoppedRuleIds.contains(rule.id))
-                                  const PopupMenuItem(
-                                    value: 'stop',
-                                    child: Text('停止'),
-                                  ),
-                                const PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('删除'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        onTap: () => onEditRule(rule),
-                      ),
-                    ],
-                  ],
-                ),
-        ),
+                      ],
+                    ),
+                    onTap: () => onEditRule(rule),
+                  ),
+                ],
+              ],
+            ),
+          ),
       ],
     );
   }

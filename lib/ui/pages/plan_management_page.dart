@@ -14,7 +14,9 @@ import '../planning/recurrence_labels.dart';
 import '../theme/ledger_theme.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_help_tip.dart';
 import '../widgets/ledger_list_tile.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
@@ -468,16 +470,10 @@ class _PlanManagementViewState extends State<PlanManagementView>
         widget.bottomInset,
       ),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                income ? '预计到账的收入与攒钱目标' : '预算额度与支出目标',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
+        LedgerSectionHeader(
+          '计划列表',
+          actions: [
+            LedgerHelpTip(message: income ? '预计到账的收入与攒钱目标' : '预算额度与支出目标'),
             TextButton.icon(
               key: ValueKey('plan-add-${income ? 'income' : 'expense'}'),
               onPressed: () => _create(direction),
@@ -486,12 +482,9 @@ class _PlanManagementViewState extends State<PlanManagementView>
             ),
           ],
         ),
-        const SizedBox(height: 4),
         if (entries.isEmpty)
           LedgerEmptyHint(
-            income
-                ? '点「新建收入计划」记下预计到账的收入或攒钱目标。'
-                : '点「新建支出预算」设下预算额度或支出目标。',
+            income ? '点「新建收入计划」记下预计到账的收入或攒钱目标。' : '点「新建支出预算」设下预算额度或支出目标。',
           )
         else
           LedgerGlassCard(

@@ -8,9 +8,7 @@ import '../account_tracking_scope.dart';
 import '../../application/usecases/plan_budget.dart';
 import '../../application/usecases/plan_funding.dart';
 import '../../application/usecases/plan_saving.dart';
-import '../../domain/derive_plan_saving.dart';
 import '../../core/money.dart';
-import '../../domain/model/plan_saving.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan_funding.dart';
@@ -97,185 +95,6 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
     if (!ok || !mounted) return;
     setState(() {});
     widget.onChanged?.call();
-  }
-
-  /// 攒钱计划：已攒、每月攒、来源与攒钱流水。攒一笔在左下角的玻璃按钮里。
-  Widget _savingCard(ThemeData theme, PlanSemantics semantics, bool closed) {
-    final saved = widget.session.planSavingLedger.savedCentsOf(widget.nodeId);
-    final records = widget.session.planSavingLedger.recordsOf(widget.nodeId);
-    final sources = semantics.savingSourceBudgets;
-    final titles = {
-      for (final item in widget.session.planBudgetView.nodes)
-        item.id: item.title,
-    };
-    final txnsById = {
-      for (final txn in widget.session.view.txnsOf()) txn.id: txn,
-    };
-    final accountNames = {
-      for (final account in widget.session.view.accounts)
-        account.id: account.displayName,
-    };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const LedgerSectionHeader('攒钱进度'),
-        LedgerGlassCard(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '已攒 ¥ ${Money(saved)}',
-                  key: const ValueKey('plan-node-saved'),
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                if (semantics.periodicSaveCents case final monthly?) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    '每月攒 ¥ ${Money(monthly)}'
-                    '${semantics.savingAuto ? ' · 每月自动攒' : ''}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-                if (sources.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    '每月从 ${sources.entries.map((entry) => '「${titles[entry.key] ?? '计划'}」¥ ${Money(entry.value)}').join('、')} 占用',
-                    key: const ValueKey('plan-node-saving-sources'),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        LedgerSectionHeader(
-          '攒钱流水',
-          actions: [
-            Text(
-              '${records.length} 笔',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-        if (records.isEmpty)
-          const LedgerEmptyHint(
-            '攒一笔、关联收入流水或每月自动攒都会记在这里。',
-            key: ValueKey('plan-node-saving-records'),
-          )
-        else
-          LedgerGlassCard(
-            key: const ValueKey('plan-node-saving-records'),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final (index, record) in records.indexed)
-                    Padding(
-                      key: ValueKey('plan-saving-record-${record.id}'),
-                      padding: EdgeInsets.only(top: index == 0 ? 0 : 8),
-                      child: _savingRecordRow(
-                        theme,
-                        record,
-                        txnsById[record.ledgerTxnId],
-                        titles,
-                        accountNames,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  /// 攒钱流水展示真实的调拨流水或收入流水；没有关联流水的旧记录按存入明细展示。
-  Widget _savingRecordRow(
-    ThemeData theme,
-    PlanSavingRecord record,
-    Txn? txn,
-    Map<String, String> titles,
-    Map<String, String> accountNames,
-  ) {
-    final String title;
-    final String subtitle;
-    if (txn != null) {
-      title =
-          '${_date(txn.occurredAt)} · '
-          '${txn.flow == FlowKind.transfer ? '调拨' : '收入'} · '
-          '${txn.displayTitle}';
-      subtitle = [
-        if (txn.accountId != null && accountNames[txn.accountId] != null)
-          accountNames[txn.accountId]!,
-        if (record.note != null && record.note!.isNotEmpty) record.note!,
-      ].join(' · ');
-    } else {
-      title =
-          '${_date(record.occurredOn)} · '
-          '${_savingTriggerLabel(record.trigger)}';
-      subtitle = [
-        _savingSourceText(titles, record.source),
-        if (record.note != null && record.note!.isNotEmpty) record.note!,
-      ].join(' · ');
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: theme.textTheme.bodyMedium),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          '${record.isDeposit ? '+' : '−'}¥ ${Money(txn?.amountCents ?? record.amountCents)}',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ],
-    );
-  }
-
-  String _savingTriggerLabel(PlanSavingTrigger trigger) => switch (trigger) {
-    PlanSavingTrigger.auto => '自动攒',
-    PlanSavingTrigger.opening => '期初留存',
-    PlanSavingTrigger.manual => '手动',
-  };
-
-  /// 攒钱流水来源：从支出计划预算占用的，带上来源计划名称。
-  String _savingSourceText(
-    Map<String, String> titles,
-    PlanSavingSource source,
-  ) {
-    if (source.kind == PlanSavingSourceKind.budget) {
-      final refId = source.refId;
-      final title = refId == null ? null : titles[refId];
-      return title == null ? '支出预算（已结束）' : '从「$title」预算占用';
-    }
-    return planSavingSourceLabel(source);
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -421,6 +240,28 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
     ];
     final linkedTxns = PlanActualTxnQuery(session: widget.session)(node.id);
     final savingPlanNode = incomePlan && semantics?.usage == PlanUsage.goal;
+    final savedCents = savingPlanNode
+        ? widget.session.planSavingLedger.savedCentsOf(node.id)
+        : 0;
+    final savingTargetCents = savingPlanNode
+        ? (semantics?.goalTargetCents ?? node.amountCents)
+        : 0;
+    final summaryAmount = savingPlanNode ? savedCents : effectiveAmount;
+    final savingMonthly = semantics?.periodicSaveCents;
+    final savingSources =
+        semantics?.savingSourceBudgets ?? const <String, int>{};
+    final savingSourceNames = {
+      for (final item in widget.session.planBudgetView.nodes)
+        item.id: item.title,
+    };
+    final progressLabel = savingPlanNode
+        ? (savingTargetCents > 0
+              ? '¥ ${Money(savedCents)} / ¥ ${Money(savingTargetCents)}'
+              : '已攒 ¥ ${Money(savedCents)}')
+        : '¥ ${Money(settled)} / ¥ ${Money(effectiveAmount)}';
+    final progressRatio = savingPlanNode
+        ? (savingTargetCents > 0 ? savedCents / savingTargetCents : 0.0)
+        : (effectiveAmount > 0 ? settled / effectiveAmount : 0.0);
     final settleLabel = node.direction == PlanBudgetDirection.inflow
         ? (semantics?.usage == PlanUsage.budget && node.parentId == null
               ? '记一笔收入并归属'
@@ -510,30 +351,55 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    _periodLabel(node.period),
+                    savingPlanNode
+                        ? '已攒 · ${_periodLabel(node.period)}'
+                        : _periodLabel(node.period),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '¥ ${Money(effectiveAmount)}',
+                    '¥ ${Money(summaryAmount)}',
+                    key: savingPlanNode
+                        ? const ValueKey('plan-node-saved')
+                        : null,
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  // 进度的数字标签可点，直接看这笔计划的对应流水。
-                  LedgerProgressRow(
-                    key: const ValueKey('plan-node-progress'),
-                    label: '¥ ${Money(settled)} / ¥ ${Money(effectiveAmount)}',
-                    onLabelTap: _busy ? null : _openActualTransactions,
-                    child: LedgerRatioBar(
-                      ratio: effectiveAmount > 0
-                          ? settled / effectiveAmount
-                          : 0,
+                  if (!savingPlanNode || savingTargetCents > 0) ...[
+                    const SizedBox(height: 12),
+                    // 进度的数字标签可点，直接看这笔计划的对应流水。
+                    LedgerProgressRow(
+                      key: const ValueKey('plan-node-progress'),
+                      label: progressLabel,
+                      onLabelTap: _busy ? null : _openActualTransactions,
+                      child: LedgerRatioBar(ratio: progressRatio),
                     ),
-                  ),
+                  ],
+                  if (savingPlanNode) ...[
+                    if (savingMonthly case final monthly?) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '每月攒 ¥ ${Money(monthly)}'
+                        '${semantics?.savingAuto == true ? ' · 每月自动攒' : ''}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    if (savingSources.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '每月从 ${savingSources.entries.map((entry) => '「${savingSourceNames[entry.key] ?? '计划'}」¥ ${Money(entry.value)}').join('、')} 占用',
+                        key: const ValueKey('plan-node-saving-sources'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
                   if (incomePlan && paid > 0) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -565,11 +431,7 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
               ),
             ),
           ),
-          if (savingPlanNode) ...[
-            const SizedBox(height: 6),
-            _savingCard(theme, semantics!, closed),
-          ],
-          if (incomePlan) ...[
+          if (incomePlan && !savingPlanNode) ...[
             const SizedBox(height: 12),
             OutlinedButton.icon(
               key: const ValueKey('plan-actual-transactions'),
@@ -578,7 +440,14 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
               label: const Text('实际收支明细'),
             ),
           ],
-          if (!incomePlan) _linkedTransactionsSection(theme, linkedTxns),
+          if (!incomePlan || savingPlanNode)
+            _linkedTransactionsSection(
+              theme,
+              linkedTxns,
+              emptyHint: savingPlanNode
+                  ? '攒一笔、关联收入流水或每月自动攒后会出现在这里。'
+                  : '记一笔、关联已有流水或导入账单后会出现在这里。',
+            ),
           if (_accountTrackingEnabled || semantics?.counterpartyId != null) ...[
             const SizedBox(height: 12),
             LedgerGlassCard(
@@ -634,11 +503,24 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                           key: ValueKey('plan-node-child-${child.id}'),
                           contentPadding: EdgeInsets.zero,
                           title: Text(child.title),
-                          subtitle: Text(_periodLabel(child.period)),
+                          subtitle: Text(
+                            _periodLabel(child.period),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('¥ ${Money(child.amountCents)}'),
+                              Text(
+                                '¥ ${Money(child.amountCents)}',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
                               const SizedBox(width: 4),
                               const Icon(Icons.chevron_right, size: 18),
                             ],
@@ -651,44 +533,57 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
                 ),
               ),
           ],
-          LedgerSectionHeader(
-            '明细',
-            actions: [
-              if (!closed)
-                TextButton.icon(
-                  key: const ValueKey('plan-node-add-detail'),
-                  onPressed: _busy ? null : _addDetail,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('添加明细'),
-                ),
-            ],
-          ),
-          if (details.isEmpty)
-            const LedgerEmptyHint('明细是一笔待收或待支出，周期收支的每一期也算一笔。')
-          else
-            LedgerGlassCard(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    for (final (index, detail) in details.indexed) ...[
-                      if (index > 0) const Divider(height: 1),
-                      ListTile(
-                        key: ValueKey('plan-node-detail-${detail.id}'),
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(detail.title),
-                        subtitle: Text(
-                          '${_date(detail.period.start)} · '
-                          '待${detail.direction == PlanBudgetDirection.inflow ? '收' : '付'}',
+          if (!savingPlanNode) ...[
+            LedgerSectionHeader(
+              '明细',
+              actions: [
+                if (!closed)
+                  TextButton.icon(
+                    key: const ValueKey('plan-node-add-detail'),
+                    onPressed: _busy ? null : _addDetail,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('添加明细'),
+                  ),
+              ],
+            ),
+            if (details.isEmpty)
+              const LedgerEmptyHint('明细是一笔待收或待支出，周期收支的每一期也算一笔。')
+            else
+              LedgerGlassCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      for (final (index, detail) in details.indexed) ...[
+                        if (index > 0) const Divider(height: 1),
+                        ListTile(
+                          key: ValueKey('plan-node-detail-${detail.id}'),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(detail.title),
+                          subtitle: Text(
+                            '${_date(detail.period.start)} · '
+                            '待${detail.direction == PlanBudgetDirection.inflow ? '收' : '付'}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          trailing: Text(
+                            '¥ ${Money(detail.amountCents)}',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          onTap: () => _openChild(detail.id),
                         ),
-                        trailing: Text('¥ ${Money(detail.amountCents)}'),
-                        onTap: () => _openChild(detail.id),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
+          ],
         ],
       ),
     );
@@ -768,7 +663,11 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
 
   /// 支出预算 / 支出计划详情直接看关联流水：行样式与「实际收支明细」一致，
   /// 只预览最近几天，完整列表点「查看更多」。
-  Widget _linkedTransactionsSection(ThemeData theme, List<Txn> txns) {
+  Widget _linkedTransactionsSection(
+    ThemeData theme,
+    List<Txn> txns, {
+    required String emptyHint,
+  }) {
     final view = widget.session.view;
     final accountNames = {
       for (final account in view.accounts) account.id: account.displayName,
@@ -780,17 +679,18 @@ class _PlanNodeDetailPageState extends State<PlanNodeDetailPage> {
         LedgerSectionHeader(
           '关联流水',
           actions: [
-            TextButton(
-              key: const ValueKey('plan-actual-transactions'),
-              onPressed: _busy ? null : _openActualTransactions,
-              child: const Text('查看更多'),
-            ),
+            if (txns.isNotEmpty)
+              TextButton(
+                key: const ValueKey('plan-actual-transactions'),
+                onPressed: _busy ? null : _openActualTransactions,
+                child: const Text('查看更多'),
+              ),
           ],
         ),
         if (txns.isEmpty)
-          const LedgerEmptyHint(
-            '记一笔、关联已有流水或导入账单后会出现在这里。',
-            key: ValueKey('plan-node-linked-transactions'),
+          LedgerEmptyHint(
+            emptyHint,
+            key: const ValueKey('plan-node-linked-transactions'),
           )
         else
           LedgerGlassCard(

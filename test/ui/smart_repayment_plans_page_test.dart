@@ -76,7 +76,7 @@ void main() {
       MaterialApp(home: SmartRepaymentPlansPage(session: session)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('这里管理信用卡的消费归集与还款排期'), findsOneWidget);
+    expect(find.text('创建计划并设置账期后，可以关联不同信用卡，分别归集消费和记录还款。'), findsOneWidget);
 
     await ClaimAccountUseCase(session: session)(
       name: '招商银行信用卡(4444)',
@@ -98,7 +98,7 @@ void main() {
       find.byKey(const ValueKey('smart-repayment-archive-confirm')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('这里管理信用卡的消费归集与还款排期'), findsOneWidget);
+    expect(find.text('创建计划并设置账期后，可以关联不同信用卡，分别归集消费和记录还款。'), findsOneWidget);
   });
 
   testWidgets('新建计划可以关联已有信用卡并按账户归集', (tester) async {

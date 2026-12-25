@@ -15,8 +15,10 @@ import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
+import '../widgets/ledger_help_tip.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_page_shell.dart';
+import '../widgets/ledger_section_header.dart';
 import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/tab_swipe_physics.dart';
@@ -103,10 +105,9 @@ class _PartyManagementViewState extends State<PartyManagementView>
       builder: (dialogContext) => LedgerFormDialog(
         title: Text(title),
         confirmLabel: '保存',
-        onConfirm: () => Navigator.of(dialogContext).pop((
-          nameController.text.trim(),
-          noteController.text.trim(),
-        )),
+        onConfirm: () =>
+            Navigator.of(dialogContext)
+                .pop((nameController.text.trim(), noteController.text.trim())),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -154,11 +155,7 @@ class _PartyManagementViewState extends State<PartyManagementView>
       return;
     }
     await _run(
-      () => _parties.rename(
-        partyId: party.id,
-        name: input.$1,
-        note: input.$2,
-      ),
+      () => _parties.rename(partyId: party.id, name: input.$1, note: input.$2),
       '已改名为「${input.$1}」',
     );
   }
@@ -353,16 +350,10 @@ class _PartyManagementViewState extends State<PartyManagementView>
       ),
       children: [
         if (_busy) const LinearProgressIndicator(),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _hintText(direction),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
+        LedgerSectionHeader(
+          '对象列表',
+          actions: [
+            LedgerHelpTip(message: _hintText(direction)),
             TextButton.icon(
               key: const ValueKey('party-add'),
               onPressed: _busy ? null : _addParty,
@@ -371,7 +362,6 @@ class _PartyManagementViewState extends State<PartyManagementView>
             ),
           ],
         ),
-        const SizedBox(height: 4),
         if (positions.isEmpty && plans.isEmpty)
           LedgerEmptyHint(_emptyText(direction))
         else
@@ -406,9 +396,9 @@ class _PartyManagementViewState extends State<PartyManagementView>
             ),
           ),
         if (archivedParties.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          Text('已停用', style: theme.textTheme.titleSmall),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
+          const LedgerSectionHeader('已停用'),
+          const SizedBox(height: 2),
           LedgerGlassCard(
             child: Column(
               children: [

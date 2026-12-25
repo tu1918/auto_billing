@@ -41,9 +41,8 @@ Future<bool> showSavingDepositDialog(
     return true;
   } catch (error) {
     if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('攒一笔失败：$error')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('攒一笔失败：$error')));
     }
     return false;
   }
@@ -214,8 +213,7 @@ class _SavingDepositDialogState extends State<_SavingDepositDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '从自由资金或某个支出计划的预算里调一笔进攒钱计划；'
-            '会记一笔不计入收支的调拨流水。',
+            '记一笔不计入收支的调拨流水。',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -225,10 +223,7 @@ class _SavingDepositDialogState extends State<_SavingDepositDialog> {
             key: const ValueKey('saving-deposit-source'),
             initialValue: _sourceId,
             items: [
-              const LedgerSelectItem(
-                value: _freeFundsSource,
-                label: '自由资金',
-              ),
+              const LedgerSelectItem(value: _freeFundsSource, label: '自由资金'),
               for (final source in sources)
                 LedgerSelectItem(
                   value: source.node.id,

@@ -874,17 +874,16 @@ void main() {
     expect(transfer.affectsBalance, isFalse);
     expect(record.ledgerTxnId, transfer.id);
 
-    // 攒钱计划详情里看攒钱流水：展示真实的调拨流水。
+    // 攒钱计划详情里看关联流水：调拨流水与支出计划详情用同款流水行。
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('plan-node-saving-records')),
+      find.byKey(const ValueKey('plan-node-linked-transactions')),
       180,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    expect(find.text('攒钱流水'), findsOneWidget);
-    expect(find.textContaining('攒钱计划 · 随手攒'), findsOneWidget);
-    expect(find.textContaining('调拨'), findsOneWidget);
-    expect(find.textContaining('+¥ 200.00'), findsOneWidget);
+    expect(find.text('关联流水'), findsOneWidget);
+    expect(find.textContaining('随手攒'), findsWidgets);
+    expect(find.textContaining('¥ 200.00'), findsWidgets);
   });
 
   testWidgets('固定攒选一个来源计划并自动攒：直接占用该计划预算', (tester) async {
