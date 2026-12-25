@@ -419,7 +419,16 @@ int _carryBalanceFromPriorPeriods({
           period: cursor,
           version: version,
         );
-        final leftover = version.allocatedCents - spent;
+        // 垫付占用是冻结的额度，不是「没花的钱」：结转剩余必须一并扣掉，
+        // 否则同一笔垫付既占当期、又被当作未花额度结转走（双重计算）。
+        // 跨期回笼后 outstanding 下降、占用自然释放，是否回到本期由结转策略决定。
+        final occupied = _occupiedIn(
+          ledger: ledger,
+          planId: plan.id,
+          start: cursor.start,
+          end: cursor.end,
+        );
+        final leftover = version.allocatedCents - spent - occupied;
         if (policy == BudgetRolloverPolicy.carryBoth || leftover > 0) {
           carry += leftover;
         }
@@ -458,6 +467,24 @@ int _actualIn({
     if (effect > 0) actual += effect;
   }
   return actual;
+}
+
+/// 本期被垫付占用的额度（未结余额）。与 [advanceOccupationsIn] 同源：
+/// 只统计 `budgetId == planId`、发生在 [start, end) 内、非待还非取消的欠条。
+int _occupiedIn({
+  required LedgerView ledger,
+  required String planId,
+  required DateTime start,
+  required DateTime end,
+}) {
+  return occupiedCentsOf(
+    advanceOccupationsIn(
+      borrows: ledger.borrows,
+      planId: planId,
+      start: start,
+      endExclusive: end,
+    ),
+  );
 }
 
 bool _matchesCategory({
