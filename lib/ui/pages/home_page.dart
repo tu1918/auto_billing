@@ -1276,7 +1276,7 @@ class _HomePageState extends State<HomePage>
       await classifyTxnEntry(
         context,
         txn: txn,
-        tree: widget.session.view.categories,
+        view: widget.session.view,
         setFlow: (flow) => _setFlow(txn, flow),
         setCategory: (categoryId) => widget.editTxn(
           txnId: txn.id,

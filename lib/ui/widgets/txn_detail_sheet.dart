@@ -450,7 +450,7 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
     await classifyTxnEntry(
       context,
       txn: _txn,
-      tree: widget.view.categories,
+      view: widget.view,
       setFlow: _setFlow,
       setCategory: (categoryId) =>
           _setCategoryChoice(categoryId, clear: categoryId == null),

@@ -676,7 +676,7 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
     if (_saving) return;
     final choice = await showTxnClassificationChoice(
       context,
-      tree: _sheet.session.view.categories,
+      view: _sheet.session.view,
       initialFlow: editableFlowOf(_flow),
       initialCategoryId: _categoryId,
       showVariants: false,
