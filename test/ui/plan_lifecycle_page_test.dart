@@ -94,9 +94,15 @@ void main() {
     await stopRecurringActivity(session: session, ruleId: ruleId);
     await _pumpRules(tester, session, PlanRuleCategory.allocation);
 
-    await tester.tap(find.byKey(ValueKey('rule-menu-$ruleId')));
+    await tester.tap(find.byKey(ValueKey('rule-$ruleId')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
+    expect(
+      find.byKey(const ValueKey('recurring-rule-detail-page')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('recurring-rule-detail-delete')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
@@ -125,10 +131,15 @@ void main() {
 
     expect(find.textContaining('已封存'), findsOneWidget);
 
-    // 重新启用：已封存标记消失，节点恢复生效。
-    await tester.tap(find.byKey(ValueKey('rule-node-menu-$rootId')));
+    // 重新启用：进节点详情，在右上「更多操作」里重新启用。
+    await tester.tap(find.byKey(ValueKey('rule-node-$rootId')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('重新启用'));
+    expect(find.byKey(const ValueKey('plan-node-detail-page')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-node-reopen')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
     expect(
       session.planBudgetLifecycleOn(session.now).closedNodeIds.contains(rootId),
@@ -136,10 +147,12 @@ void main() {
     );
     expect(find.textContaining('已封存'), findsNothing);
 
-    // 删除：连同子项一起从列表消失。
-    await tester.tap(find.byKey(ValueKey('rule-node-menu-$rootId')));
+    // 删除：同样在节点详情的「更多操作」里。
+    await tester.tap(find.byKey(ValueKey('rule-node-$rootId')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('plan-node-delete')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();

@@ -3,9 +3,6 @@ import 'package:flutter/material.dart';
 import '../../application/session/ledger_session.dart';
 import '../adapters/planning_entry_plan_adapter.dart';
 import '../adapters/party_schedule_plan_adapter.dart';
-import '../adapters/plan_lifecycle_adapter.dart';
-import '../adapters/recurring_event_plan_adapter.dart';
-import '../../domain/rules/report.dart';
 import '../../application/usecases/advances.dart';
 import '../../application/usecases/delete_txn.dart';
 import '../../application/usecases/edit_txn.dart';
@@ -25,7 +22,6 @@ import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_section_header.dart';
 import '../widgets/advance_budget_picker.dart';
-import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../theme/page_themes.dart';
 import '../widgets/party_schedule_dialog.dart';
@@ -38,8 +34,9 @@ import '../widgets/txn_write_off.dart';
 import '../widgets/txn_edit_sheets.dart';
 import '../widgets/txn_month_section.dart';
 import '../widgets/transfer_mark_dialog.dart';
+import '../widgets/page_toolbar.dart';
 import 'plan_node_detail_page.dart';
-import 'recurring_event_editor_page.dart';
+import 'recurring_rule_detail_page.dart';
 
 /// 往来对象：像账户一样有自己的净头寸、记录与流水。
 /// 对象不分待收 / 待还，方向由名下欠条的净金额正负决定；
@@ -62,6 +59,9 @@ final class PartyDetailPage extends StatefulWidget {
 
 class _PartyDetailPageState extends State<PartyDetailPage> {
   bool _busy = false;
+
+  /// 当前对象名：重命名后本页标题与关联查询跟着改，不用退回列表再进。
+  late String _partyName = widget.partyName;
   final Set<DateTime> _collapsedMonths = {};
 
   AdvanceUseCase get _advances => AdvanceUseCase(session: widget.session);
@@ -86,7 +86,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
   /// 这个对象名下的全部欠条（含已结清，流水要保留历史）；
   /// 待收与待还都在同一条对象下。
   List<Borrow> _partyBorrows(LedgerView view) {
-    final name = widget.partyName.trim();
+    final name = _partyName.trim();
     return [
       for (final borrow in view.borrows)
         if ((borrow.isPayable || borrow.isExternalReceivable) &&
@@ -111,7 +111,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
       kind: defaultPayable ? OpenItemKind.payable : OpenItemKind.receivable,
       view: widget.session.view,
       now: widget.session.now,
-      initialParty: widget.partyName,
+      initialParty: _partyName,
       allowKindSwitch: true,
       budgetOptions: advanceBudgetOptions(widget.session),
     );
@@ -556,8 +556,88 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
     return (nodes: nodes, rules: rules, ruleNodeIds: ruleNodeIds);
   }
 
+  /// 当前对象自身的操作：重命名、停用 / 恢复、登记为对象。
+  Future<void> _runParty(Future<void> Function() action, String success) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+      if (!mounted) return;
+      _refresh();
+      _showMessage(success);
+    } catch (error) {
+      if (mounted) _showMessage('$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _renameParty() async {
+    final party = widget.session.view.parties.byName(_partyName);
+    if (party == null) return;
+    final nameController = TextEditingController(text: party.name);
+    final noteController = TextEditingController(text: party.note);
+    final input = await showLedgerDialog<(String, String)>(
+      context: context,
+      builder: (dialogContext) => LedgerFormDialog(
+        title: Text('重命名「${party.name}」'),
+        confirmLabel: '保存',
+        onConfirm: () => Navigator.of(dialogContext).pop((
+          nameController.text.trim(),
+          noteController.text.trim(),
+        )),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const ValueKey('party-name-field'),
+              controller: nameController,
+              autofocus: true,
+              maxLength: 20,
+              decoration: const InputDecoration(labelText: '对象名称'),
+            ),
+            TextField(
+              key: const ValueKey('party-note-field'),
+              controller: noteController,
+              maxLength: 40,
+              decoration: const InputDecoration(labelText: '备注（可选）'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (input == null || input.$1.isEmpty || !mounted) return;
+    if (input.$1 == party.name && input.$2 == party.note) return;
+    await _runParty(
+      () => PartyUseCase(
+        session: widget.session,
+      ).rename(partyId: party.id, name: input.$1, note: input.$2),
+      '已改名为「${input.$1}」',
+    );
+    if (!mounted) return;
+    setState(() => _partyName = input.$1);
+  }
+
+  Future<void> _registerParty() async {
+    await _runParty(
+      () => PartyUseCase(session: widget.session).add(_partyName),
+      '已登记对象「$_partyName」',
+    );
+  }
+
+  Future<void> _setArchivedParty(bool archived) async {
+    final party = widget.session.view.parties.byName(_partyName);
+    if (party == null) return;
+    await _runParty(
+      () => PartyUseCase(
+        session: widget.session,
+      ).setArchived(partyId: party.id, archived: archived),
+      archived ? '已停用「$_partyName」' : '已恢复「$_partyName」',
+    );
+  }
+
   Future<void> _addSchedule({required bool receivable}) async {
-    final party = widget.session.view.parties.byName(widget.partyName);
+    final party = widget.session.view.parties.byName(_partyName);
     if (party == null) {
       _showMessage('往来对象不存在，先记一笔往来再设排期');
       return;
@@ -602,69 +682,18 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _editScheduleRule(PlanRecurrenceRule rule) async {
-    final period = ReportPeriod.covering(
-      widget.session.now,
-      ReportPeriodUnit.month,
-    );
+  /// 点排期规则行进规则详情；编辑 / 停止 / 删除在详情页右上「更多操作」。
+  Future<void> _openScheduleRuleDetail(PlanRecurrenceRule rule) async {
     await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => RecurringEventEditorPage(
+        builder: (_) => RecurringRuleDetailPage(
           session: widget.session,
-          initialPeriod: period,
           ruleId: rule.id,
           onChanged: _refresh,
         ),
       ),
     );
     if (mounted) setState(() {});
-  }
-
-  Future<void> _stopScheduleRule(PlanRecurrenceRule rule) async {
-    await _runSchedule(
-      () => stopRecurringActivity(session: widget.session, ruleId: rule.id),
-    );
-  }
-
-  Future<void> _deleteScheduleRule(PlanRecurrenceRule rule) async {
-    if (!await _confirmScheduleDelete('删除这条排期规则？')) return;
-    await _runSchedule(
-      () => deleteRecurringActivity(session: widget.session, ruleId: rule.id),
-    );
-  }
-
-  Future<void> _deleteScheduleNode(PlanBudgetNode node) async {
-    if (!await _confirmScheduleDelete('删除这条排期？')) return;
-    await _runSchedule(
-      () => deletePlanNode(session: widget.session, nodeId: node.id),
-    );
-  }
-
-  Future<void> _runSchedule(Future<void> Function() action) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await action();
-      _refresh();
-    } catch (error) {
-      if (mounted) _showMessage('操作失败：$error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<bool> _confirmScheduleDelete(String title) async {
-    final confirmed = await showLedgerDialog<bool>(
-      context: context,
-      builder: (dialogContext) => LedgerFormDialog(
-        title: Text(title),
-        confirmLabel: '删除',
-        destructive: true,
-        onConfirm: () => Navigator.of(dialogContext).pop(true),
-        child: const Text('之后不再生成新期次；已经发生的流水不受影响。'),
-      ),
-    );
-    return confirmed == true;
   }
 
   /// 当前净头寸：正数对方欠我（待收），负数我欠对方（待还）。
@@ -682,7 +711,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
   @override
   Widget build(BuildContext context) {
     final view = widget.session.view;
-    final party = view.parties.byName(widget.partyName);
+    final party = view.parties.byName(_partyName);
     final borrows = _partyBorrows(view);
     final outstanding = [
       for (final borrow in borrows)
@@ -749,7 +778,45 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
     };
 
     return Scaffold(
-      appBar: LedgerAppBar(title: Text(widget.partyName)),
+      appBar: LedgerAppBar(
+        title: Text(_partyName),
+        actions: [
+          PageToolbar(
+            id: 'party-detail-toolbar',
+            pinned: const [],
+            menuActions: [
+              if (party == null)
+                PageToolMenuItem(
+                  key: const ValueKey('party-detail-register'),
+                  label: '登记为对象',
+                  icon: Icons.person_add_alt_1_outlined,
+                  enabled: !_busy,
+                  onTap: _registerParty,
+                )
+              else ...[
+                PageToolMenuItem(
+                  key: const ValueKey('party-detail-rename'),
+                  label: '重命名',
+                  icon: Icons.edit_outlined,
+                  enabled: !_busy,
+                  onTap: _renameParty,
+                ),
+                PageToolMenuItem(
+                  key: const ValueKey('party-detail-archive'),
+                  label: party.archived ? '恢复' : '停用',
+                  icon: party.archived
+                      ? Icons.restore_rounded
+                      : Icons.archive_outlined,
+                  destructive: !party.archived,
+                  enabled: !_busy,
+                  onTap: () => _setArchivedParty(!party.archived),
+                ),
+              ],
+            ],
+            onAction: (_) {},
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         key: const ValueKey('party-add'),
         onPressed: _busy ? null : _addOpenItem,
@@ -792,10 +859,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
                         ? null
                         : () => _addSchedule(receivable: scheduleReceivable),
                     onOpenNode: _openPlanNode,
-                    onEditRule: _editScheduleRule,
-                    onStopRule: _stopScheduleRule,
-                    onDeleteRule: _deleteScheduleRule,
-                    onDeleteNode: _deleteScheduleNode,
+                    onOpenRule: _openScheduleRuleDetail,
                   ),
                 ),
                 if (outstanding.isNotEmpty)
@@ -1103,10 +1167,7 @@ class _PartySchedules extends StatelessWidget {
     required this.settledNodeIds,
     required this.onAdd,
     required this.onOpenNode,
-    required this.onEditRule,
-    required this.onStopRule,
-    required this.onDeleteRule,
-    required this.onDeleteNode,
+    required this.onOpenRule,
   });
 
   final bool receivable;
@@ -1117,10 +1178,7 @@ class _PartySchedules extends StatelessWidget {
   final int unscheduledCents;
   final VoidCallback? onAdd;
   final ValueChanged<String> onOpenNode;
-  final ValueChanged<PlanRecurrenceRule> onEditRule;
-  final ValueChanged<PlanRecurrenceRule> onStopRule;
-  final ValueChanged<PlanRecurrenceRule> onDeleteRule;
-  final ValueChanged<PlanBudgetNode> onDeleteNode;
+  final ValueChanged<PlanRecurrenceRule> onOpenRule;
 
   String _day(DateTime value) =>
       '${value.year}-${value.month.toString().padLeft(2, '0')}-'
@@ -1207,31 +1265,12 @@ class _PartySchedules extends StatelessWidget {
                           ? '${_periodText(node)} · 已结清'
                           : _periodText(node),
                     ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '¥ ${Money(node.amountCents)}',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        LedgerPopupMenu<String>(
-                          key: ValueKey('party-schedule-node-menu-${node.id}'),
-                          tooltip: '排期操作',
-                          icon: const Icon(Icons.more_vert_rounded),
-                          iconSize: 18,
-                          padding: EdgeInsets.zero,
-                          onSelected: (action) => action == 'edit'
-                              ? onOpenNode(node.id)
-                              : onDeleteNode(node),
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'edit', child: Text('编辑')),
-                            PopupMenuItem(value: 'delete', child: Text('删除')),
-                          ],
-                        ),
-                      ],
+                    trailing: Text(
+                      '¥ ${Money(node.amountCents)}',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                     onTap: () => onOpenNode(node.id),
                   ),
@@ -1255,46 +1294,14 @@ class _PartySchedules extends StatelessWidget {
                           ? '${_ruleText(rule)} · 已停止'
                           : _ruleText(rule),
                     ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '¥ ${Money(rule.amountCents)}',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        LedgerPopupMenu<String>(
-                          key: ValueKey('party-schedule-rule-menu-${rule.id}'),
-                          tooltip: '排期规则操作',
-                          icon: const Icon(Icons.more_vert_rounded),
-                          iconSize: 18,
-                          padding: EdgeInsets.zero,
-                          onSelected: (action) => switch (action) {
-                            'edit' => onEditRule(rule),
-                            'stop' => onStopRule(rule),
-                            _ => onDeleteRule(rule),
-                          },
-                          itemBuilder: (_) => [
-                            const PopupMenuItem(
-                              value: 'edit',
-                              child: Text('编辑'),
-                            ),
-                            if (!stoppedRuleIds.contains(rule.id))
-                              const PopupMenuItem(
-                                value: 'stop',
-                                child: Text('停止'),
-                              ),
-                            const PopupMenuItem(
-                              value: 'delete',
-                              child: Text('删除'),
-                            ),
-                          ],
-                        ),
-                      ],
+                    trailing: Text(
+                      '¥ ${Money(rule.amountCents)}',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                    onTap: () => onEditRule(rule),
+                    onTap: () => onOpenRule(rule),
                   ),
                 ],
               ],

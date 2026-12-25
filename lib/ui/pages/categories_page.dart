@@ -7,11 +7,8 @@ import '../../domain/model/category.dart';
 import '../advance_labels.dart';
 import '../category_visuals.dart';
 import '../theme/ledger_theme.dart';
-import '../widgets/category_icon_picker.dart';
-import '../theme/page_themes.dart';
-import '../widgets/ledger_dropdown.dart';
+import '../widgets/category_form_dialog.dart';
 import '../widgets/ledger_empty_state.dart';
-import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_help_tip.dart';
 import '../widgets/ledger_list_tile.dart';
@@ -19,6 +16,7 @@ import '../widgets/ledger_section_header.dart';
 import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/tab_swipe_physics.dart';
+import 'category_detail_page.dart';
 
 /// 收支类型的类目树维护：支出 / 收入两个 tab，大类下挂小类。
 final class CategoriesPage extends StatefulWidget {
@@ -77,86 +75,9 @@ class _CategoriesPageState extends State<CategoriesPage>
   }
 
   /// 新增 / 改名共用的表单。新增时带图标选择；改名时只改名称。
-  Future<({String name, String? iconKey})?> _askCategory({
-    required String title,
-    required CategoryKind kind,
-    String initialName = '',
-    String? initialIconKey,
-    bool allowIcon = true,
-  }) {
-    final controller = TextEditingController(text: initialName);
-    var iconKey = initialIconKey;
-    return showLedgerDialog<({String name, String? iconKey})>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) {
-          final theme = Theme.of(dialogContext);
-          void submit() =>
-              Navigator.of(dialogContext)
-                  .pop((name: controller.text.trim(), iconKey: iconKey));
-          Future<void> pickIcon() async {
-            final choice = await showCategoryIconPicker(
-              dialogContext,
-              kind: kind,
-              name: controller.text,
-              selectedKey: iconKey,
-            );
-            if (choice == null || !dialogContext.mounted) return;
-            setDialogState(() => iconKey = choice.key);
-          }
-
-          return LedgerFormDialog(
-            title: Text(title),
-            confirmLabel: '保存',
-            onConfirm: submit,
-            child: Row(
-              children: [
-                if (allowIcon) ...[
-                  Tooltip(
-                    message: '选择图标',
-                    child: InkWell(
-                      key: const ValueKey('category-icon-pick'),
-                      borderRadius: context.ledgerShapes.circular(14),
-                      onTap: pickIcon,
-                      child: Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceContainerHigh,
-                          borderRadius: context.ledgerShapes.circular(14),
-                        ),
-                        child: categoryIconPreview(
-                          name: controller.text,
-                          kind: kind,
-                          iconKey: iconKey,
-                          size: 26,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: TextField(
-                    controller: controller,
-                    autofocus: true,
-                    maxLength: 12,
-                    decoration: const InputDecoration(labelText: '名称'),
-                    onChanged: (_) => setDialogState(() {}),
-                    onSubmitted: (_) => submit(),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   Future<void> _addRoot() async {
-    final result = await _askCategory(
+    final result = await showCategoryFormDialog(
+      context,
       title: '新增${categoryKindLabel(_kind)}大类',
       kind: _kind,
     );
@@ -171,79 +92,20 @@ class _CategoriesPageState extends State<CategoriesPage>
     );
   }
 
-  Future<void> _addChild(Category parent) async {
-    final result = await _askCategory(
-      title: '在「${parent.name}」下新增小类',
-      kind: parent.kind,
-    );
-    if (result == null || result.name.isEmpty || !mounted) return;
-    await _run(
-      () => _categories.addChild(
-        parentId: parent.id,
-        name: result.name,
-        iconKey: result.iconKey,
-      ),
-      '已新增小类「${result.name}」',
-    );
-  }
-
-  Future<void> _rename(Category category) async {
-    final result = await _askCategory(
-      title: '重命名「${category.name}」',
-      kind: category.kind,
-      initialName: category.name,
-      allowIcon: false,
-    );
-    if (result == null || result.name.isEmpty || result.name == category.name) {
-      return;
-    }
-    if (!mounted) return;
-    await _run(
-      () => _categories.rename(categoryId: category.id, name: result.name),
-      '已改名为「${result.name}」',
-    );
-  }
-
-  Future<void> _pickIcon(Category category) async {
-    final choice = await showCategoryIconPicker(
-      context,
-      kind: category.kind,
-      name: category.name,
-      selectedKey: category.iconKey,
-    );
-    if (choice == null || !mounted) return;
-    if (choice.key == category.iconKey) return;
-    if (choice.key == null) {
-      await _run(
-        () => _categories.setIcon(categoryId: category.id, iconKey: null),
-        '已恢复「${category.name}」的默认图标',
-      );
-      return;
-    }
-    await _run(
-      () => _categories.setIcon(categoryId: category.id, iconKey: choice.key),
-      '已更换「${category.name}」的图标',
-    );
-  }
-
-  Future<void> _setArchived(Category category, bool archived) async {
-    if (archived) {
-      final confirmed = await showLedgerDialog<bool>(
-        context: context,
-        builder: (dialogContext) => LedgerFormDialog(
-          title: const Text('停用类目？'),
-          confirmLabel: '停用',
-          onConfirm: () => Navigator.of(dialogContext).pop(true),
-          child: Text('「${category.name}」停用后不再出现在选择器里，历史流水继续显示原名。'),
+  /// 整行点进类目详情；新增小类 / 换图标 / 改名 / 停用都在详情页右上「更多操作」。
+  Future<void> _openCategory(String categoryId) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => CategoryDetailPage(
+          session: widget.session,
+          categoryId: categoryId,
+          onChanged: widget.onChanged,
         ),
-      );
-      if (confirmed != true || !mounted) return;
-    }
-    await _run(
-      () =>
-          _categories.setArchived(categoryId: category.id, archived: archived),
-      archived ? '已停用「${category.name}」' : '已恢复「${category.name}」',
+      ),
     );
+    if (!mounted) return;
+    setState(() {});
+    widget.onChanged?.call();
   }
 
   Widget _iconBadge(Category category, {double size = 36}) {
@@ -273,6 +135,7 @@ class _CategoriesPageState extends State<CategoriesPage>
       child: Column(
         children: [
           LedgerListTile(
+            key: ValueKey('category-row-${category.id}'),
             leading: _iconBadge(category),
             title: Row(
               children: [
@@ -287,38 +150,19 @@ class _CategoriesPageState extends State<CategoriesPage>
               children.isEmpty ? '没有小类' : '${children.length} 个小类',
               style: theme.textTheme.bodySmall,
             ),
-            trailing: LedgerPopupMenu<String>(
-              key: ValueKey('category-menu-${category.id}'),
-              onSelected: (value) {
-                switch (value) {
-                  case 'child':
-                    _addChild(category);
-                  case 'icon':
-                    _pickIcon(category);
-                  case 'rename':
-                    _rename(category);
-                  case 'archive':
-                    _setArchived(category, !archived);
-                }
-              },
-              itemBuilder: (context) => [
-                if (!archived)
-                  const PopupMenuItem(value: 'child', child: Text('新增小类')),
-                const PopupMenuItem(value: 'icon', child: Text('更换图标')),
-                if (!archived)
-                  const PopupMenuItem(value: 'rename', child: Text('改名')),
-                PopupMenuItem(
-                  value: 'archive',
-                  child: Text(archived ? '恢复' : '停用'),
-                ),
-              ],
+            trailing: Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: theme.colorScheme.onSurfaceVariant,
             ),
+            onTap: () => _openCategory(category.id),
           ),
           for (final child in children)
             Builder(
               builder: (context) {
                 final childArchived = tree.isArchived(child.id);
                 return LedgerListTile(
+                  key: ValueKey('category-row-${child.id}'),
                   contentPadding: const EdgeInsets.only(left: 16, right: 8),
                   dense: true,
                   leading: _iconBadge(child, size: 28),
@@ -331,28 +175,12 @@ class _CategoriesPageState extends State<CategoriesPage>
                       ],
                     ],
                   ),
-                  trailing: LedgerPopupMenu<String>(
-                    key: ValueKey('category-menu-${child.id}'),
-                    onSelected: (value) {
-                      switch (value) {
-                        case 'icon':
-                          _pickIcon(child);
-                        case 'rename':
-                          _rename(child);
-                        case 'archive':
-                          _setArchived(child, !childArchived);
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      const PopupMenuItem(value: 'icon', child: Text('更换图标')),
-                      if (!childArchived)
-                        const PopupMenuItem(value: 'rename', child: Text('改名')),
-                      PopupMenuItem(
-                        value: 'archive',
-                        child: Text(childArchived ? '恢复' : '停用'),
-                      ),
-                    ],
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
+                  onTap: () => _openCategory(child.id),
                 );
               },
             ),
@@ -408,14 +236,17 @@ class _CategoriesPageState extends State<CategoriesPage>
                 for (final (index, root) in archived.indexed) ...[
                   if (index > 0) const Divider(height: 1),
                   LedgerListTile(
+                    key: ValueKey('category-row-${root.id}'),
                     contentPadding: const EdgeInsets.only(left: 12, right: 8),
                     leading: _iconBadge(root, size: 28),
                     title: Text(root.name),
                     subtitle: const Text('恢复后重新出现在选择器里'),
-                    trailing: TextButton(
-                      onPressed: () => _setArchived(root, false),
-                      child: const Text('恢复'),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
+                    onTap: () => _openCategory(root.id),
                   ),
                 ],
               ],

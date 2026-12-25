@@ -154,7 +154,7 @@ void main() {
     expect(categoryEmojiOfKey(created.iconKey), '🦄');
   });
 
-  testWidgets('内置类目可以通过菜单更换图标并恢复默认', (tester) async {
+  testWidgets('内置类目可以通过详情页更多操作更换图标并恢复默认', (tester) async {
     final session = await _session();
 
     await tester.pumpWidget(
@@ -162,11 +162,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // 整行点进类目详情，更换图标收在右上角「更多操作」。
     await tester.tap(
-      find.byKey(const ValueKey('category-menu-cat:expense.food')),
+      find.byKey(const ValueKey('category-row-cat:expense.food')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('更换图标').last);
+    expect(find.byKey(const ValueKey('category-detail-page')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('category-detail-icon')));
     await tester.pumpAndSettle();
 
     final pet = find.byKey(const ValueKey('category-icon-option-pet'));
@@ -179,11 +184,9 @@ void main() {
     expect(food.iconKey, 'pet');
     expect(categoryIconOf(food), Icons.pets);
 
-    await tester.tap(
-      find.byKey(const ValueKey('category-menu-cat:expense.food')),
-    );
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('更换图标').last);
+    await tester.tap(find.byKey(const ValueKey('category-detail-icon')));
     await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('category-icon-option-default')),
@@ -193,6 +196,78 @@ void main() {
     food = session.view.categories.byId('cat:expense.food')!;
     expect(food.iconKey, isNull);
     expect(categoryIconOf(food), Icons.restaurant);
+  });
+
+  testWidgets('类目整行进详情，详情更多操作里新增小类、改名、停用与恢复', (tester) async {
+    final session = await _session();
+
+    await tester.pumpWidget(
+      MaterialApp(home: CategoriesPage(session: session)),
+    );
+    await tester.pumpAndSettle();
+
+    // 列表行只做预览：没有三点菜单，整行点进类目详情。
+    expect(
+      find.byKey(const ValueKey('category-menu-cat:expense.food')),
+      findsNothing,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('category-row-cat:expense.food')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('category-detail-page')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('category-detail-child-cat:expense.food.lunch')),
+      findsOneWidget,
+    );
+
+    // 新增小类
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('category-detail-add-child')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '夜宵');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+    expect(
+      session.view.categories
+          .childrenOf('cat:expense.food')
+          .any((category) => category.name == '夜宵'),
+      isTrue,
+    );
+    expect(find.text('夜宵'), findsWidgets);
+
+    // 改名
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('category-detail-rename')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '吃喝');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+    expect(session.view.categories.byId('cat:expense.food')!.name, '吃喝');
+    expect(find.text('吃喝'), findsWidgets);
+
+    // 停用 → 恢复
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('category-detail-archive')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '停用'));
+    await tester.pumpAndSettle();
+    expect(
+      session.view.categories.byId('cat:expense.food')!.archived,
+      isTrue,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('page-tool-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('category-detail-archive')));
+    await tester.pumpAndSettle();
+    expect(
+      session.view.categories.byId('cat:expense.food')!.archived,
+      isFalse,
+    );
   });
 
   testWidgets('emoji 类目图标在固定尺寸徽章里居中', (tester) async {
