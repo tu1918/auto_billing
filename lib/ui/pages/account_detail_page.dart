@@ -388,7 +388,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         await classifyTxnEntry(
           context,
           txn: txn,
-          tree: widget.session.view.categories,
+          view: widget.session.view,
           setFlow: (flow) => edit(txnId: txn.id, flow: flow),
           setCategory: (categoryId) => edit(
             txnId: txn.id,

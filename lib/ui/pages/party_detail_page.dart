@@ -331,7 +331,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
         await classifyTxnEntry(
           context,
           txn: txn,
-          tree: widget.session.view.categories,
+          view: widget.session.view,
           setFlow: (flow) => edit(txnId: txn.id, flow: flow),
           setCategory: (categoryId) => edit(
             txnId: txn.id,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
+import '../../domain/category_usage.dart';
 import '../../domain/model/category.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
@@ -116,7 +117,7 @@ enum TxnClassificationAction { applyFlow, receivable, payable, transfer }
 /// 分类弹层；详情弹层的大 icon 与流水行的主 icon 都打开它。
 Future<TxnClassificationChoice?> showTxnClassificationChoice(
   BuildContext context, {
-  required CategoryTree tree,
+  required LedgerView view,
   required FlowKind initialFlow,
   required String? initialCategoryId,
   bool showVariants = true,
@@ -127,7 +128,7 @@ Future<TxnClassificationChoice?> showTxnClassificationChoice(
     showDragHandle: true,
     isScrollControlled: true,
     builder: (_) => TxnClassificationSheet(
-      tree: tree,
+      view: view,
       initialFlow: initialFlow,
       initialCategoryId: initialCategoryId,
       showVariants: showVariants,
@@ -156,7 +157,7 @@ FlowKind editableFlowOf(FlowKind flow) => switch (flow) {
 Future<void> classifyTxnEntry(
   BuildContext context, {
   required Txn txn,
-  required CategoryTree tree,
+  required LedgerView view,
   required Future<void> Function(FlowKind flow) setFlow,
   required Future<void> Function(String? categoryId) setCategory,
   required Future<bool> Function() markTransfer,
@@ -165,7 +166,7 @@ Future<void> classifyTxnEntry(
 }) async {
   final choice = await showTxnClassificationChoice(
     context,
-    tree: tree,
+    view: view,
     initialFlow: editableFlowOf(txn.flow),
     initialCategoryId: txn.categoryId,
     allowTransfer: allowTransfer,
@@ -193,14 +194,14 @@ Future<void> classifyTxnEntry(
 class TxnClassificationSheet extends StatefulWidget {
   const TxnClassificationSheet({
     super.key,
-    required this.tree,
+    required this.view,
     required this.initialFlow,
     required this.initialCategoryId,
     this.showVariants = true,
     this.allowTransfer = true,
   });
 
-  final CategoryTree tree;
+  final LedgerView view;
   final FlowKind initialFlow;
   final String? initialCategoryId;
   final bool showVariants;
@@ -234,8 +235,9 @@ class _TxnClassificationSheetState extends State<TxnClassificationSheet> {
 
   String? _initialCategory() {
     if (_flow != FlowKind.expense && _flow != FlowKind.income) return null;
-    final node = widget.tree.byId(widget.initialCategoryId);
-    if (node == null || widget.tree.isArchived(node.id)) return null;
+    final tree = widget.view.categories;
+    final node = tree.byId(widget.initialCategoryId);
+    if (node == null || tree.isArchived(node.id)) return null;
     final kind = _flow == FlowKind.income
         ? CategoryKind.income
         : CategoryKind.expense;
@@ -285,6 +287,7 @@ class _TxnClassificationSheetState extends State<TxnClassificationSheet> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final kind = _categoryKind;
+    final tree = widget.view.categories;
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -336,10 +339,14 @@ class _TxnClassificationSheetState extends State<TxnClassificationSheet> {
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                   child: CategoryGrid(
-                    tree: widget.tree,
+                    tree: tree,
                     kind: kind,
                     selectedId: _categoryId,
                     onSelected: (id) => setState(() => _categoryId = id),
+                    frequentCategoryIds: frequentCategoryIdsOf(
+                      widget.view,
+                      kind: kind,
+                    ),
                   ),
                 ),
               ),
