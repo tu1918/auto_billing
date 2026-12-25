@@ -109,9 +109,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('category-icon-mode-emoji')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('category-emoji-option-🍔')),
-    );
+    await tester.tap(find.byKey(const ValueKey('category-emoji-option-🍔')));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
@@ -195,5 +193,35 @@ void main() {
     food = session.view.categories.byId('cat:expense.food')!;
     expect(food.iconKey, isNull);
     expect(categoryIconOf(food), Icons.restaurant);
+  });
+
+  testWidgets('emoji 类目图标在固定尺寸徽章里居中', (tester) async {
+    const category = Category(
+      id: 'cat:emoji',
+      name: '零食铺',
+      kind: CategoryKind.expense,
+      iconKey: 'emoji:🍔',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              key: const ValueKey('emoji-badge'),
+              width: 36,
+              height: 36,
+              child: categoryIconWidget(category, size: 36 * 0.52),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final emojiRect = tester.getRect(find.text('🍔'));
+    final badgeRect = tester.getRect(find.byKey(const ValueKey('emoji-badge')));
+    expect(emojiRect.width, lessThan(badgeRect.width));
+    expect(emojiRect.height, lessThan(badgeRect.height));
+    expect(emojiRect.center.dx, closeTo(badgeRect.center.dx, 0.5));
+    expect(emojiRect.center.dy, closeTo(badgeRect.center.dy, 0.5));
   });
 }
