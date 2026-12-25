@@ -48,11 +48,15 @@ Widget txnIconWidget(
 }) {
   final emoji = categoryEmojiOfKey(categories?.byId(txn.categoryId)?.iconKey);
   if (emoji != null) {
-    return Text(
-      emoji,
-      maxLines: 1,
-      textAlign: TextAlign.center,
-      style: TextStyle(fontSize: size, height: 1.1, color: color),
+    return Center(
+      widthFactor: 1,
+      heightFactor: 1,
+      child: Text(
+        emoji,
+        maxLines: 1,
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: size, height: 1.1, color: color),
+      ),
     );
   }
   return Icon(txnIconOf(txn, categories: categories), size: size, color: color);
