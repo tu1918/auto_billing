@@ -96,6 +96,7 @@ import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../theme/theme_edit_scope.dart';
 import '../widgets/theme_edit_tray.dart';
+import '../widgets/tray_tab_icon.dart';
 import '../account_tracking_scope.dart';
 import '../widgets/glass_effect.dart';
 import '../widgets/ledger_app_bar.dart';
@@ -323,6 +324,15 @@ class _HomePageState extends State<HomePage>
     behavior: GlassBarMinimizeBehavior.onScrollDown,
   );
 
+  /// 收入 / 分配 / 债务往来三枚托盘图标的激活动画进度。
+  static const _trayAnimatedPages = {
+    TrayPage.income,
+    TrayPage.allocation,
+    TrayPage.debts,
+  };
+  late final Map<TrayPage, AnimationController> _trayGlyphControllers;
+  int? _lastTrayTabIndex;
+
   /// 首页格的「记一笔」和普通按钮一样在松手时才触发。库对托盘页签的选中
   /// 回调有两种时机：慢按时按下就回调，快点则等抬手被识别成 tap 之后才回调。
   /// 这里记下按下 / 松手位置，两种时机都以「同一根手指在原地松手」为准。
@@ -486,6 +496,14 @@ class _HomePageState extends State<HomePage>
     };
     _tabs = TabController(length: _tabPageKinds.length, vsync: this);
     _tabs.addListener(_onTabChanged);
+    _trayGlyphControllers = {
+      for (final page in _trayAnimatedPages)
+        page: AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 1600),
+        ),
+    };
+    _lastTrayTabIndex = _tabs.index;
     widget.pageSwitchRequest?.addListener(_handlePageSwitchRequest);
     _captureSub = widget.capture?.reports.listen((report) {
       if (!mounted) return;
@@ -505,6 +523,10 @@ class _HomePageState extends State<HomePage>
   void _onTabChanged() {
     if (!mounted) return;
     if (_tabs.index < 0 || _tabs.index >= _tabPageKinds.length) return;
+    if (_lastTrayTabIndex != _tabs.index) {
+      _lastTrayTabIndex = _tabs.index;
+      _playTrayGlyphAnimation(_trayPages[_tabs.index]);
+    }
     final kind = _tabPageKinds[_tabs.index];
     // 换页签后列表处于明确位置，托盘先恢复完整导航。
     _trayMinimize.expand();
@@ -519,6 +541,17 @@ class _HomePageState extends State<HomePage>
       edit.page = kind;
     }
     setState(() {});
+  }
+
+  void _playTrayGlyphAnimation(TrayPage page) {
+    for (final entry in _trayGlyphControllers.entries) {
+      if (entry.key == page) {
+        entry.value.forward(from: 0);
+      } else {
+        entry.value.stop();
+        entry.value.value = 0;
+      }
+    }
   }
 
   void _handlePageSwitchRequest() {
@@ -633,6 +666,9 @@ class _HomePageState extends State<HomePage>
     }
     _trayFraction.dispose();
     _trayMinimize.dispose();
+    for (final controller in _trayGlyphControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -1921,7 +1957,9 @@ class _HomePageState extends State<HomePage>
       _trayPages = next;
       _tabPageKinds = nextKinds;
       _tabs = controller;
+      _lastTrayTabIndex = nextIndex;
     });
+    _playTrayGlyphAnimation(next[nextIndex]);
     // 旧控制器等这一帧用完了再释放，避免和正在构建的 TabBarView 抢。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       previous.removeListener(_onTabChanged);
@@ -3005,13 +3043,30 @@ class _HomePageState extends State<HomePage>
     final barBorderRadius = geometry.barHeight / 2;
 
     final homeActive = _trayPages[_tabs.index] == TrayPage.home;
+    Widget tabIcon(TrayPage page, String label, IconData icon, bool active) {
+      final progress = active
+          ? _trayGlyphControllers[page] ??
+                const AlwaysStoppedAnimation<double>(1)
+          : const AlwaysStoppedAnimation<double>(1);
+      return TrayTabIcon(
+        page: page,
+        label: label,
+        iconData: icon,
+        labelStyle: labelStyle,
+        progress: progress,
+      );
+    }
+
     GlassTab tab({
       required Key key,
+      required TrayPage page,
       required IconData icon,
       required String label,
+      required bool active,
     }) => GlassTab(
-      icon: KeyedSubtree(key: key, child: Icon(icon)),
-      label: label,
+      // 文字和图标放在同一颗 icon 里：托盘收起后库只画选中格的内容，
+      // 这样往中间收成短托盘时文字也一起保留。
+      icon: KeyedSubtree(key: key, child: tabIcon(page, label, icon, active)),
       semanticLabel: label,
     );
 
@@ -3021,9 +3076,8 @@ class _HomePageState extends State<HomePage>
     GlassTab homeActionTab() => GlassTab(
       icon: KeyedSubtree(
         key: const ValueKey('tray-tab-home'),
-        child: const Icon(Icons.add),
+        child: tabIcon(TrayPage.home, '记一笔', Icons.add, false),
       ),
-      label: '记一笔',
       semanticLabel: '记一笔',
     );
 
@@ -3093,14 +3147,18 @@ class _HomePageState extends State<HomePage>
             child: GlassTabBar.minimizable(
               key: const ValueKey('tray-control'),
               tabs: [
-                for (final page in _trayPages)
-                  if (page == TrayPage.home && homeActive)
+                for (var i = 0; i < _trayPages.length; i++)
+                  if (_trayPages[i] == TrayPage.home && homeActive)
                     homeActionTab()
                   else
                     tab(
-                      key: ValueKey('tray-tab-${_trayKeySuffix(page)}'),
-                      icon: _trayIcon(page),
-                      label: page.label,
+                      key: ValueKey(
+                        'tray-tab-${_trayKeySuffix(_trayPages[i])}',
+                      ),
+                      page: _trayPages[i],
+                      icon: _trayIcon(_trayPages[i]),
+                      label: _trayPages[i].label,
+                      active: i == _tabs.index,
                     ),
               ],
               selectedIndex: _tabs.index,
@@ -3134,8 +3192,10 @@ class _HomePageState extends State<HomePage>
               horizontalPadding: geometry.horizontalPadding,
               verticalPadding: geometry.verticalPadding,
               barHeight: geometry.barHeight,
-              // 收起态只剩选中页签圆钮（首页时是「记一笔」），与顶部工具同尺寸。
-              minimizedBarHeight: geometry.itemExtent,
+              // 收起态从两侧往中间收：居中保留选中格（图标 + 文字），
+              // 高度与展开态一致，不再缩成一颗小圆钮。
+              minimizedBarHeight: geometry.barHeight,
+              tabPillAnchor: GlassTabPillAnchor.center,
               barBorderRadius: barBorderRadius,
               iconSize: navStyle?.iconSize ?? 22 * scale,
               labelFontSize: context.ledgerType(navStyle?.fontSize ?? 10),
@@ -3862,17 +3922,16 @@ final class _PageTheme extends StatelessWidget {
   }
 }
 
-/// 底部托盘与流水搜索栏共用的几何。
+/// 底部托盘共用的几何。
 ///
-/// 搜索栏要在托盘上方、收起后的两枚圆钮之间、键盘上方三处对齐，这些内距
-/// 必须和托盘自己画出来的那份完全一致，所以只在这里算一次。
+/// 顶栏工具、搜索栏与托盘要对齐的内距必须和托盘自己画出来的那份完全一致，
+/// 所以只在这里算一次。
 final class _TrayGeometry {
   const _TrayGeometry({
     required this.bottomInset,
     required this.verticalPadding,
     required this.horizontalPadding,
     required this.barHeight,
-    required this.itemExtent,
   });
 
   /// 托盘外层底部内距（含安全区的那 1/4 呼吸位）。
@@ -3884,13 +3943,10 @@ final class _TrayGeometry {
   /// 玻璃条内部左右内距。
   final double horizontalPadding;
 
-  /// 展开态玻璃条高度。
+  /// 玻璃条高度；展开态与收起态保持一致。
   final double barHeight;
 
-  /// 收起态圆钮直径，也等于收起态玻璃条的高度。
-  final double itemExtent;
-
-  /// 展开态托盘整体高度（含外层底部内距）。
+  /// 托盘整体高度（含外层底部内距）。
   double get expandedHeight => bottomInset + barHeight + verticalPadding * 2;
 }
 
@@ -3908,6 +3964,5 @@ _TrayGeometry _trayGeometry(BuildContext context) {
     verticalPadding: verticalPadding * scale,
     horizontalPadding: 20 * scale,
     barHeight: barHeight,
-    itemExtent: PageToolbar.itemExtentOf(context),
   );
 }

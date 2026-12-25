@@ -50,6 +50,7 @@ import 'package:flowledger/ui/theme/theme_edit_scope.dart';
 import 'package:flowledger/ui/theme/theme_edit_session.dart';
 import 'package:flowledger/ui/widgets/background_preset_page.dart';
 import 'package:flowledger/ui/widgets/theme_edit_tray.dart';
+import 'package:flowledger/ui/widgets/tray_tab_icon.dart';
 import 'package:flowledger/ui/pages/home_page.dart';
 import 'package:flowledger/ui/pages/open_items_page.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
@@ -712,18 +713,56 @@ void main() {
     final controller = tray.minimizeController!;
     expect(controller.resolvedBehavior, GlassBarMinimizeBehavior.onScrollDown);
 
+    expect(tray.tabPillAnchor, GlassTabPillAnchor.center);
+    expect(tray.searchBarHeight, tray.barHeight);
+
     final control = find.byKey(const ValueKey('tray-control'));
     final expandedHeight = tester.getSize(control).height;
     controller.minimize();
     await tester.pumpAndSettle();
-    final minimizedHeight = tester.getSize(control).height;
-    expect(minimizedHeight, lessThan(expandedHeight));
-    // 收起态玻璃条高 44pt，与顶部工具同尺寸；外层另有上下各 8pt 内距。
-    expect(minimizedHeight, 60);
+    // 收起态往中间收，高度与展开态一致；选中格（图标 + 文字）一起保留。
+    expect(tester.getSize(control).height, expandedHeight);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tray-tab-home')),
+        matching: find.text('记一笔'),
+      ),
+      findsWidgets,
+    );
 
     controller.expand();
     await tester.pumpAndSettle();
     expect(tester.getSize(control).height, expandedHeight);
+  });
+
+  testWidgets('收入、分配、债务往来页签激活时播放图标动画', (tester) async {
+    final session = await sessionWith(sampleOps());
+    await pumpHome(tester, session);
+
+    double progressOf(TrayPage page) => tester
+        .widgetList<TrayTabIcon>(find.byType(TrayTabIcon))
+        .firstWhere((glyph) => glyph.page == page)
+        .progress
+        .value;
+
+    // 未激活时显示完整轮廓。
+    expect(progressOf(TrayPage.income), 1);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-income')).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(progressOf(TrayPage.income), greaterThan(0));
+    expect(progressOf(TrayPage.income), lessThan(1));
+    await tester.pumpAndSettle();
+    expect(progressOf(TrayPage.income), 1);
+
+    await tester.tap(find.byKey(const ValueKey('tray-tab-debts')).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(progressOf(TrayPage.debts), greaterThan(0));
+    expect(progressOf(TrayPage.debts), lessThan(1));
+    await tester.pumpAndSettle();
+    expect(progressOf(TrayPage.debts), 1);
   });
 
   testWidgets('首页搜索入口进入搜索页，输入关键词筛出对应流水', (tester) async {
@@ -877,10 +916,13 @@ void main() {
         .extension<LedgerColorRoles>()!
         .theme;
     Color selectedTabColor(Key key) {
-      final icon = find
-          .descendant(of: find.byKey(key), matching: find.byType(Icon))
+      final glyph = find
+          .descendant(
+            of: find.byKey(key),
+            matching: find.byType(TrayTabIcon),
+          )
           .last;
-      return IconTheme.of(tester.element(icon)).color!;
+      return IconTheme.of(tester.element(glyph)).color!;
     }
 
     expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
@@ -3323,8 +3365,13 @@ void main() {
     );
     expect(bar.barBorderRadius, bar.barHeight / 2);
     expect(bar.iconSize, 26);
-    expect(find.byIcon(Icons.pie_chart_outline), findsWidgets);
-    final icon = find.byIcon(Icons.pie_chart_outline).first;
+    expect(find.byType(TrayTabIcon), findsWidgets);
+    final icon = find
+        .descendant(
+          of: find.byKey(const ValueKey('tray-tab-allocation')),
+          matching: find.byType(TrayTabIcon),
+        )
+        .first;
     expect(IconTheme.of(tester.element(icon)).size, 26);
   });
   testWidgets('长按组件和空白不再进入外观编辑', (tester) async {
