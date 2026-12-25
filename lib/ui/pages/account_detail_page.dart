@@ -588,7 +588,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                       child: LedgerEmptyState(
                         compact: true,
                         icon: Icons.receipt_long_outlined,
-                        title: '这个账户还没有流水。',
+                        title: '这里显示这个账户的流水',
                         message: '导入账单或手动记一笔后会出现在这里。',
                         padding: EdgeInsets.all(20),
                       ),

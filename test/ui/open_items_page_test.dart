@@ -141,7 +141,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(session.view.borrows.every((borrow) => borrow.isSettled), isTrue);
-    expect(find.text('没有待收款项'), findsOneWidget);
+    expect(find.text('点「添加待收」登记对外垫付或借出的款项。'), findsOneWidget);
   });
 
   testWidgets('待收页可批量结束没有收回的垫付', (tester) async {
@@ -165,7 +165,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(session.view.borrows.single.cancelled, isTrue);
-    expect(find.text('没有待收款项'), findsOneWidget);
+    expect(find.text('点「添加待收」登记对外垫付或借出的款项。'), findsOneWidget);
   });
 
   testWidgets('待收页可以手动添加一笔借出', (tester) async {

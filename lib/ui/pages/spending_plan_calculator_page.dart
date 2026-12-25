@@ -167,7 +167,7 @@ class _SpendingPlanCalculatorPageState
           if (plans.isEmpty) ...[
             const SizedBox(height: 6),
             Text(
-              '还没有支出型计划，选不了计划额度；可先新建，或按全部资金算。',
+              '按计划额度算要先选一个支出预算；也可以按全部资金算，或新建支出预算。',
               key: const ValueKey('calculator-scope-empty'),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,

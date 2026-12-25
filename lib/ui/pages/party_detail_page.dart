@@ -831,7 +831,7 @@ class _PartyDetailPageState extends State<PartyDetailPage> {
                       child: LedgerEmptyState(
                         compact: true,
                         icon: Icons.receipt_long_outlined,
-                        title: '这个对象还没有流水。',
+                        title: '这里显示这个对象的往来流水',
                         message: '记一笔待收或待还后会出现在这里。',
                         padding: EdgeInsets.all(20),
                       ),
@@ -1181,20 +1181,15 @@ class _PartySchedules extends StatelessWidget {
           )
         else
           const SizedBox(height: 4),
-        LedgerGlassCard(
-          child: empty
-              ? Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    '还没有排期：记在对象名下的往来不自动生成计划，'
-                    '要排期就给它加一条规则，没日期就是未排期。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              : Column(
-                  children: [
+        if (empty)
+          const LedgerEmptyHint(
+            '记在对象名下的往来不自动生成计划，要排期就给它加一条规则，没日期就是未排期。',
+          )
+        else
+          LedgerGlassCard(
+            child: Column(
+
+                children: [
                     for (final (index, node) in nodes.indexed) ...[
                       if (index > 0)
                         Divider(

@@ -107,7 +107,7 @@ class _PasswordBookPageState extends State<PasswordBookPage> {
                       color: theme.colorScheme.outline,
                     ),
                     const SizedBox(height: 12),
-                    Text('还没有记录到解压码', style: theme.textTheme.titleMedium),
+                    Text('这里保存识别过的账单解压码', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 8),
                     Text(
                       '在微信 / 支付宝里点「码」悬浮球识别账单消息，或点右下角手动添加。',

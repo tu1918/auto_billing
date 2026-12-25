@@ -63,7 +63,7 @@ void main() {
     await tester.pumpWidget(host(passwordsWith(BillPasswordBook.empty())));
     await tester.pumpAndSettle();
 
-    expect(find.text('还没有记录到解压码'), findsOneWidget);
+    expect(find.text('这里保存识别过的账单解压码'), findsOneWidget);
   });
 
   testWidgets('修改一个码，列表与绑定都跟着变', (tester) async {

@@ -185,7 +185,7 @@ class _PlanActualTransactionsPageState
                       child: LedgerEmptyState(
                         compact: true,
                         icon: Icons.receipt_long_outlined,
-                        title: '这个计划还没有实际收支。',
+                        title: '这里显示这个计划关联的实际收支',
                         message: '记一笔、关联已有流水或导入账单后会出现在这里。',
                         padding: EdgeInsets.all(20),
                       ),

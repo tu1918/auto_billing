@@ -13,6 +13,7 @@ import '../../domain/model/smart_repayment_plan.dart';
 import '../../domain/model/tray_page.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_list_tile.dart';
 import '../widgets/ledger_page_shell.dart';
@@ -215,9 +216,9 @@ class _PartyManagementViewState extends State<PartyManagementView>
   };
 
   String _emptyText(PartyDirection direction) => switch (direction) {
-    PartyDirection.receivable => '还没有债权对象。',
-    PartyDirection.payable => '还没有债务对象。',
-    PartyDirection.settled => '没有两清或无往来的对象。',
+    PartyDirection.receivable => '新增对象并记一笔往来后会出现在这里。',
+    PartyDirection.payable => '新增对象并记一笔往来后会出现在这里。',
+    PartyDirection.settled => '往来两清后会归到这里。',
   };
 
   Widget _planTile(SmartRepaymentPlanProfile profile) {
@@ -372,17 +373,7 @@ class _PartyManagementViewState extends State<PartyManagementView>
         ),
         const SizedBox(height: 4),
         if (positions.isEmpty && plans.isEmpty)
-          LedgerGlassCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                _emptyText(direction),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          )
+          LedgerEmptyHint(_emptyText(direction))
         else
           LedgerGlassCard(
             child: Column(

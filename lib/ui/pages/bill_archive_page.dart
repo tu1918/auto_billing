@@ -128,7 +128,7 @@ class _BillArchivePageState extends State<BillArchivePage> {
                       color: theme.colorScheme.outline,
                     ),
                     const SizedBox(height: 12),
-                    Text('还没有导入历史', style: theme.textTheme.titleMedium),
+                    Text('这里记录每次账单导入的结果', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 8),
                     Text(
                       '解析成功的账单会带着解压码与流水明细出现在这里。',

@@ -16,6 +16,7 @@ import '../widgets/budget_entry_dialog.dart';
 import '../widgets/budget_pace_bar.dart';
 import '../widgets/budget_transfer_dialog.dart';
 import '../widgets/ledger_app_bar.dart';
+import '../widgets/ledger_empty_state.dart';
 import '../widgets/ledger_glass_card.dart';
 import '../widgets/ledger_dropdown.dart';
 import '../theme/page_themes.dart';
@@ -166,7 +167,6 @@ class _BudgetPageState extends State<BudgetPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final view = widget.session.budgetNow;
     final envelopes = [...view.envelopes]
       ..sort((a, b) {
@@ -209,17 +209,9 @@ class _BudgetPageState extends State<BudgetPage> {
             onForgive: _forgive,
           ),
           if (view.envelopes.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 20),
-              child: LedgerGlassCard(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Text(
-                    '还没有预算。先设置一个总预算或类目预算。',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ),
-              ),
+            const Padding(
+              padding: EdgeInsets.only(top: 20),
+              child: LedgerEmptyHint('先设置一个总预算或类目预算，额度会显示在这里。'),
             )
           else
             for (final (index, envelope) in envelopes.indexed)

@@ -546,7 +546,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 const SizedBox(height: 4),
                 Text(
                   _externalTotal == 0
-                      ? '没有对外垫付或借出'
+                      ? '登记对外垫付或借出后会在这里合计'
                       : '预计可收回 ¥ ${Money(_externalRecoverable)}'
                             '${_externalLoss > 0 ? ' · 预计损失 ¥ ${Money(_externalLoss)}' : ''}'
                             ' · 按预计可收回计入总资产',
@@ -568,7 +568,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
             ),
           ),
         ),
-        if (pending.isEmpty) _emptyState(theme, '没有待收款项'),
+        if (pending.isEmpty) _emptyState(theme, '点「添加待收」登记对外垫付或借出的款项。'),
         if (receivableParties.isNotEmpty) ...[
           const SizedBox(height: 20),
           _sectionHeader(theme, '对外待收', receivableParties.length, unit: '个对象'),
@@ -616,7 +616,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 const SizedBox(height: 4),
                 Text(
                   total == 0
-                      ? '没有待还款项'
+                      ? '登记借入或欠款后会在这里合计'
                       : _trackingAccounts
                       ? '账户欠款与对外借入，计入总负债'
                       : '对外借入，计入待还',
@@ -647,7 +647,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
             ),
           ),
         ),
-        if (empty) _emptyState(theme, '没有待还款项'),
+        if (empty) _emptyState(theme, '点「添加待还」登记借入或欠款。'),
         if (creditAccounts.isNotEmpty) ...[
           const SizedBox(height: 20),
           _sectionHeader(theme, '账户欠款', creditAccounts.length),
@@ -693,7 +693,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '往来两清或还没有未结欠条的对象；再记一笔往来后会回到待收或待还。',
+                  '往来两清或没有未结欠条的对象；再记一笔往来后会回到待收或待还。',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -702,7 +702,7 @@ class _OpenItemsPageState extends State<OpenItemsPage>
             ),
           ),
         ),
-        if (settled.isEmpty) _emptyState(theme, '没有无债对象'),
+        if (settled.isEmpty) _emptyState(theme, '往来结清后会归到这里。'),
         if (settled.isNotEmpty) ...[
           const SizedBox(height: 20),
           _sectionHeader(theme, '无债', settled.length, unit: '个对象'),

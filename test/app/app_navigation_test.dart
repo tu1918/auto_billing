@@ -314,7 +314,7 @@ void main() {
     expect(find.byTooltip('设置'), findsNothing);
     expect(find.byTooltip('账户与余额'), findsNothing);
     expect(find.byTooltip('流水'), findsNothing);
-    expect(find.text('还没有流水'), findsOneWidget);
+    expect(find.text('这里显示全部账单流水'), findsOneWidget);
 
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.theme?.colorScheme.primary, const Color(0xFF123E35));
@@ -370,7 +370,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-accounts')).first);
     await tester.pumpAndSettle();
-    expect(find.text('还没有账户'), findsOneWidget);
+    expect(find.text('这里管理账户与待收对象'), findsOneWidget);
   });
 
   testWidgets('导入页的已获取账单下面可以进入解压密码管理', (tester) async {
@@ -398,7 +398,7 @@ void main() {
     await tester.tap(find.text('解压密码'));
     await tester.pumpAndSettle();
 
-    expect(find.text('还没有记录到解压码'), findsOneWidget);
+    expect(find.text('这里保存识别过的账单解压码'), findsOneWidget);
     expect(find.text('添加'), findsOneWidget);
   });
 

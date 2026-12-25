@@ -238,7 +238,7 @@ class _PlanBudgetWorkspacePageState extends State<PlanBudgetWorkspacePage> {
           if (ordered.isEmpty)
             const Padding(
               padding: EdgeInsets.all(40),
-              child: Center(child: Text('还没有计划预算')),
+              child: Center(child: Text('计划预算会按父子层级列在这里')),
             ),
           for (final node in ordered)
             Card(
