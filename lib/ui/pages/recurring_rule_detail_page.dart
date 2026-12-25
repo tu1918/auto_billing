@@ -5,11 +5,13 @@ import '../../application/session/ledger_session.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan_budget.dart';
 import '../../domain/model/plan_recurrence.dart';
+import '../../domain/model/plan_semantics.dart';
 import '../../domain/plan_recurrence_schedule.dart';
 import '../../domain/rules/report.dart';
 import '../adapters/recurring_event_plan_adapter.dart';
 import '../planning/recurrence_labels.dart';
 import '../theme/brand_colors.dart';
+import '../theme/ledger_theme.dart';
 import '../theme/page_themes.dart';
 import '../widgets/ledger_form_dialog.dart';
 import '../widgets/ledger_glass_card.dart';
@@ -55,6 +57,9 @@ class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
 
   /// 「未开始」默认只加载最近一期，点「点击加载更多」再逐条放出来。
   int _upcomingVisible = 1;
+
+  /// 归属预算默认收起，点预算行展开它下面的子计划 / 明细。
+  bool _budgetExpanded = false;
 
   ReportPeriod get _period =>
       ReportPeriod.covering(widget.session.now, ReportPeriodUnit.month);
@@ -382,11 +387,7 @@ class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
             const SizedBox(height: 10),
             if (_budgetTitle(rule) case final title?) ...[
               const SizedBox(height: 8),
-              Text(
-                '归属预算：$title',
-                key: const ValueKey('recurring-rule-detail-budget'),
-                style: subtle,
-              ),
+              _budgetSection(theme, rule, title, subtle),
             ],
             Align(
               alignment: Alignment.centerRight,
@@ -407,6 +408,189 @@ class _RecurringRuleDetailPageState extends State<RecurringRuleDetailPage> {
         ),
       ),
     );
+  }
+
+  /// 归属预算这一块：点预算名展开 / 收起它下面的子计划与明细。
+  Widget _budgetSection(
+    ThemeData theme,
+    PlanRecurrenceRule rule,
+    String title,
+    TextStyle? subtle,
+  ) {
+    final budgetNode = _budgetNode(rule);
+    final children = budgetNode == null
+        ? const <({PlanBudgetNode node, int depth})>[]
+        : _budgetChildren(budgetNode.id);
+    final expandable = children.isNotEmpty;
+    final header = InkWell(
+      borderRadius: context.ledgerShapes.circular(8),
+      onTap: expandable
+          ? () => setState(() => _budgetExpanded = !_budgetExpanded)
+          : null,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '归属预算：$title',
+                key: const ValueKey('recurring-rule-detail-budget'),
+                style: subtle,
+              ),
+            ),
+            if (expandable)
+              Icon(
+                _budgetExpanded ? Icons.expand_less : Icons.expand_more,
+                key: const ValueKey('recurring-rule-detail-budget-toggle'),
+                size: 20,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!expandable || !_budgetExpanded) return header;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        for (final entry in children) _budgetChildRow(theme, entry),
+      ],
+    );
+  }
+
+  /// 归属预算当前这一期（没覆盖今天时取最近一期）对应的节点。
+  PlanBudgetNode? _budgetNode(PlanRecurrenceRule rule) {
+    final budgetId = rule.budgetId;
+    if (budgetId == null) return null;
+    final view = widget.session.planBudgetView;
+    final budgetRule = widget.session.planRecurrences.byId(budgetId);
+    if (budgetRule != null) {
+      final today = planBudgetDay(widget.session.now);
+      final occurrences = widget.session.planRecurrences.occurrencesOf(
+        budgetRule.id,
+      );
+      PlanRecurrenceOccurrence? chosen;
+      for (final occurrence in occurrences) {
+        if (occurrence.period.containsDay(today)) {
+          chosen = occurrence;
+          break;
+        }
+        if (occurrence.period.start.isAfter(today) &&
+            (chosen == null ||
+                occurrence.period.start.isBefore(chosen.period.start))) {
+          chosen = occurrence;
+        }
+      }
+      if (chosen == null && occurrences.isNotEmpty) {
+        chosen = occurrences.reduce(
+          (a, b) => a.period.start.isAfter(b.period.start) ? a : b,
+        );
+      }
+      return chosen == null ? null : view.byId(chosen.nodeId);
+    }
+    return view.byId(budgetId);
+  }
+
+  /// 归属预算下面的子计划 / 明细，按层级展开成带缩进的扁平列表。
+  List<({PlanBudgetNode node, int depth})> _budgetChildren(String rootId) {
+    final view = widget.session.planBudgetView;
+    final result = <({PlanBudgetNode node, int depth})>[];
+    final seen = <String>{rootId};
+    void walk(String parentId, int depth) {
+      final children = [
+        for (final child in view.childrenOf(parentId))
+          if (seen.add(child.id)) child,
+      ]..sort((a, b) {
+        final byStart = a.period.start.compareTo(b.period.start);
+        return byStart != 0 ? byStart : a.title.compareTo(b.title);
+      });
+      for (final child in children) {
+        result.add((node: child, depth: depth));
+        walk(child.id, depth + 1);
+      }
+    }
+
+    walk(rootId, 0);
+    return result;
+  }
+
+  Widget _budgetChildRow(
+    ThemeData theme,
+    ({PlanBudgetNode node, int depth}) entry,
+  ) {
+    final node = entry.node;
+    final usage = widget.session.planSemantics.of(node.id)?.usage;
+    final kind = switch (usage) {
+      PlanUsage.subPlan => '子计划',
+      PlanUsage.detail => '明细',
+      _ => null,
+    };
+    final meta = [?kind, _periodText(node.period)].join(' · ');
+    final metaStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return InkWell(
+      key: ValueKey('recurring-rule-detail-budget-child-${node.id}'),
+      borderRadius: context.ledgerShapes.circular(8),
+      onTap: () => _openNode(node.id),
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 12 + entry.depth * 14,
+          right: 2,
+          top: 4,
+          bottom: 4,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      node.title,
+                      style: theme.textTheme.bodyMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      meta,
+                      style: metaStyle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${node.direction == PlanBudgetDirection.inflow ? '+' : '-'}¥ ${Money(node.amountCents)}',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.chevron_right,
+                size: 16,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _periodText(PlanBudgetPeriod period) {
+    final start = _date(period.start);
+    final end = period.end;
+    return end == null ? '$start 起' : '$start – ${_date(end)}';
   }
 
   /// 规则归属的预算名；没归属或预算已删除时返回空。
