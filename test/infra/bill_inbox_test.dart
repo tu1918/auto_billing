@@ -2,13 +2,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/parser/registry.dart';
-import 'package:flowledger/infra/mail/file_bill_inbox.dart';
+import 'package:flowledger/infra/bill/file_bill_inbox.dart';
 import 'package:flowledger/ports/bill_inbox.dart';
-import 'package:flowledger/ports/mailbox.dart';
 
 final t0 = DateTime(2026, 11, 8, 12);
 
-MailAttachment attachment({String fileName = '京东交易流水.zip'}) => MailAttachment(
+BillAttachment attachment({String fileName = '京东交易流水.zip'}) => BillAttachment(
   messageId: 'INBOX/42',
   subject: '京东交易流水',
   receivedAt: t0,

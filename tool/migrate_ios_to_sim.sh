@@ -4,7 +4,7 @@
 # 迁移内容：`Library/Application Support/` 整个目录（ledger/op_log.jsonl 账本、
 # 账单归档、偏好、页面扩展、采集记录、诊断日志）和 `Library/Preferences/<bundle>.plist`。
 # 派生索引 projection.sqlite3* 不迁移，启动时由 App 从 op_log 自动重建。
-# 不迁移：钥匙串里的 IMAP 授权码（Keychain 不随容器搬，需要时在模拟器里重新填）。
+# 不迁移：系统钥匙串（Keychain 不随容器搬）。
 #
 # 用法：
 #   tool/migrate_ios_to_sim.sh                 # 迁移并启动模拟器里的 App + 截图

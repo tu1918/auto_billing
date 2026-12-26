@@ -10,23 +10,6 @@ import 'package:flowledger/domain/model/privacy.dart';
 import 'package:flowledger/infra/privacy/file_local_data.dart';
 import 'package:flowledger/infra/privacy/file_privacy_marker.dart';
 import 'package:flowledger/infra/store/sqlite_event_store.dart';
-import 'package:flowledger/ports/secure_store.dart';
-
-final class _MemorySecureStore implements SecureStore {
-  final Map<String, String> values = {};
-
-  @override
-  Future<String?> read(String key) async => values[key];
-
-  @override
-  Future<void> write(String key, String value) async => values[key] = value;
-
-  @override
-  Future<void> delete(String key) async => values.remove(key);
-
-  @override
-  Future<void> deleteAll() async => values.clear();
-}
 
 void main() {
   test('导出账本保留 op_log 原文，并清理旧导出', () async {
@@ -38,7 +21,6 @@ void main() {
 
     final data = FileLocalData(
       support: support,
-      secure: _MemorySecureStore(),
       clock: () => DateTime(2026, 11, 17, 9, 30, 5),
     );
     final path = await data.exportLedger();
@@ -72,7 +54,6 @@ void main() {
 
     final data = FileLocalData(
       support: support,
-      secure: _MemorySecureStore(),
       ledgerStore: store,
       clock: () => DateTime(2026, 12, 20, 9, 30, 5),
     );
@@ -97,14 +78,10 @@ void main() {
         .writeAsString('shm');
     await Directory('${support.path}/bills').create(recursive: true);
     await File('${support.path}/ui_prefs.json').writeAsString('{}');
-    final secure = _MemorySecureStore();
-    await secure.write('mail_settings', 'secret');
-
-    final data = FileLocalData(support: support, secure: secure);
+    final data = FileLocalData(support: support);
     await data.eraseAll();
 
     expect(await support.list().toList(), isEmpty);
-    expect(secure.values, isEmpty);
   });
 
   test('原生门禁标记写入同意版本与页面开关', () async {

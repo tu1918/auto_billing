@@ -125,10 +125,6 @@ class _PrivacyConsentPageState extends State<PrivacyConsentPage> {
                       text: '截图识别默认关闭，只对已登记的页面触发，图片只用于即时处理不保存本地',
                       style: body,
                     ),
-                    _Bullet(
-                      text: '邮箱导入只直连用户配置的 IMAP 服务器，授权码存系统加密保存',
-                      style: body,
-                    ),
                     _Bullet(text: '用户随时可撤回同意、导出账本或主动选择清除本机全部数据', style: body),
                     const SizedBox(height: 6),
                     Text(

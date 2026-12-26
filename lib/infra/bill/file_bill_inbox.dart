@@ -5,7 +5,6 @@ import 'package:crypto/crypto.dart';
 
 import '../../domain/parser/registry.dart';
 import '../../ports/bill_inbox.dart';
-import '../../ports/mailbox.dart';
 
 /// 把已获取的账单附件落在应用私有目录：
 /// `bills/<sha256>.bin` 保存原始压缩包，`bills/index.json` 保存状态。
@@ -81,7 +80,7 @@ final class FileBillInbox implements BillInbox {
 
   @override
   Future<InboxBill> save({
-    required MailAttachment attachment,
+    required BillAttachment attachment,
     required BillSource source,
     required DateTime fetchedAt,
   }) async {

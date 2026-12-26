@@ -30,7 +30,7 @@
 ├──────────────────────────────────────────────────────────┤
 │  Ports（仓储与外部能力接口）                                │  只声明，不实现
 ├──────────────────────────────────────────────────────────┤
-│  Infrastructure（SQLite、IMAP、WebDAV、Crypto、Channel）   │  实现 Ports
+│  Infrastructure（SQLite、文件、ZIP、Crypto、Channel）       │  实现 Ports
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -103,22 +103,8 @@ abstract interface class TxnNotifier {             // 识别到新流水时发�
   Future<bool> notifyNewTxns(int count);           // 只报条数，不带金额
 }
 
-abstract interface class MailboxSource {          // IMAP 收账单
-  Future<void> verify(MailAccount account);       // 连接与登录自检
-  Future<List<MailAttachment>> fetchBillAttachments({
-    required MailAccount account,
-    required DateTime since,                      // 搜索窗口
-  });
-}
-
 abstract interface class ExternalNavigator {      // 跳转微信/支付宝导出页
   Future<StepResult> runStep(NavStep step);       // 步骤由 Dart 下发，Kotlin 哑执行
-}
-
-abstract interface class SecureStore {            // 系统加密存储（凭据）
-  Future<String?> read(String key);
-  Future<void> write(String key, String value);
-  Future<void> delete(String key);
 }
 
 abstract interface class RemoteVault {            // 备份：WebDAV 或文件
@@ -414,7 +400,7 @@ test/
 - **被拒页面只留元数据**：密码页、历史列表页、聊天页等在 `PageGate` 就被挡住，只写 `capture.page_rejected`（包名、Activity、原因、节点数），**不写页面正文**；这条元数据随 `capture.log` 进诊断导出，正文不会。
 - **诊断日志不含通知/短信正文**：`NotificationWatcher` 与 `SmsWatcher` 只记长度、关键词、是否含金额与脱敏发送方；导出诊断前界面会告知可能包含页面文字样本。
 - **页面 OCR 不留像素**：截图只活在识别过程里，不写文件、不进诊断包；诊断只记成功与否、行数与字符数。识别出的行文本与无障碍节点文本同一条保留线（`RawCaptured.payload`，默认 30 天），入库前同样过验证码 / 卡号脱敏。
-- **凭据不进账本**：IMAP 密码、账单压缩包密码只存 `SecureStore`，不写 `op_log`，不进快照。
+- **凭据不进账本**：识别到的解压码只存本机偏好，账单压缩包密码只在这次解析时使用，不写 `op_log`，不进快照。
 - **保活确认只在本机**：自启动与最近任务锁定的「已确认时间」存在系统偏好设置里，不进账本、不进备份。
 - **导出与删除**：用户可导出全量（含证据），可一键清空；两个操作都必须明确告知后果。
 
@@ -426,7 +412,7 @@ test/
 | 单行解析失败 | 记 `ParseIssue` op，继续处理其余行 |
 | 整批不可信（坏行超阈值） | 不写本批数据，但写 `ImportBatchRecorded{rejected}`，让「被拒」这件事在账本里有痕迹 |
 | 版本冲突（并发写） | `AppendRejected`，用例重试一次后提示 |
-| 外部依赖失败（网盘、IMAP、权限被回收） | 局部降级，界面给原因与修复入口；`WatcherStatus` 与 `DeviceHealthStatus` 负责说清「为什么不工作」 |
+| 外部依赖失败（网盘、权限被回收） | 局部降级，界面给原因与修复入口；`WatcherStatus` 与 `DeviceHealthStatus` 负责说清「为什么不工作」 |
 | 证据损坏（哈希不符、op 无法解释） | 抛异常并停止写入，引导从备份恢复 |
 
 最后一行是硬要求：**账本宁可拒绝服务，也不能悄悄写错。**
@@ -435,7 +421,7 @@ test/
 
 - **Domain**：解析器 fixture（含格式不匹配的反向用例）；配对（真实链路 + 误配反例）；折叠 `replay == incremental`（随机 op 序列属性测试）；派生 `增量维护 == 全量重跑`（若做增量优化）。
 - **Application**：Fake 端口；验证事务边界、幂等（同账单导入两次不重复）、版本冲突重试、坏行阈值。
-- **Infrastructure**：DB 迁移、WebDAV/IMAP 对本地 fake、加解密往返、快照恢复。
+- **Infrastructure**：DB 迁移、ZIP 解压与加解密往返、快照恢复。
 - **Boundary**：守卫测试扫四层 import——`domain`/`ports` 禁一切外部；`application` 禁 `infra`、`ui`；`ui` 禁 `infra`、`domain/rules`；`infra` 之外禁止出现 platform channel 调用。**最可能退化的两条边是 `ui → infra` 和 `application → infra`**，只扫 domain 等于没扫。
 - **UI**：只测关键路径，不做像素级。
 
@@ -502,7 +488,7 @@ test/
 当前实现（`lib/app/bootstrap.dart`）：
 
 1. 打开仓储，`LedgerSession.load()` 重放 `op_log` 并派生视图（§6 的启动校验：快照与证据哈希校验尚未接入，目前每次启动全量重放）。
-2. 装配端口实现：`FileDiagnostics`、`FileStore`、IMAP 收信、`FlutterSecureStore`、`DeviceBridge`（Android 走通道，其他平台用 `UnsupportedDeviceBridge`）。
+2. 装配端口实现：`FileDiagnostics`、`FileStore`、`FileBillInbox`、`ZipBillUnpacker`、`DeviceBridge`（Android 走通道，其他平台用 `UnsupportedDeviceBridge`）。
 3. 注册采集来源：`notify`、`sms`、`page` 各一个 `BillingWatcher`，装进 `WatcherRegistry`，再交给 `CaptureEventsUseCase` 与 `CaptureRunner`。通知监听、短信广播与无障碍服务由系统拉起，通道上的 `start()` / `stop()` 只是显式开关。
 4. 首页出现时 `CaptureRunner.start()` 订阅落盘信号并立即补一次 drain；之后每次事件写入 `pending/` 都会唤醒一轮，20 秒定时器只作兜底（停留在设置页时从后台切回来也会立即补一次）。设置页按来源读 `WatcherStatus`：每个来源一行，已开启只显示状态图标，缺权限时给「去开启」并写清是哪个系统设置，同时显示待写入条数；页面来源的权限就是无障碍服务是否启用，不静默失败。
 5. 保活卡另行读 `DeviceHealthStatus`：无障碍与电池优化直接读系统状态；自启动与最近任务锁定只能记用户确认的时间（`openAutoStartSettings` 逐个尝试厂商入口，`keepalive.open_failed` 记录全部失败）。

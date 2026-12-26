@@ -4,17 +4,15 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/session/ledger_session.dart';
-import 'package:flowledger/application/usecases/import_from_mailbox.dart';
+import 'package:flowledger/application/usecases/bill_import.dart';
 import 'package:flowledger/application/usecases/import_local_bills.dart';
 import 'package:flowledger/core/clock.dart';
-import 'package:flowledger/core/mail_account.dart';
 import 'package:flowledger/domain/parser/registry.dart';
-import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
-import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
+import 'package:flowledger/infra/bill/memory_bill_inbox.dart';
+import 'package:flowledger/infra/bill/zip_bill_unpacker.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 import 'package:flowledger/ports/device_bridge.dart';
-import 'package:flowledger/ports/mailbox.dart';
 
 import '../ui/fake_device_bridge.dart';
 
@@ -32,17 +30,6 @@ final class _Ids implements IdGen {
   String newId() => 'id-${_next++}';
 }
 
-final class _NoMailbox implements MailboxSource {
-  @override
-  Future<void> verify(MailboxAccount account) async {}
-
-  @override
-  Future<MailboxScan> fetchBillAttachments({
-    required MailboxAccount account,
-    required DateTime since,
-  }) async => MailboxScan.empty;
-}
-
 void main() {
   test('分享队列导入成功后回执，原生副本不会重复出现在下一页', () async {
     final session = LedgerSession(
@@ -52,8 +39,7 @@ void main() {
       deviceId: 'test',
     );
     final inbox = MemoryBillInbox();
-    final importer = ImportFromMailboxUseCase(
-      mailbox: _NoMailbox(),
+    final importer = BillImportUseCase(
       unpacker: const ZipBillUnpacker(),
       inbox: inbox,
       session: session,
@@ -92,8 +78,7 @@ void main() {
       deviceId: 'test',
     );
     final inbox = MemoryBillInbox();
-    final importer = ImportFromMailboxUseCase(
-      mailbox: _NoMailbox(),
+    final importer = BillImportUseCase(
       unpacker: const ZipBillUnpacker(),
       inbox: inbox,
       session: session,

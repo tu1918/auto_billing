@@ -5,9 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/parser/registry.dart';
-import 'package:flowledger/domain/rules/mail_bill.dart';
-import 'package:flowledger/infra/mail/xlsx_to_csv.dart';
-import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
+import 'package:flowledger/domain/rules/bill_source.dart';
+import 'package:flowledger/infra/bill/xlsx_to_csv.dart';
+import 'package:flowledger/infra/bill/zip_bill_unpacker.dart';
 import 'package:flowledger/infra/text/text_decoder.dart';
 
 const _ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';

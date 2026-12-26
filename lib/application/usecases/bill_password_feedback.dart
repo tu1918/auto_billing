@@ -1,6 +1,6 @@
 import '../../domain/model/bill_password.dart';
 import '../../ports/bill_password_notifier.dart';
-import 'import_from_mailbox.dart';
+import 'bill_import.dart';
 
 /// 识别到新解压码后给用户一条看得懂的结果通知：
 /// 识别到哪几个码、自动导入了哪个压缩包、匹配了导入历史里的哪份账单。

@@ -6,6 +6,6 @@ abstract interface class LocalData {
   Future<String> exportLedger();
 
   /// 删除应用私有目录下的账本、采集队列、诊断、账单、适配文件与偏好，
-  /// 同时清空系统加密存储里的邮箱凭据。调用后应重启应用。
+  /// 调用后应重启应用。
   Future<void> eraseAll();
 }

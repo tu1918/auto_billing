@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:flowledger/infra/mail/zip_bill_unpacker.dart';
+import 'package:flowledger/infra/bill/zip_bill_unpacker.dart';
 import 'package:flowledger/ports/bill_unpacker.dart';
 
 import '../fixtures/synthetic_pdf.dart';

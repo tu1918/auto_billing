@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/application/usecases/bill_password_feedback.dart';
-import 'package:flowledger/application/usecases/import_from_mailbox.dart';
+import 'package:flowledger/application/usecases/bill_import.dart';
 import 'package:flowledger/domain/model/bill_password.dart';
 import 'package:flowledger/ports/bill_password_notifier.dart';
 

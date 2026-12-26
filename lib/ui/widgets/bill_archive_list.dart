@@ -5,29 +5,38 @@ import '../../application/usecases/bill_archive.dart';
 import '../../core/money.dart';
 import '../../domain/model/bill_archive.dart';
 import '../../domain/model/draft.dart';
-import '../ledger_reveal.dart';
-import '../widgets/source_badge.dart';
 import '../theme/ledger_theme.dart';
-import '../widgets/ledger_glass_card.dart';
-import '../widgets/ledger_list_tile.dart';
-import '../widgets/ledger_app_bar.dart';
-import '../widgets/ledger_dropdown.dart';
 import '../theme/page_themes.dart';
-import '../widgets/ledger_form_dialog.dart';
+import 'ledger_dropdown.dart';
+import 'ledger_form_dialog.dart';
+import 'ledger_list_tile.dart';
+import 'source_badge.dart';
 
-/// 导入历史：解析成功的账单带着当时的解压码与流水明细留档。
-/// 删除 / 清空只动归档记录，原始附件与已导入流水不受影响。
-final class BillArchivePage extends StatefulWidget {
-  const BillArchivePage({super.key, required this.archive});
+/// 导入历史列表：解析成功的账单按时间倒序留档，点开看新增 / 合并明细，
+/// 可以复制解压码、删除单条、清空，也能把这一批流水带回流水页对账。
+///
+/// 导入页直接内嵌这一块，标题与「清空」在卡片外面。
+final class BillArchiveList extends StatefulWidget {
+  const BillArchiveList({
+    super.key,
+    required this.archive,
+    this.onReveal,
+    this.onChanged,
+  });
 
   final BillArchive archive;
 
+  /// 去流水页对账 / 定位单笔；不传时明细里不出现定位按钮。
+  final void Function(Set<String> txnIds)? onReveal;
+
+  /// 删除记录后通知外面刷新（卡片外的「清空」按钮跟着变）。
+  final VoidCallback? onChanged;
+
   @override
-  State<BillArchivePage> createState() => _BillArchivePageState();
+  State<BillArchiveList> createState() => _BillArchiveListState();
 }
 
-class _BillArchivePageState extends State<BillArchivePage> {
-  late List<BillArchiveEntry> _entries = widget.archive.entries;
+class _BillArchiveListState extends State<BillArchiveList> {
   String? _expandedId;
 
   Future<void> _delete(BillArchiveEntry entry) async {
@@ -52,34 +61,9 @@ class _BillArchivePageState extends State<BillArchivePage> {
     }
     if (mounted) {
       setState(() {
-        _entries = widget.archive.entries;
         if (_expandedId == entry.id) _expandedId = null;
       });
-    }
-  }
-
-  Future<void> _clear() async {
-    final confirmed = await showLedgerDialog<bool>(
-      context: context,
-      builder: (context) => LedgerFormDialog(
-        title: const Text('清空导入历史？'),
-        confirmLabel: '清空',
-        onConfirm: () => Navigator.of(context).pop(true),
-        child: const Text('只清空导入历史，原始账单与已导入流水不受影响。'),
-      ),
-    );
-    if (confirmed != true) return;
-    try {
-      await widget.archive.clear();
-    } catch (error) {
-      if (mounted) _showMessage('清空失败：$error');
-      return;
-    }
-    if (mounted) {
-      setState(() {
-        _entries = widget.archive.entries;
-        _expandedId = null;
-      });
+      widget.onChanged?.call();
     }
   }
 
@@ -95,82 +79,55 @@ class _BillArchivePageState extends State<BillArchivePage> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// 把本批流水带回首页：关闭导入链路，让流水页定位到那一天并高亮。
-  void _reveal(Set<String> txnIds) {
-    if (txnIds.isEmpty) return;
-    Navigator.of(context).pop(LedgerReveal(txnIds: txnIds));
-  }
+  void _reveal(Set<String> txnIds) => widget.onReveal?.call(txnIds);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: LedgerAppBar(
-        title: const Text('导入历史'),
-        actions: [
-          IconButton(
-            tooltip: '清空',
-            onPressed: _entries.isEmpty ? null : _clear,
-            icon: const Icon(Icons.delete_sweep_outlined),
-          ),
-        ],
-      ),
-      body: _entries.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.inventory_2_outlined,
-                      size: 40,
-                      color: theme.colorScheme.outline,
-                    ),
-                    const SizedBox(height: 12),
-                    Text('这里记录每次账单导入的结果', style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    Text(
-                      '解析成功的账单会带着解压码与流水明细出现在这里。',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+    final entries = widget.archive.entries;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (entries.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+            child: Column(
               children: [
-                LedgerGlassCard(
-                  margin: EdgeInsets.zero,
-                  child: Column(
-                    children: [
-                      for (final entry in _entries)
-                        _ArchiveTile(
-                          entry: entry,
-                          expanded: _expandedId == entry.id,
-                          onToggle: () => setState(() {
-                            _expandedId = _expandedId == entry.id
-                                ? null
-                                : entry.id;
-                          }),
-                          onCopy: entry.password == null
-                              ? null
-                              : () => _copyPassword(entry),
-                          onDelete: () => _delete(entry),
-                          onReveal: _reveal,
-                        ),
-                    ],
-                  ),
+                Icon(
+                  Icons.inventory_2_outlined,
+                  size: 36,
+                  color: theme.colorScheme.outline,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
                 Text(
-                  '导入历史只记录文件名、解压码与流水明细；原始账单仍保存在本机。',
+                  '这里记录每次账单导入的结果',
+                  style: theme.textTheme.titleMedium,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '解析成功的账单会带着解压码与流水明细出现在这里。',
+                  textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall,
                 ),
               ],
             ),
+          )
+        else
+          for (final entry in entries)
+            _ArchiveTile(
+              entry: entry,
+              expanded: _expandedId == entry.id,
+              onToggle: () => setState(() {
+                _expandedId = _expandedId == entry.id ? null : entry.id;
+              }),
+              onCopy: entry.password == null
+                  ? null
+                  : () => _copyPassword(entry),
+              onDelete: () => _delete(entry),
+              onReveal: _reveal,
+            ),
+      ],
     );
   }
 }
