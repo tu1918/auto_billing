@@ -1,11 +1,11 @@
 import 'dart:io';
 
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/theme/image_palette.dart';
 import '../../domain/theme/theme_tokens.dart';
+import '../widgets/ledger_page_transitions.dart';
 import 'brand_colors.dart';
 
 abstract final class LedgerColors {
@@ -591,31 +591,9 @@ ThemeData _buildLedgerTheme(
       color: colors.primary,
       linearTrackColor: colors.primaryContainer,
     ),
-    pageTransitionsTheme:
-        components.pageTransitions == ThemePageTransitions.cupertino
-        ? const PageTransitionsTheme(
-            builders: {
-              TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-              TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-            },
-          )
-        : const PageTransitionsTheme(
-            builders: {
-              // Flutter 3.50 的 Android 默认转场会在新旧路由之间铺一层
-              // surface 色。透明后仍保留预测返回，同时让全局背景持续可见。
-              TargetPlatform.android: PredictiveBackPageTransitionsBuilder(
-                fallbackColor: Colors.transparent,
-              ),
-              TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-              TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-              TargetPlatform.windows: ZoomPageTransitionsBuilder(
-                backgroundColor: Colors.transparent,
-              ),
-              TargetPlatform.linux: ZoomPageTransitionsBuilder(
-                backgroundColor: Colors.transparent,
-              ),
-            },
-          ),
+    pageTransitionsTheme: ledgerPageTransitionsTheme(
+      cupertino: components.pageTransitions == ThemePageTransitions.cupertino,
+    ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((states) {
         return states.contains(WidgetState.selected)

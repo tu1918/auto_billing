@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/infra/theme/theme_extension_store.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
+import 'package:flowledger/ui/widgets/ledger_page_transitions.dart';
 
 const _asset = 'assets/themes/ios.json';
 
@@ -58,8 +59,11 @@ void main() {
     expect(theme.textTheme.bodySmall!.fontSize, 13);
     expect(theme.textTheme.labelLarge!.fontWeight, FontWeight.w500);
     expect(theme.appBarTheme.centerTitle, isTrue);
+    final androidTransition =
+        theme.pageTransitionsTheme.builders[TargetPlatform.android];
+    expect(androidTransition, isA<LedgerBackdropPageTransitionsBuilder>());
     expect(
-      theme.pageTransitionsTheme.builders[TargetPlatform.android],
+      (androidTransition! as LedgerBackdropPageTransitionsBuilder).inner,
       isA<CupertinoPageTransitionsBuilder>(),
     );
     expect(theme.cardTheme.elevation, 0);
