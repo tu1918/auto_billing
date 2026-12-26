@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/theme/theme_tokens.dart';
 import 'package:flowledger/ui/theme/ledger_theme.dart';
+import 'package:flowledger/ui/widgets/ledger_page_transitions.dart';
 
 const sample = '''
 {
@@ -234,8 +235,11 @@ void main() {
       button.padding!.resolve({}),
       const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
     );
+    final androidTransition =
+        theme.pageTransitionsTheme.builders[TargetPlatform.android];
+    expect(androidTransition, isA<LedgerBackdropPageTransitionsBuilder>());
     expect(
-      theme.pageTransitionsTheme.builders[TargetPlatform.android],
+      (androidTransition! as LedgerBackdropPageTransitionsBuilder).inner,
       isA<CupertinoPageTransitionsBuilder>(),
     );
 
