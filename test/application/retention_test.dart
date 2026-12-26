@@ -14,13 +14,12 @@ import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/model/op.dart';
 import 'package:flowledger/domain/parser/csv_result.dart';
 import 'package:flowledger/domain/parser/registry.dart';
-import 'package:flowledger/infra/mail/file_bill_inbox.dart';
-import 'package:flowledger/infra/mail/memory_bill_inbox.dart';
+import 'package:flowledger/infra/bill/file_bill_inbox.dart';
+import 'package:flowledger/infra/bill/memory_bill_inbox.dart';
 import 'package:flowledger/infra/store/file_store.dart';
 import 'package:flowledger/infra/store/sqlite_event_store.dart';
 import 'package:flowledger/ports/bill_inbox.dart';
 import 'package:flowledger/ports/ledger_store.dart';
-import 'package:flowledger/ports/mailbox.dart';
 
 final now = DateTime(2026, 12, 10, 12);
 
@@ -265,7 +264,7 @@ void main() {
     addTearDown(() => root.deleteSync(recursive: true));
     final inbox = FileBillInbox(directory: Directory('${root.path}/bills'));
     final oldBill = await inbox.save(
-      attachment: MailAttachment(
+      attachment: BillAttachment(
         messageId: 'm1',
         subject: '账单',
         receivedAt: now,
@@ -276,7 +275,7 @@ void main() {
       fetchedAt: now.subtract(const Duration(days: 20)),
     );
     final freshBill = await inbox.save(
-      attachment: MailAttachment(
+      attachment: BillAttachment(
         messageId: 'm2',
         subject: '账单',
         receivedAt: now,

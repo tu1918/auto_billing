@@ -7,8 +7,7 @@ import 'package:flowledger/domain/model/draft.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
 import 'package:flowledger/domain/parser/registry.dart';
 import 'package:flowledger/infra/store/file_bill_archive_store.dart';
-import 'package:flowledger/ui/ledger_reveal.dart';
-import 'package:flowledger/ui/pages/bill_archive_page.dart';
+import 'package:flowledger/ui/widgets/bill_archive_list.dart';
 
 final t0 = DateTime(2026, 11, 15, 21);
 
@@ -32,8 +31,14 @@ Future<BillArchive> archiveWith(List<BillArchiveEntry> entries) async {
   return archive;
 }
 
-Widget host(BillArchive archive) =>
-    MaterialApp(home: BillArchivePage(archive: archive));
+Widget host(BillArchive archive, {void Function(Set<String>)? onReveal}) =>
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: BillArchiveList(archive: archive, onReveal: onReveal),
+        ),
+      ),
+    );
 
 void main() {
   testWidgets('列出文件名、解压码与解析结果', (tester) async {
@@ -75,24 +80,6 @@ void main() {
     expect(archive.entries, hasLength(1));
     expect(find.text('微信支付账单.zip'), findsNothing);
     expect(find.text('支付宝账单.csv'), findsOneWidget);
-  });
-
-  testWidgets('清空后回到空态', (tester) async {
-    final archive = await archiveWith([
-      entry('a', '微信支付账单.zip', password: '123456'),
-      entry('b', '支付宝账单.csv'),
-    ]);
-
-    await tester.pumpWidget(host(archive));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byTooltip('清空'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '清空'));
-    await tester.pumpAndSettle();
-
-    expect(archive.entries, isEmpty);
-    expect(find.text('这里记录每次账单导入的结果'), findsOneWidget);
   });
 
   testWidgets('点击记录展开新增明细，合并明细默认收起', (tester) async {
@@ -166,19 +153,16 @@ void main() {
     expect(find.textContaining('只保留了笔数'), findsNWidgets(2));
   });
 
-  testWidgets('没有归档时清空按钮不可用', (tester) async {
+  testWidgets('没有归档时只给空态说明', (tester) async {
     final archive = await archiveWith([]);
 
     await tester.pumpWidget(host(archive));
     await tester.pumpAndSettle();
 
-    expect(
-      tester.widget<IconButton>(find.byType(IconButton)).onPressed,
-      isNull,
-    );
+    expect(find.text('这里记录每次账单导入的结果'), findsOneWidget);
   });
 
-  testWidgets('去对账把本批新增流水带回上一页，合并行说明保留的是哪一条', (tester) async {
+  testWidgets('去对账把本批新增流水交回上层，合并行说明保留的是哪一条', (tester) async {
     final archive = await archiveWith([
       BillArchiveEntry(
         id: 'a',
@@ -220,28 +204,8 @@ void main() {
       ),
     ]);
 
-    LedgerReveal? result;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: Center(
-              child: TextButton(
-                onPressed: () async {
-                  result = await Navigator.of(context).push<LedgerReveal>(
-                    MaterialPageRoute<LedgerReveal>(
-                      builder: (_) => BillArchivePage(archive: archive),
-                    ),
-                  );
-                },
-                child: const Text('打开导入历史'),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('打开导入历史'));
+    Set<String>? revealed;
+    await tester.pumpWidget(host(archive, onReveal: (ids) => revealed = ids));
     await tester.pumpAndSettle();
     await tester.tap(find.text('微信支付账单.zip'));
     await tester.pumpAndSettle();
@@ -253,9 +217,7 @@ void main() {
     await tester.tap(find.text('去流水页对账 2 笔'));
     await tester.pumpAndSettle();
 
-    expect(result, isNotNull);
-    expect(result!.txnIds, {'txn:raw:x:1', 'txn:raw:x:2'});
-    expect(find.text('导入历史'), findsNothing);
+    expect(revealed, {'txn:raw:x:1', 'txn:raw:x:2'});
   });
 
   testWidgets('单条明细可以只定位自己', (tester) async {
@@ -290,28 +252,8 @@ void main() {
       ),
     ]);
 
-    LedgerReveal? result;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: Center(
-              child: TextButton(
-                onPressed: () async {
-                  result = await Navigator.of(context).push<LedgerReveal>(
-                    MaterialPageRoute<LedgerReveal>(
-                      builder: (_) => BillArchivePage(archive: archive),
-                    ),
-                  );
-                },
-                child: const Text('打开导入历史'),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('打开导入历史'));
+    Set<String>? revealed;
+    await tester.pumpWidget(host(archive, onReveal: (ids) => revealed = ids));
     await tester.pumpAndSettle();
     await tester.tap(find.text('微信支付账单.zip'));
     await tester.pumpAndSettle();
@@ -319,7 +261,6 @@ void main() {
     await tester.tap(find.byTooltip('在流水页定位').first);
     await tester.pumpAndSettle();
 
-    expect(result, isNotNull);
-    expect(result!.txnIds, {'txn:raw:x:1'});
+    expect(revealed, {'txn:raw:x:1'});
   });
 }

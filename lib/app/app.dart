@@ -241,12 +241,8 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
     final reveal = await Navigator.of(context).push<LedgerReveal>(
       MaterialPageRoute<LedgerReveal>(
         builder: (_) => ImportPage(
-          settings: data.mailSettings,
-          importer: data.mailImport,
-          prefs: data.uiPrefs,
-          passwordBall: data.passwordBall,
+          importer: data.billImport,
           archive: data.billArchive,
-          billPasswords: data.billPasswords,
           capture: data.captureRunner,
           localBills: data.localBillsImport,
         ),

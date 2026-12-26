@@ -1,5 +1,22 @@
 import '../domain/parser/registry.dart';
-import 'mailbox.dart';
+
+/// 一份待收进账单收件箱的账单文件。账单文件很小，直接放在内存里，不落临时文件。
+final class BillAttachment {
+  const BillAttachment({
+    required this.messageId,
+    required this.subject,
+    required this.receivedAt,
+    required this.fileName,
+    required this.bytes,
+  });
+
+  /// 账单文件的去重标识：本地文件用内容哈希，例如 `local:<sha256>`。
+  final String messageId;
+  final String subject;
+  final DateTime receivedAt;
+  final String fileName;
+  final List<int> bytes;
+}
 
 /// 已收取、等待用户填解压码的账单文件。解析状态单独保存，
 /// 这样关掉页面再回来还能继续处理，不会被重新下载覆盖。
@@ -146,7 +163,7 @@ abstract interface class BillInbox {
 
   /// 已存在同一封邮件里的同名附件时直接返回旧记录，不覆盖。
   Future<InboxBill> save({
-    required MailAttachment attachment,
+    required BillAttachment attachment,
     required BillSource source,
     required DateTime fetchedAt,
   });

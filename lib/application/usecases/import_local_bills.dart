@@ -1,5 +1,5 @@
 import '../../ports/device_bridge.dart';
-import 'import_from_mailbox.dart';
+import 'bill_import.dart';
 
 /// 用户可见的本地账单导入结果，合并分享队列与文件选择器两种来源。
 final class LocalBillImportReport {
@@ -52,7 +52,7 @@ final class ImportLocalBillsUseCase {
   ImportLocalBillsUseCase({required this.device, required this.importer});
 
   final DeviceBridge device;
-  final ImportFromMailboxUseCase importer;
+  final BillImportUseCase importer;
 
   Future<LocalBillImportReport>? _syncing;
 

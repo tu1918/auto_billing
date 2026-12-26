@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flowledger/domain/parser/registry.dart';
-import 'package:flowledger/domain/rules/mail_bill.dart';
+import 'package:flowledger/domain/rules/bill_source.dart';
 
 void main() {
   test('识别微信与支付宝账单附件', () {
@@ -68,7 +68,7 @@ void main() {
     );
   });
 
-  test('抖音账单停用期间附件不识别、邮件也不当候选', () {
+  test('抖音账单停用期间附件不识别', () {
     expect(
       billSourceOfAttachment('dy_202611081930340510073666374128477.zip'),
       isNull,
@@ -77,26 +77,6 @@ void main() {
     expect(
       billSourceOfAttachment('attachment.pdf', subject: '抖音支付账单'),
       isNull,
-    );
-    expect(
-      looksLikeBillMail(
-        subject: '抖音支付交易记录',
-        from: 'douyinpay@douyin.com',
-      ),
-      isFalse,
-    );
-    expect(looksLikeBillMail(subject: '【抖音】你申请的交易记录已生成'), isFalse);
-    expect(
-      looksLikeBillMail(subject: '付款成功', from: 'service@douyin.com'),
-      isFalse,
-    );
-  });
-
-  test('普通邮件不会被当成账单候选', () {
-    expect(looksLikeBillMail(subject: '周末一起吃饭'), isFalse);
-    expect(
-      looksLikeBillMail(subject: 'Newsletter', from: 'news@example.com'),
-      isFalse,
     );
   });
 

@@ -73,7 +73,7 @@ class _DataManagementSettingsPageState
       builder: (context) => AlertDialog(
         title: const Text('清除本机全部数据？'),
         content: const Text(
-          '会删除账本、采集队列、账单附件、诊断、页面适配、偏好与邮箱凭据，且无法恢复。'
+          '会删除账本、采集队列、账单附件、诊断、页面适配与偏好，且无法恢复。'
           '应用会重启并重新进入首次同意页。',
         ),
         actions: [

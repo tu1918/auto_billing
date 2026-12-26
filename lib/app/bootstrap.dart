@@ -24,7 +24,7 @@ import '../application/usecases/capture_events.dart';
 import '../application/usecases/claim_account.dart';
 import '../application/usecases/delete_txn.dart';
 import '../application/usecases/edit_txn.dart';
-import '../application/usecases/import_from_mailbox.dart';
+import '../application/usecases/bill_import.dart';
 import '../application/usecases/import_local_bills.dart';
 import '../application/usecases/link_paths.dart';
 import '../application/usecases/page_extensions.dart';
@@ -32,7 +32,6 @@ import '../application/usecases/plan_migration.dart';
 import '../application/usecases/replay_parses.dart';
 import '../application/usecases/retention.dart';
 import '../application/usecases/theme_extensions.dart';
-import '../application/usecases/mail_settings.dart';
 import '../application/usecases/merge_accounts.dart';
 import '../application/usecases/merge_txns.dart';
 import '../application/usecases/ui_prefs.dart';
@@ -57,9 +56,8 @@ import '../infra/device/ios_device_bridge.dart';
 import '../infra/device/unsupported_device_bridge.dart';
 import '../infra/diag/file_diagnostics.dart';
 import '../infra/diag/capture_trace.dart';
-import '../infra/mail/file_bill_inbox.dart';
-import '../infra/mail/imap_mailbox_source.dart';
-import '../infra/mail/zip_bill_unpacker.dart';
+import '../infra/bill/file_bill_inbox.dart';
+import '../infra/bill/zip_bill_unpacker.dart';
 import '../infra/notify/android_bill_password_notifier.dart';
 import '../infra/notify/android_txn_notifier.dart';
 import '../infra/notify/app_notice_center.dart';
@@ -71,7 +69,6 @@ import '../infra/notify/unsupported_txn_notifier.dart';
 import '../infra/parser/page_extension_store.dart';
 import '../infra/privacy/file_local_data.dart';
 import '../infra/privacy/file_privacy_marker.dart';
-import '../infra/secure/flutter_secure_store.dart';
 import '../infra/store/account_prefs_store.dart';
 import '../infra/store/file_bill_archive_store.dart';
 import '../infra/store/file_bill_password_store.dart';
@@ -96,8 +93,7 @@ final class BootData {
     required this.session,
     required this.dataDirectory,
     required this.diagnostics,
-    required this.mailSettings,
-    required this.mailImport,
+    required this.billImport,
     required this.localBillsImport,
     required this.claimAccount,
     required this.accountPrefs,
@@ -125,8 +121,7 @@ final class BootData {
   final LedgerSession session;
   final Directory dataDirectory;
   final Diagnostics diagnostics;
-  final MailSettingsUseCase mailSettings;
-  final ImportFromMailboxUseCase mailImport;
+  final BillImportUseCase billImport;
   final ImportLocalBillsUseCase localBillsImport;
   final ClaimAccountUseCase claimAccount;
   final AccountPrefsUseCase accountPrefs;
@@ -184,7 +179,6 @@ Future<BootData> bootstrap() async {
     );
     final projectionStore = storage.projectionStore;
     final accountPrefsStore = FileAccountPrefsStore(directory: support);
-    final secure = FlutterSecureStore();
     final uiPrefs = UiPrefsUseCase(
       store: FileUiPrefsStore(directory: support),
       privacyMarker: FilePrivacyMarker(
@@ -383,12 +377,10 @@ Future<BootData> bootstrap() async {
     }
     final opCount = await store.version();
     diagnostics.log(LogLevel.info, 'ledger_loaded', {'ops': opCount});
-    final mailSettings = MailSettingsUseCase(store: secure);
     final billInbox = FileBillInbox(
       directory: Directory('${support.path}${Platform.pathSeparator}bills'),
     );
-    final mailImport = ImportFromMailboxUseCase(
-      mailbox: const ImapMailboxSource(),
+    final billImport = BillImportUseCase(
       unpacker: const ZipBillUnpacker(),
       inbox: billInbox,
       session: session,
@@ -400,28 +392,28 @@ Future<BootData> bootstrap() async {
     // 之后用户清空归档不会在下次启动时被重新填回来。
     try {
       if (!await billArchive.isInitialized) {
-        final backfilled = await mailImport.backfillArchive();
+        final backfilled = await billImport.backfillArchive();
         await billArchive.markInitialized();
         if (backfilled > 0) {
-          diagnostics.log(LogLevel.info, 'mail.bill_archive_backfilled', {
+          diagnostics.log(LogLevel.info, 'bill_archive.backfilled', {
             'count': backfilled,
           });
         }
       }
     } catch (error) {
-      diagnostics.log(LogLevel.warning, 'mail.bill_archive_backfill_failed', {
+      diagnostics.log(LogLevel.warning, 'bill_archive.backfill_failed', {
         'error': '$error',
       });
     }
     // 回填出的旧归档当时没记密码；用桶里已有的码补匹配一次，之后靠新码触发。
     try {
       if (uiPrefs.billArchiveRecoveryVersion < 1) {
-        final report = await mailImport.recoverAllArchivedPasswords();
+        final report = await billImport.recoverAllArchivedPasswords();
         await uiPrefs.setBillArchiveRecoveryVersion(1);
         if (report.recovered > 0) {
           diagnostics.log(
             LogLevel.info,
-            'mail.bill_archive_password_recovered',
+            'bill_archive.password_recovered',
             {'count': report.recovered},
           );
         }
@@ -429,7 +421,7 @@ Future<BootData> bootstrap() async {
     } catch (error) {
       diagnostics.log(
         LogLevel.warning,
-        'mail.bill_archive_password_recovery_failed',
+        'bill_archive.password_recovery_failed',
         {'error': '$error'},
       );
     }
@@ -479,7 +471,7 @@ Future<BootData> bootstrap() async {
         : const UnsupportedDeviceBridge();
     final localBillsImport = ImportLocalBillsUseCase(
       device: device,
-      importer: mailImport,
+      importer: billImport,
     );
     if (uiPrefs.privacyAccepted) {
       try {
@@ -555,7 +547,7 @@ Future<BootData> bootstrap() async {
           BillAutoUnpackReport? unpack;
           BillArchiveRecoveryReport? matched;
           try {
-            unpack = await mailImport.unpackPending(codes: codes);
+            unpack = await billImport.unpackPending(codes: codes);
             diagnostics.log(LogLevel.info, 'capture.bill_auto_unpack', {
               'platform': platform.name,
               'attempted': unpack.attempted,
@@ -563,7 +555,7 @@ Future<BootData> bootstrap() async {
               'failed': unpack.failed,
               'newTxns': unpack.newTxns,
             });
-            matched = await mailImport.recoverArchivedPasswords(codes: codes);
+            matched = await billImport.recoverArchivedPasswords(codes: codes);
             diagnostics.log(LogLevel.info, 'capture.bill_archive_password', {
               'platform': platform.name,
               'count': matched.recovered,
@@ -608,8 +600,7 @@ Future<BootData> bootstrap() async {
       session: session,
       dataDirectory: ledgerDirectory,
       diagnostics: diagnostics,
-      mailSettings: mailSettings,
-      mailImport: mailImport,
+      billImport: billImport,
       localBillsImport: localBillsImport,
       claimAccount: ClaimAccountUseCase(session: session),
       accountPrefs: AccountPrefsUseCase(store: accountPrefsStore),
@@ -628,7 +619,6 @@ Future<BootData> bootstrap() async {
       billArchive: billArchive,
       localData: FileLocalData(
         support: support,
-        secure: secure,
         ledgerStore: store,
       ),
       features: features,

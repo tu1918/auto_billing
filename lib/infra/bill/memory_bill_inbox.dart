@@ -2,7 +2,6 @@ import 'package:crypto/crypto.dart';
 
 import '../../domain/parser/registry.dart';
 import '../../ports/bill_inbox.dart';
-import '../../ports/mailbox.dart';
 
 /// 测试与降级场景用的内存收件箱，语义与 FileBillInbox 一致。
 final class MemoryBillInbox implements BillInbox {
@@ -33,7 +32,7 @@ final class MemoryBillInbox implements BillInbox {
 
   @override
   Future<InboxBill> save({
-    required MailAttachment attachment,
+    required BillAttachment attachment,
     required BillSource source,
     required DateTime fetchedAt,
   }) async {

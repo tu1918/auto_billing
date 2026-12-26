@@ -1,14 +1,12 @@
 import 'package:crypto/crypto.dart';
 
-import '../../core/mail_account.dart';
 import '../../domain/model/bill_archive.dart';
 import '../../domain/parser/csv_result.dart';
 import '../../domain/parser/registry.dart' as parser;
-import '../../domain/rules/mail_bill.dart';
+import '../../domain/rules/bill_source.dart';
 import '../../ports/bill_inbox.dart';
 import '../../ports/bill_unpacker.dart';
 import '../../ports/device_bridge.dart';
-import '../../ports/mailbox.dart';
 import '../session/ledger_session.dart';
 import '../views/import_report.dart';
 import 'bill_archive.dart';
@@ -79,31 +77,6 @@ final class BillArchiveRecoveryReport {
   int get recovered => files.length;
 }
 
-/// 「获取账单」把邮件附件收进本机收件箱并直接试解：CSV / PDF 不需要密码，
-/// 压缩包按密码桶逐个试码；失败留在待处理列表，由用户手动识别后再试。
-/// 已经解析过的文件保留、下次不再重复获取。
-final class BillFetchReport {
-  const BillFetchReport({
-    required this.bills,
-    required this.fetched,
-    required this.existing,
-    required this.skipped,
-    required this.mailboxCount,
-    required this.messageCount,
-    this.folders = const [],
-  });
-
-  final List<InboxBill> bills;
-  final int fetched;
-  final int existing;
-  final int skipped;
-  final int mailboxCount;
-  final int messageCount;
-  final List<MailboxFolderScan> folders;
-
-  bool get isEmpty => bills.isEmpty;
-}
-
 /// 本地文件直接导入的结果。`handledIds` 只包含已经落入账单收件箱、
 /// 或确认不是账单的文件；原生分享队列据此删除副本。
 final class BillLocalImportResult {
@@ -130,11 +103,11 @@ final class BillLocalImportResult {
   final Set<String> handledIds;
 }
 
-/// 把「邮箱里的账单附件」接到现有的 CSV 导入链路上。
+/// 把本地账单文件（文件选择、系统分享）接到现有的 CSV 导入链路上。
 /// 不新增写入口：所有写入仍然经过 ImportBillUseCase → LedgerSession。
-final class ImportFromMailboxUseCase {
-  ImportFromMailboxUseCase({
-    required this.mailbox,
+/// 账单先落进账单收件箱，再按密码桶试解与解析，解析结果可回看导入历史。
+final class BillImportUseCase {
+  BillImportUseCase({
     required this.unpacker,
     required this.inbox,
     required this.session,
@@ -143,7 +116,6 @@ final class ImportFromMailboxUseCase {
     this.archive,
   });
 
-  final MailboxSource mailbox;
   final BillUnpacker unpacker;
   final BillInbox inbox;
   final LedgerSession session;
@@ -155,7 +127,6 @@ final class ImportFromMailboxUseCase {
   /// 解析成功后的导入历史；不传时只解析，不留档。
   final BillArchive? archive;
 
-  Future<void> verify(MailboxAccount account) => mailbox.verify(account);
 
   Future<List<InboxBill>> listBills() => inbox.list();
 
@@ -173,81 +144,7 @@ final class ImportFromMailboxUseCase {
     }
   }
 
-  Future<BillFetchReport> fetchBills({
-    required MailboxAccount account,
-    required int rangeDays,
-  }) =>
-      _duringImport(() => _fetchBills(account: account, rangeDays: rangeDays));
-
-  Future<BillFetchReport> _fetchBills({
-    required MailboxAccount account,
-    required int rangeDays,
-  }) async {
-    final now = session.now;
-    final scan = await mailbox.fetchBillAttachments(
-      account: account,
-      since: now.subtract(Duration(days: rangeDays)),
-    );
-
-    final seen = <String>{};
-    var fetched = 0;
-    var existing = 0;
-    var skipped = 0;
-    final fresh = <InboxBill>[];
-
-    for (final attachment in scan.attachments) {
-      final key = '${attachment.messageId}/${attachment.fileName}';
-      if (!seen.add(key)) continue;
-
-      final source = billSourceOfAttachment(
-        attachment.fileName,
-        subject: attachment.subject,
-      );
-      if (source == null) {
-        skipped++;
-        continue;
-      }
-
-      final already = await inbox.contains(
-        messageId: attachment.messageId,
-        fileName: attachment.fileName,
-      );
-      final bill = await inbox.save(
-        attachment: attachment,
-        source: source,
-        fetchedAt: now,
-      );
-      if (already) {
-        existing++;
-      } else {
-        fetched++;
-        fresh.add(bill);
-      }
-    }
-
-    // 新到的账单直接试解：CSV / PDF 不需要密码，压缩包按密码桶逐个试码。
-    // 失败留在待处理列表，等用户手动识别新码后再试。
-    for (final bill in fresh) {
-      if (bill.state != BillInboxState.pending) continue;
-      try {
-        await parseBill(bill.id);
-      } catch (_) {
-        // 自动试解失败不影响已经收取的账单，仍可在列表里手动处理。
-      }
-    }
-
-    return BillFetchReport(
-      bills: await inbox.list(),
-      fetched: fetched,
-      existing: existing,
-      skipped: skipped,
-      mailboxCount: scan.mailboxCount,
-      messageCount: scan.messageCount,
-      folders: scan.folders,
-    );
-  }
-
-  /// 文件管理器选择和系统分享共用这一入口，保证本地文件与邮件附件
+  /// 文件管理器选择和系统分享共用这一入口，保证两条本地导入路径
   /// 使用同一套来源识别、去重、密码试解和归档逻辑。
   Future<BillLocalImportResult> importLocalFiles(
     Iterable<LocalBillFile> files,
@@ -292,7 +189,7 @@ final class ImportFromMailboxUseCase {
       late final InboxBill saved;
       try {
         saved = await inbox.save(
-          attachment: MailAttachment(
+          attachment: BillAttachment(
             messageId: 'local:$digest',
             subject: file.fileName,
             receivedAt: file.receivedAt,

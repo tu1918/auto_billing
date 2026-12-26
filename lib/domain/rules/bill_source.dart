@@ -2,7 +2,7 @@ import '../parser/registry.dart';
 
 /// 抖音账单暂时停用（2026-11-15）：账单里的「抖音月付」「抖音零钱&银行卡」
 /// 混合支付、退款回流与支付页面采集对不上账，先把导入入口关掉。
-/// 解析器、收件箱与测试都保留，改回 `true` 即可恢复（IMAP 搜索条件同步开关）。
+/// 解析器、收件箱与测试都保留，改回 `true` 即可恢复。
 const douyinBillImportEnabled = false;
 
 /// 账单附件覆盖的日期区间。日期按自然日归属，不带时分秒。
@@ -104,36 +104,6 @@ BillSource? billSourceOfAttachment(String fileName, {String? subject}) {
     return BillSource.douyinPdf;
   }
   return null;
-}
-
-/// 邮件是否值得抓下来细看：主题像账单，或来自已知的账单发件人。
-///
-/// 抖音的账单邮件不一定在主题里写「账单」「流水」，只按主题过滤会整封漏掉，
-/// 所以发件人地址也算一条线索。抖音账单停用期间这条线索一起关掉。
-bool looksLikeBillMail({String? subject, String? from}) {
-  final title = subject ?? '';
-  final titleLower = title.toLowerCase();
-  if (title.contains('微信') ||
-      title.contains('支付宝') ||
-      title.contains('小荷包') ||
-      title.contains('京东') ||
-      title.contains('美团') ||
-      title.contains('账单') ||
-      title.contains('交易明细') ||
-      title.contains('流水') ||
-      titleLower.contains('alipay') ||
-      titleLower.contains('wechat') ||
-      titleLower.contains('bill') ||
-      (douyinBillImportEnabled &&
-          (title.contains('抖音') || titleLower.contains('douyin')))) {
-    return true;
-  }
-
-  final sender = (from ?? '').toLowerCase();
-  return sender.contains('wechatpay') ||
-      sender.contains('wechat') ||
-      sender.contains('alipay') ||
-      (douyinBillImportEnabled && sender.contains('douyin'));
 }
 
 /// 微信/支付宝的附件名通常带 `(20261001-20261031)`；
