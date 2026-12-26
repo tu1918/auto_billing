@@ -12,6 +12,7 @@ final class IosCapturePlugin: NSObject {
     private var pendingDocumentResult: FlutterResult?
     private var pendingDocumentMode: DocumentMode?
     private var pendingScreenshotResult: FlutterResult?
+    private var pendingBackgroundResult: FlutterResult?
     private let sharedScreenshotImporter = SharedScreenshotImporter()
 
     /// 「支付截图快捷指令」的 iCloud 共享链接。打开后快捷指令 App 直接显示
@@ -80,7 +81,7 @@ final class IosCapturePlugin: NSObject {
         case "pickThemePack":
             pickDocument(.theme, result: result)
         case "pickBackgroundImage":
-            pickDocument(.background, result: result)
+            pickBackgroundImage(result: result)
         case "importScreenshot":
             pickScreenshot(result: result)
         case "takePendingCaptureReview":
@@ -266,6 +267,24 @@ final class IosCapturePlugin: NSObject {
         presenter.present(picker, animated: true)
     }
 
+    private func pickBackgroundImage(result: @escaping FlutterResult) {
+        guard pendingBackgroundResult == nil else {
+            result(FlutterError(code: "busy", message: "已有图片选择在进行", details: nil))
+            return
+        }
+        guard let presenter = topViewController() else {
+            result(FlutterError(code: "no_view", message: "无法打开相册", details: nil))
+            return
+        }
+        pendingBackgroundResult = result
+        var configuration = PHPickerConfiguration(photoLibrary: .shared())
+        configuration.filter = .images
+        configuration.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: configuration)
+        picker.delegate = self
+        presenter.present(picker, animated: true)
+    }
+
     private func pickScreenshot(result: @escaping FlutterResult) {
         guard pendingScreenshotResult == nil else {
             result(FlutterError(code: "busy", message: "已有截图导入在进行", details: nil))
@@ -322,9 +341,6 @@ final class IosCapturePlugin: NSObject {
             if accessing { url.stopAccessingSecurityScopedResource() }
         }
         guard let data = try? Data(contentsOf: url) else { return nil }
-        if mode == .background && data.count > 4 * 1024 * 1024 {
-            return nil
-        }
         if mode == .theme && data.count > 25 * 1024 * 1024 {
             return nil
         }
@@ -351,14 +367,12 @@ final class IosCapturePlugin: NSObject {
     private enum DocumentMode {
         case json
         case theme
-        case background
         case bill
 
         var contentTypes: [UTType] {
             switch self {
             case .json: return [.json, .plainText, .data]
             case .theme: return [.zip, .json, .plainText, .data]
-            case .background: return [.image]
             case .bill:
                 var types: [UTType] = [
                     .zip,
@@ -445,14 +459,20 @@ extension IosCapturePlugin: PHPickerViewControllerDelegate {
         CaptureLog.log(.info, "capture.ios_photo_picker_finished", [
             "resultCount": results.count,
         ])
-        guard let result = pendingScreenshotResult else { return }
+        let screenshotResult = pendingScreenshotResult
+        let backgroundResult = pendingBackgroundResult
         pendingScreenshotResult = nil
+        pendingBackgroundResult = nil
+
         guard let provider = results.first?.itemProvider else {
-            result(nil)
+            screenshotResult?(nil)
+            backgroundResult?(nil)
             return
         }
         guard provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) else {
-            result(FlutterError(code: "pick_failed", message: "选择内容不是图片", details: nil))
+            let error = FlutterError(code: "pick_failed", message: "选择内容不是图片", details: nil)
+            screenshotResult?(error)
+            backgroundResult?(error)
             return
         }
         provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) {
@@ -468,7 +488,17 @@ extension IosCapturePlugin: PHPickerViewControllerDelegate {
             )
             guard let data, error == nil else {
                 DispatchQueue.main.async {
-                    result(FlutterError(code: "pick_failed", message: "无法读取图片", details: nil))
+                    let pickError = FlutterError(
+                        code: "pick_failed", message: "无法读取图片", details: nil
+                    )
+                    screenshotResult?(pickError)
+                    backgroundResult?(pickError)
+                }
+                return
+            }
+            if let backgroundResult {
+                DispatchQueue.main.async {
+                    backgroundResult(FlutterStandardTypedData(bytes: data))
                 }
                 return
             }
@@ -482,7 +512,7 @@ extension IosCapturePlugin: PHPickerViewControllerDelegate {
                     "duplicate": outcome.duplicate,
                     "message": outcome.message,
                 ]
-                DispatchQueue.main.async { result(payload) }
+                DispatchQueue.main.async { screenshotResult?(payload) }
             }
         }
     }
