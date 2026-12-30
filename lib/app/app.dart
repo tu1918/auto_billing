@@ -686,7 +686,6 @@ class _FlowLedgerAppState extends State<FlowLedgerApp> {
               capture: data.captureRunner,
               notifier: data.notifier,
               device: data.deviceBridge,
-              uiPrefs: data.uiPrefs,
               onDone: () async {
                 await data.uiPrefs.completeAndroidPermissionSetup();
                 if (mounted) setState(() => _androidPermissionDone = true);

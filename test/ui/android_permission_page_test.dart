@@ -9,17 +9,14 @@ import 'package:flowledger/application/capture/capture_runner.dart';
 import 'package:flowledger/application/capture/watcher_registry.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/capture_events.dart';
-import 'package:flowledger/application/usecases/ui_prefs.dart';
 import 'package:flowledger/core/clock.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
-import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/infra/store/memory_store.dart';
 import 'package:flowledger/ports/billing_watcher.dart';
 import 'package:flowledger/ports/device_bridge.dart';
 import 'package:flowledger/ports/diagnostics.dart';
 import 'package:flowledger/ports/txn_notifier.dart';
 import 'package:flowledger/ui/pages/android_permission_page.dart';
-import 'package:flowledger/ui/widgets/ledger_controls.dart';
 
 import '../ui/fake_device_bridge.dart';
 
@@ -162,7 +159,6 @@ Future<void> pumpPage(
   required FakeNotifier notifier,
   required FakeDeviceBridge device,
   required Future<void> Function() onDone,
-  UiPrefsUseCase? uiPrefs,
 }) async {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   await tester.pumpWidget(
@@ -171,7 +167,6 @@ Future<void> pumpPage(
         capture: runner,
         notifier: notifier,
         device: device,
-        uiPrefs: uiPrefs,
         onDone: onDone,
       ),
     ),
@@ -180,8 +175,188 @@ Future<void> pumpPage(
   await tester.pumpAndSettle();
 }
 
+/// 走到第二页（通知识别）。
+Future<void> goToNotifyStep(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('onboarding-primary-action')));
+  await tester.pumpAndSettle();
+}
+
+/// 滚动到目标控件（第二页底部的卡片可能还没被构建）。
+Future<void> scrollTo(WidgetTester tester, Finder finder) async {
+  await tester.scrollUntilVisible(finder, 200, maxScrolls: 20);
+  await tester.pumpAndSettle();
+}
+
+/// 展开第二页里的「更多识别方式（可选）」折叠区。
+Future<void> expandAdvanced(WidgetTester tester) async {
+  await scrollTo(tester, find.byKey(const ValueKey('advanced-expander')));
+  await tester.tap(find.byKey(const ValueKey('advanced-expander')));
+  await tester.pumpAndSettle();
+}
+
+/// 折叠区里的按钮可能在首屏之外，先滚动到可见再点击。
+Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('权限都开启时由用户进入账本', (tester) async {
+  testWidgets('第一页说明截图分享识别，不需要任何权限', (tester) async {
+    final watchers = [
+      FakeWatcher(source: TxnSource.notify, granted: true),
+      FakeWatcher(source: TxnSource.sms, granted: true),
+      FakeWatcher(source: TxnSource.page, granted: true),
+    ];
+    await pumpPage(
+      tester,
+      runner: await runnerWith(watchers),
+      notifier: FakeNotifier(NotifyState.granted),
+      device: FakeDeviceBridge(
+        healthValue: const DeviceHealthStatus(batteryOptimizationIgnored: true),
+      ),
+      onDone: () async {},
+    );
+
+    expect(find.text('第 1/2 步'), findsOneWidget);
+    expect(find.text('截图分享识别'), findsOneWidget);
+    // 带图解的说明页。
+    expect(find.byKey(const ValueKey('onboarding-share-preview')), findsOneWidget);
+    expect(find.textContaining('不需要任何权限'), findsOneWidget);
+
+    // 通知识别在第二页，第一页不出现。
+    expect(find.text('通知识别'), findsNothing);
+    expect(find.byKey(const ValueKey('onboarding-notify-preview')), findsNothing);
+  });
+
+  testWidgets('下一步进入通知识别说明页', (tester) async {
+    final watchers = [
+      FakeWatcher(source: TxnSource.notify, granted: true),
+      FakeWatcher(source: TxnSource.sms, granted: true),
+      FakeWatcher(source: TxnSource.page, granted: true),
+    ];
+    await pumpPage(
+      tester,
+      runner: await runnerWith(watchers),
+      notifier: FakeNotifier(NotifyState.granted),
+      device: FakeDeviceBridge(
+        healthValue: const DeviceHealthStatus(batteryOptimizationIgnored: true),
+      ),
+      onDone: () async {},
+    );
+
+    await goToNotifyStep(tester);
+
+    expect(find.text('第 2/2 步'), findsOneWidget);
+    expect(find.text('通知识别'), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboarding-notify-preview')), findsOneWidget);
+    expect(find.text('截图分享识别'), findsNothing);
+
+    // 可以退回第一页。
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+    expect(find.text('截图分享识别'), findsOneWidget);
+  });
+
+  testWidgets('第二页可以直接开启通知使用权', (tester) async {
+    final notifyWatcher = FakeWatcher(source: TxnSource.notify);
+    final watchers = [
+      notifyWatcher,
+      FakeWatcher(source: TxnSource.sms, granted: true),
+      FakeWatcher(source: TxnSource.page, granted: true),
+    ];
+    await pumpPage(
+      tester,
+      runner: await runnerWith(watchers),
+      notifier: FakeNotifier(NotifyState.granted),
+      device: FakeDeviceBridge(
+        healthValue: const DeviceHealthStatus(batteryOptimizationIgnored: true),
+      ),
+      onDone: () async {},
+    );
+
+    await goToNotifyStep(tester);
+
+    expect(notifyWatcher.permissionCount, 0);
+    await scrollTo(
+      tester,
+      find.byKey(const ValueKey('permission-enable-notificationAccess')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('permission-enable-notificationAccess')),
+    );
+    await tester.pumpAndSettle();
+    expect(notifyWatcher.permissionCount, 1);
+  });
+
+  testWidgets('第二页的高级识别方式默认收起，展开后可以开启无障碍识别', (
+    tester,
+  ) async {
+    final pageWatcher = FakeWatcher(source: TxnSource.page);
+    final watchers = [
+      FakeWatcher(source: TxnSource.notify, granted: true),
+      FakeWatcher(source: TxnSource.sms, granted: true),
+      pageWatcher,
+    ];
+    await pumpPage(
+      tester,
+      runner: await runnerWith(watchers),
+      notifier: FakeNotifier(NotifyState.granted),
+      device: FakeDeviceBridge(
+        healthValue: const DeviceHealthStatus(batteryOptimizationIgnored: true),
+      ),
+      onDone: () async {},
+    );
+
+    await goToNotifyStep(tester);
+
+    expect(
+      find.byKey(const ValueKey('permission-enable-accessibility')),
+      findsNothing,
+    );
+
+    await expandAdvanced(tester);
+
+    expect(find.text('无障碍识别'), findsOneWidget);
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey('permission-enable-accessibility')),
+    );
+    expect(pageWatcher.permissionCount, 1);
+  });
+
+  testWidgets('引导页不再提供无障碍读屏与截图识别开关', (tester) async {
+    final watchers = [
+      FakeWatcher(source: TxnSource.notify, granted: true),
+      FakeWatcher(source: TxnSource.sms, granted: true),
+      FakeWatcher(source: TxnSource.page, granted: true),
+    ];
+    await pumpPage(
+      tester,
+      runner: await runnerWith(watchers),
+      notifier: FakeNotifier(NotifyState.granted),
+      device: FakeDeviceBridge(
+        healthValue: const DeviceHealthStatus(batteryOptimizationIgnored: true),
+      ),
+      onDone: () async {},
+    );
+
+    await goToNotifyStep(tester);
+
+    // 无障碍识别方式改为在「设置 → 高级 → 无障碍识别管理」里配置。
+    await scrollTo(tester, find.byKey(const ValueKey('advanced-expander')));
+    expect(find.byKey(const ValueKey('page-read-switch')), findsNothing);
+    expect(find.byKey(const ValueKey('page-ocr-switch')), findsNothing);
+
+    await expandAdvanced(tester);
+
+    expect(find.byKey(const ValueKey('page-read-switch')), findsNothing);
+    expect(find.byKey(const ValueKey('page-ocr-switch')), findsNothing);
+    expect(find.textContaining('无障碍识别管理'), findsOneWidget);
+  });
+
+  testWidgets('第二页可以进入账本', (tester) async {
     final watchers = [
       FakeWatcher(source: TxnSource.notify, granted: true),
       FakeWatcher(source: TxnSource.sms, granted: true),
@@ -199,6 +374,7 @@ void main() {
     );
 
     expect(done, 0);
+    await goToNotifyStep(tester);
     await tester.tap(find.text('进入账本'));
     await tester.pumpAndSettle();
     expect(done, 1);
@@ -225,19 +401,26 @@ void main() {
     expect(notifier.requests, 0);
     expect(device.requestBatteryCount, 0);
 
-    await tester.tap(find.byKey(const ValueKey('permission-enable-sms')));
-    await tester.pumpAndSettle();
+    await goToNotifyStep(tester);
+    await expandAdvanced(tester);
+
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey('permission-enable-sms')),
+    );
     expect(watchers[1].permissionCount, 1);
     expect(notifier.requests, 0);
 
-    await tester.tap(
+    await tapVisible(
+      tester,
       find.byKey(const ValueKey('permission-enable-notifications')),
     );
-    await tester.pumpAndSettle();
     expect(notifier.requests, 1);
 
-    await tester.tap(find.byKey(const ValueKey('permission-enable-battery')));
-    await tester.pumpAndSettle();
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey('permission-enable-battery')),
+    );
     expect(device.requestBatteryCount, 1);
 
     expect(done, 0);
@@ -272,13 +455,20 @@ void main() {
       onDone: () async => done++,
     );
 
+    await goToNotifyStep(tester);
+
     expect(notifyWatcher.permissionCount, 0);
+    await scrollTo(
+      tester,
+      find.byKey(const ValueKey('permission-enable-notificationAccess')),
+    );
     await tester.tap(
       find.byKey(const ValueKey('permission-enable-notificationAccess')),
     );
     await tester.pumpAndSettle();
     expect(notifyWatcher.permissionCount, 1);
     expect(pageWatcher.permissionCount, 0);
+    await scrollTo(tester, find.text('返回后自动刷新'));
     expect(find.text('返回后自动刷新'), findsOneWidget);
 
     notifyWatcher.granted = true;
@@ -287,10 +477,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(pageWatcher.permissionCount, 0);
-    await tester.tap(
+    await expandAdvanced(tester);
+    await tapVisible(
+      tester,
       find.byKey(const ValueKey('permission-enable-accessibility')),
     );
-    await tester.pumpAndSettle();
     expect(pageWatcher.permissionCount, 1);
     expect(done, 0);
   });
@@ -317,26 +508,27 @@ void main() {
       onDone: () async => done++,
     );
 
-    await tester.tap(
+    await goToNotifyStep(tester);
+    await expandAdvanced(tester);
+
+    await tapVisible(
+      tester,
       find.byKey(const ValueKey('permission-enable-accessibility')),
     );
-    await tester.pumpAndSettle();
     expect(pageWatcher.permissionCount, 1);
-    await tester.tap(find.text('我已允许'));
-    await tester.pumpAndSettle();
+    await tapVisible(tester, find.text('我已允许'));
 
     expect(device.confirmAutoStartCount, 1);
     expect(done, 0);
   });
 
-  testWidgets('页面能力默认关闭，先开读节点才能开截图 OCR', (tester) async {
-    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
-    await prefs.load();
+  testWidgets('跳过引导直接进入账本', (tester) async {
     final watchers = [
       FakeWatcher(source: TxnSource.notify, granted: true),
       FakeWatcher(source: TxnSource.sms, granted: true),
       FakeWatcher(source: TxnSource.page, granted: true),
     ];
+    var done = 0;
     await pumpPage(
       tester,
       runner: await runnerWith(watchers),
@@ -344,30 +536,11 @@ void main() {
       device: FakeDeviceBridge(
         healthValue: const DeviceHealthStatus(batteryOptimizationIgnored: true),
       ),
-      uiPrefs: prefs,
-      onDone: () async {},
+      onDone: () async => done++,
     );
 
-    LedgerSwitch switchAt(String key) => tester.widget<LedgerSwitch>(
-      find.ancestor(
-        of: find.byKey(ValueKey(key)),
-        matching: find.byType(LedgerSwitch),
-      ),
-    );
-    final read = switchAt('page-read-switch');
-    expect(read.value, isFalse);
-    final ocr = switchAt('page-ocr-switch');
-    expect(ocr.value, isFalse);
-    expect(ocr.onChanged, isNull);
-
-    read.onChanged!(true);
+    await tester.tap(find.text('跳过'));
     await tester.pumpAndSettle();
-    expect(prefs.pageReadEnabled, isTrue);
-
-    final unlocked = switchAt('page-ocr-switch');
-    expect(unlocked.onChanged, isNotNull);
-    unlocked.onChanged!(true);
-    await tester.pumpAndSettle();
-    expect(prefs.pageOcrEnabled, isTrue);
+    expect(done, 1);
   });
 }

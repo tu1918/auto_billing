@@ -263,8 +263,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
 
-    expect(find.text('开启自动记账'), findsOneWidget);
-    expect(find.text('短信权限'), findsOneWidget);
+    // 引导页第一页讲截图分享识别，通知识别在第二页。
+    expect(find.text('第 1/2 步'), findsOneWidget);
+    expect(find.text('截图分享识别'), findsOneWidget);
+    expect(find.text('通知识别'), findsNothing);
+    // 进阶识别方式收在第二页的折叠区，首屏不直接列出。
+    expect(find.text('短信识别'), findsNothing);
     expect(find.byKey(const ValueKey('tray-tab-settings')), findsNothing);
   });
 
