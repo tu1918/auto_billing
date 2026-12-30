@@ -21,6 +21,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // flutter_local_notifications 需要 java.time 等核心库脱糖。
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -55,6 +57,8 @@ dependencies {
     // 空树页截图识别：中文模型随 APK 打包，不依赖 Google Play 服务、不联网。
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     testImplementation("junit:junit:4.13.2")
+    // 配合 isCoreLibraryDesugaringEnabled 使用。
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 
 kotlin {
