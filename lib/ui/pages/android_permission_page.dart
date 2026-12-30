@@ -3,20 +3,23 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../application/capture/capture_runner.dart';
-import '../../application/usecases/ui_prefs.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../ports/billing_watcher.dart';
 import '../../ports/device_bridge.dart';
 import '../../ports/txn_notifier.dart';
 import '../theme/ledger_theme.dart';
-import '../widgets/ledger_controls.dart';
 import '../widgets/ledger_glass_card.dart';
 
-/// 新手机第一次打开时的权限引导。
+/// 新手机第一次打开时的引导。
 ///
-/// 逐项检查自动记账需要的权限；缺哪一项就直接拉起对应的系统授权框或设置页，
-/// 用户允许后返回应用会自动继续下一项。能查询状态的项显示实时结果，
-/// 自启动这类查不到状态的项只提供跳转与手动确认。
+/// 分两页讲清楚两种最常用的识别方式：
+///
+/// 1. 截图分享识别：支付后截屏分享给本应用，本机识别后入账，不需要任何权限；
+/// 2. 通知识别：微信、支付宝的支付通知到达时自动入账，需要通知使用权。
+///
+/// 短信识别、无障碍识别、记账提醒、电池优化与后台保活属于进阶项，收在第二页
+/// 「更多识别方式（可选）」折叠区里；无障碍识别具体读文字还是截图识别，改在
+/// 「设置 → 高级 → 无障碍识别管理」里配置。
 final class AndroidPermissionPage extends StatefulWidget {
   const AndroidPermissionPage({
     super.key,
@@ -24,15 +27,11 @@ final class AndroidPermissionPage extends StatefulWidget {
     required this.notifier,
     required this.device,
     required this.onDone,
-    this.uiPrefs,
   });
 
   final CaptureRunner capture;
   final TxnNotifier notifier;
   final DeviceBridge device;
-
-  /// 页面文字读取与截图 OCR 的开关；测试可以不传。
-  final UiPrefsUseCase? uiPrefs;
 
   /// 完成或跳过时调用；由调用方负责落盘完成标记与页面切换。
   final Future<void> Function() onDone;
@@ -42,23 +41,18 @@ final class AndroidPermissionPage extends StatefulWidget {
 }
 
 enum _Permission {
-  sms,
-  notifications,
   notificationAccess,
+  notifications,
+  sms,
   accessibility,
   battery,
 }
 
 class _AndroidPermissionPageState extends State<AndroidPermissionPage>
     with WidgetsBindingObserver {
-  static const _order = [
-    _Permission.sms,
-    _Permission.notifications,
-    _Permission.notificationAccess,
-    _Permission.accessibility,
-    _Permission.battery,
-  ];
+  static const _stepCount = 2;
 
+  int _step = 0;
   _PermissionStatus? _status;
   _Permission? _busy;
   bool _confirmingAutoStart = false;
@@ -220,159 +214,89 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
   BillingWatcher? _watcher(TxnSource source) =>
       widget.capture.registry.bySource(source);
 
+  void _goToStep(int step) {
+    if (_finishing) return;
+    setState(() => _step = step);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final status = _status;
-    final done = _order.where((item) => status?.granted(item) ?? false).length;
 
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              child: Row(
                 children: [
-                  Text('开启自动记账', style: theme.textTheme.headlineSmall),
-                  const SizedBox(height: 8),
                   Text(
-                    '下面每一项都可以跳过。开启哪一项，才会拉起对应的系统授权页或设置页；'
-                    '不开启只影响这一项自动记账能力，账本、手动记账与账单导入仍然可用。',
-                    style: theme.textTheme.bodyMedium?.copyWith(
+                    '第 ${_step + 1}/$_stepCount 步',
+                    style: theme.textTheme.labelMedium?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  if (status == null)
-                    const LinearProgressIndicator(minHeight: 2)
-                  else
-                    ClipRRect(
-                      borderRadius: context.ledgerShapes.circular(2),
-                      child: LinearProgressIndicator(
-                        value: done / _order.length,
-                        minHeight: 4,
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Text(
-                        status == null
-                            ? '正在检查权限…'
-                            : '已开启 $done/${_order.length}',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (_waitingForReturn)
-                        Text(
-                          '返回后自动刷新',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: colors.tertiary,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  LedgerGlassCard(
-                    child: Column(
-                      children: [
-                        for (final permission in _order)
-                          _permissionRow(
-                            permission,
-                            granted: status?.granted(permission),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (status?.accessibility == true &&
-                      widget.uiPrefs != null) ...[
-                    const SizedBox(height: 12),
-                    _pageCapabilities(theme, colors),
-                  ],
-                  if (_failed) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      '读取权限状态失败，可以逐项打开系统页面，或稍后重新检查。',
-                      style: theme.settingsCaption?.copyWith(
-                        color: colors.error,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  LedgerGlassCard(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.battery_saver_outlined,
-                            size: 20,
-                            color: colors.primary,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '自启动 / 后台管理',
-                                  style: theme.settingsItemTitle,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '不同品牌入口不同；允许后系统不会轻易杀掉后台采集。',
-                                  style: theme.settingsCaption,
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (_confirmingAutoStart)
-                            const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            )
-                          else ...[
-                            TextButton(
-                              onPressed: _finishing ? null : _openAutoStart,
-                              child: const Text('去设置'),
-                            ),
-                            if (status?.autoStart != true)
-                              TextButton(
-                                onPressed: _finishing
-                                    ? null
-                                    : _confirmAutoStart,
-                                child: const Text('我已允许'),
-                              ),
-                          ],
-                        ],
-                      ),
-                    ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: _finishing ? null : _finish,
+                    child: const Text('跳过'),
                   ),
                 ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
+              child: ClipRRect(
+                borderRadius: context.ledgerShapes.circular(2),
+                child: LinearProgressIndicator(
+                  value: (_step + 1) / _stepCount,
+                  minHeight: 4,
+                ),
+              ),
+            ),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: _step == 0
+                    ? _shareStep(theme, colors)
+                    : _notifyStep(theme, colors),
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
               child: Row(
                 children: [
-                  TextButton(
-                    onPressed: _finishing ? null : _finish,
-                    child: const Text('仅手动记账，稍后再开'),
-                  ),
+                  if (_step > 0)
+                    TextButton(
+                      onPressed: _finishing ? null : () => _goToStep(_step - 1),
+                      child: const Text('上一步'),
+                    )
+                  else
+                    TextButton(
+                      onPressed: _finishing ? null : _finish,
+                      child: const Text('仅手动记账，稍后再开'),
+                    ),
                   const Spacer(),
                   FilledButton(
-                    onPressed: _finishing ? null : _finish,
-                    child: Text(_finishing ? '正在进入…' : '进入账本'),
+                    key: const ValueKey('onboarding-primary-action'),
+                    onPressed: _finishing
+                        ? null
+                        : () {
+                            if (_step == 0) {
+                              _goToStep(1);
+                            } else {
+                              _finish();
+                            }
+                          },
+                    child: Text(
+                      _finishing
+                          ? '正在进入…'
+                          : _step == 0
+                          ? '下一步'
+                          : '进入账本',
+                    ),
                   ),
                 ],
               ),
@@ -383,71 +307,167 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
     );
   }
 
-  Future<void> _setPageRead(bool enabled) async {
-    final prefs = widget.uiPrefs;
-    if (prefs == null) return;
-    await prefs.setPageReadEnabled(enabled);
-    if (mounted) setState(() {});
+  /// 第一页：截图分享识别。
+  Widget _shareStep(ThemeData theme, ColorScheme colors) {
+    return const _StepScroll(
+      key: ValueKey('onboarding-step-share'),
+      title: '截图分享识别',
+      subtitle: '支付完截一张图分享给「寄己记」，它在本机认出金额和商户。',
+      illustration: _OnboardingFigure(
+        key: ValueKey('onboarding-share-preview'),
+        asset: 'assets/onboarding/share_recognize.png',
+      ),
+      bullets: [
+        '在微信、支付宝的支付成功页截图，点分享选「寄己记」',
+        '图片不保存、不上传，识别完立即丢弃',
+        '认出金额、商户与时间，结果先进待确认，确认后才入账',
+        '不需要任何权限，装好就能用',
+      ],
+    );
   }
 
-  Future<void> _setPageOcr(bool enabled) async {
-    final prefs = widget.uiPrefs;
-    if (prefs == null) return;
-    await prefs.setPageOcrEnabled(enabled);
-    if (mounted) setState(() {});
-  }
-
-  Widget _pageCapabilities(ThemeData theme, ColorScheme colors) {
-    final prefs = widget.uiPrefs!;
-    final read = prefs.pageReadEnabled;
-    final ocr = prefs.pageOcrEnabled;
-    return LedgerGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('页面识别范围', style: theme.settingsCardTitle),
-            const SizedBox(height: 4),
-            Text(
-              '无障碍服务只是系统允许。下面两项默认关闭，需要分别授权；随时可以关掉。',
+  /// 第二页：通知识别。
+  Widget _notifyStep(ThemeData theme, ColorScheme colors) {
+    final status = _status;
+    return _StepScroll(
+      key: const ValueKey('onboarding-step-notify'),
+      title: '通知识别',
+      subtitle: '支付通知一到就直接入账，不用每次截图。',
+      illustration: const _OnboardingFigure(
+        key: ValueKey('onboarding-notify-preview'),
+        asset: 'assets/onboarding/notify_recognize.png',
+      ),
+      bullets: const [
+        '微信、支付宝的支付通知到达时自动记一笔',
+        '需要在系统「通知使用权」里开启「寄己记通知采集」',
+        '只读支付类通知里的金额与商户，不碰聊天内容',
+        '识别结果同样先进待确认，确认后才入账',
+      ],
+      action: [
+        LedgerGlassCard(
+          child: _permissionRow(
+            _Permission.notificationAccess,
+            granted: status?.notificationAccess,
+            compact: true,
+          ),
+        ),
+      ],
+      footer: [
+        LedgerGlassCard(
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            key: const ValueKey('advanced-expander'),
+            initiallyExpanded: false,
+            tilePadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+            childrenPadding: EdgeInsets.zero,
+            title: Text('更多识别方式（可选）', style: theme.settingsCardTitle),
+            subtitle: Text(
+              '短信识别、无障碍识别、后台保活等，需要时再开',
               style: theme.settingsCaption,
             ),
-            LedgerSwitchListTile(
-              controlKey: const ValueKey('page-read-switch'),
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: read,
-              onChanged: _finishing ? null : _setPageRead,
-              title: const Text('读取支付结果页文字'),
-              subtitle: const Text('只读微信、支付宝支付结果页的可见文字；不读输入框、聊天页与历史账单列表。'),
-            ),
-            LedgerSwitchListTile(
-              controlKey: const ValueKey('page-ocr-switch'),
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: ocr,
-              onChanged: read && !_finishing ? _setPageOcr : null,
-              title: const Text('空树页截图识别'),
-              subtitle: Text(
-                read
-                    ? '只对已登记的微信转账、红包等空树页截一次屏并在本机识别；图片不保存、不上传。你自己分享进来的截图不受这个开关影响。'
-                    : '先开启“读取支付结果页文字”后才能使用。',
+            children: [
+              _permissionRow(_Permission.sms, granted: status?.sms),
+              _permissionRow(
+                _Permission.accessibility,
+                granted: status?.accessibility,
               ),
-            ),
-          ],
+              _permissionRow(
+                _Permission.notifications,
+                granted: status?.notifications,
+              ),
+              _permissionRow(_Permission.battery, granted: status?.battery),
+              _autoStartRow(theme, colors, status),
+            ],
+          ),
         ),
+        if (_waitingForReturn) ...[
+          const SizedBox(height: 12),
+          Text(
+            '返回后自动刷新',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: colors.tertiary,
+            ),
+          ),
+        ],
+        if (_failed) ...[
+          const SizedBox(height: 12),
+          Text(
+            '读取权限状态失败，可以逐项打开系统页面，或稍后重新检查。',
+            style: theme.settingsCaption?.copyWith(color: colors.error),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _autoStartRow(
+    ThemeData theme,
+    ColorScheme colors,
+    _PermissionStatus? status,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.battery_saver_outlined,
+              size: 18,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('自启动 / 后台管理', style: theme.settingsItemTitle),
+                const SizedBox(height: 2),
+                Text(
+                  '不同品牌入口不同；允许后系统不会轻易杀掉后台采集。',
+                  style: theme.settingsCaption,
+                ),
+              ],
+            ),
+          ),
+          if (_confirmingAutoStart)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          else ...[
+            TextButton(
+              onPressed: _finishing ? null : _openAutoStart,
+              child: const Text('去设置'),
+            ),
+            if (status?.autoStart != true)
+              TextButton(
+                onPressed: _finishing ? null : _confirmAutoStart,
+                child: const Text('我已允许'),
+              ),
+          ],
+        ],
       ),
     );
   }
 
-  Widget _permissionRow(_Permission permission, {required bool? granted}) {
+  Widget _permissionRow(
+    _Permission permission, {
+    required bool? granted,
+    bool compact = false,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final busy = _busy == permission;
     final on = granted == true;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -475,13 +495,15 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
                 Text(_titleOf(permission), style: theme.settingsItemTitle),
                 const SizedBox(height: 2),
                 Text(_descriptionOf(permission), style: theme.settingsCaption),
-                const SizedBox(height: 2),
-                Text(
-                  _consequenceOf(permission),
-                  style: theme.settingsCaption?.copyWith(
-                    color: colors.onSurfaceVariant,
+                if (!compact) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    _consequenceOf(permission),
+                    style: theme.settingsCaption?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -514,25 +536,115 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
   }
 }
 
+/// 一页引导内容：标题、图解、要点与可选的底部卡片。
+class _StepScroll extends StatelessWidget {
+  const _StepScroll({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.illustration,
+    required this.bullets,
+    this.action = const [],
+    this.footer = const [],
+  });
+
+  final String title;
+  final String subtitle;
+  final Widget illustration;
+  final List<String> bullets;
+
+  /// 插图与要点之间的主要操作。
+  final List<Widget> action;
+
+  final List<Widget> footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+      children: [
+        Text(title, style: theme.textTheme.headlineSmall),
+        const SizedBox(height: 8),
+        Text(
+          subtitle,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 20),
+        illustration,
+        for (final widget in action) ...[
+          const SizedBox(height: 16),
+          widget,
+        ],
+        const SizedBox(height: 20),
+        for (final bullet in bullets)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Icon(
+                    Icons.circle,
+                    size: 6,
+                    color: colors.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(bullet, style: theme.textTheme.bodyMedium),
+                ),
+              ],
+            ),
+          ),
+        for (final widget in footer) ...[
+          const SizedBox(height: 8),
+          widget,
+        ],
+      ],
+    );
+  }
+}
+
+/// 引导页的图解插图：安卓模拟器上截的系统界面。
+class _OnboardingFigure extends StatelessWidget {
+  const _OnboardingFigure({super.key, required this.asset});
+
+  final String asset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Image.asset(asset, fit: BoxFit.contain, excludeFromSemantics: true),
+    );
+  }
+}
+
 String _titleOf(_Permission permission) => switch (permission) {
   _Permission.notificationAccess => '通知使用权',
-  _Permission.accessibility => '无障碍服务',
-  _Permission.sms => '短信权限',
-  _Permission.notifications => '系统通知',
+  _Permission.accessibility => '无障碍识别',
+  _Permission.sms => '短信识别',
+  _Permission.notifications => '记账提醒',
   _Permission.battery => '电池优化',
 };
 
 String _descriptionOf(_Permission permission) => switch (permission) {
-  _Permission.notificationAccess => '读取微信、支付宝支付通知里的金额、商户与单号',
-  _Permission.accessibility => '只读支付结果页文字；节点读取与截图识别分别受开关控制',
-  _Permission.sms => '只识别银行短信里的金额、余额与卡尾号',
-  _Permission.notifications => '记到新流水时提醒，正文只报条数',
-  _Permission.battery => '把应用加入电池白名单，避免后台采集被清理',
+  _Permission.notificationAccess =>
+    '在系统「通知使用权」里开启「寄己记通知采集」。',
+  _Permission.accessibility =>
+    '自动读取支付结果页；读文字还是截图识别可在「设置 → 高级 → 无障碍识别管理」里配置。',
+  _Permission.sms => '银行短信里的金额、余额与卡尾号自动入账。',
+  _Permission.notifications => '记到新流水时提醒，正文只报条数。',
+  _Permission.battery => '把应用加入电池白名单，避免后台采集被清理。',
 };
 
 String _consequenceOf(_Permission permission) => switch (permission) {
-  _Permission.notificationAccess => '不开：扫码支付不会自动入账。',
-  _Permission.accessibility => '不开：支付页面采集不可用。',
+  _Permission.notificationAccess => '不开：支付通知不会自动入账。',
+  _Permission.accessibility => '不开：支付页面不会自动入账。',
   _Permission.sms => '不开：银行短信不会自动入账。',
   _Permission.notifications => '不开：不影响记账，只是没有提醒。',
   _Permission.battery => '不开：后台采集可能不及时。',
@@ -554,12 +666,4 @@ final class _PermissionStatus {
   final bool accessibility;
   final bool battery;
   final bool autoStart;
-
-  bool granted(_Permission permission) => switch (permission) {
-    _Permission.sms => sms,
-    _Permission.notifications => notifications,
-    _Permission.notificationAccess => notificationAccess,
-    _Permission.accessibility => accessibility,
-    _Permission.battery => battery,
-  };
 }
