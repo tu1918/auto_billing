@@ -175,22 +175,33 @@ Future<void> pumpPage(
   await tester.pumpAndSettle();
 }
 
-/// 走到第二页（通知识别）。
-Future<void> goToNotifyStep(WidgetTester tester) async {
-  await tester.tap(find.byKey(const ValueKey('onboarding-primary-action')));
-  await tester.pumpAndSettle();
+/// 走到指定页（页码从 1 开始：1=截图分享识别，2=通知识别，3=更多识别方式）。
+Future<void> goToStep(WidgetTester tester, int target) async {
+  int current() {
+    final label = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((item) => item.data)
+        .firstWhere(
+          (data) => data != null && data.startsWith('第 '),
+        )!;
+    return int.parse(label.split('/').first.replaceAll('第', '').trim());
+  }
+
+  while (current() < target) {
+    await tester.tap(find.byKey(const ValueKey('onboarding-primary-action')));
+    await tester.pumpAndSettle();
+  }
 }
 
-/// 滚动到目标控件（第二页底部的卡片可能还没被构建）。
+/// 走到第二页（通知识别）。
+Future<void> goToNotifyStep(WidgetTester tester) async => goToStep(tester, 2);
+
+/// 走到第三页（更多识别方式）。
+Future<void> goToAdvancedStep(WidgetTester tester) async => goToStep(tester, 3);
+
+/// 滚动到目标控件（页面底部的卡片可能还没被构建）。
 Future<void> scrollTo(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(finder, 200, maxScrolls: 20);
-  await tester.pumpAndSettle();
-}
-
-/// 展开第二页里的「更多识别方式（可选）」折叠区。
-Future<void> expandAdvanced(WidgetTester tester) async {
-  await scrollTo(tester, find.byKey(const ValueKey('advanced-expander')));
-  await tester.tap(find.byKey(const ValueKey('advanced-expander')));
   await tester.pumpAndSettle();
 }
 
@@ -219,7 +230,7 @@ void main() {
       onDone: () async {},
     );
 
-    expect(find.text('第 1/2 步'), findsOneWidget);
+    expect(find.text('第 1/3 步'), findsOneWidget);
     expect(find.text('截图分享识别'), findsOneWidget);
     // 带图解的说明页。
     expect(find.byKey(const ValueKey('onboarding-share-preview')), findsOneWidget);
@@ -248,10 +259,12 @@ void main() {
 
     await goToNotifyStep(tester);
 
-    expect(find.text('第 2/2 步'), findsOneWidget);
+    expect(find.text('第 2/3 步'), findsOneWidget);
     expect(find.text('通知识别'), findsOneWidget);
     expect(find.byKey(const ValueKey('onboarding-notify-preview')), findsOneWidget);
     expect(find.text('截图分享识别'), findsNothing);
+    // 更多识别方式单独占第三页，第二页不出现。
+    expect(find.text('更多识别方式'), findsNothing);
 
     // 可以退回第一页。
     await tester.tap(find.text('上一步'));
@@ -290,7 +303,7 @@ void main() {
     expect(notifyWatcher.permissionCount, 1);
   });
 
-  testWidgets('第二页的高级识别方式默认收起，展开后可以开启无障碍识别', (
+  testWidgets('更多识别方式单独放在第三页，可以开启无障碍识别', (
     tester,
   ) async {
     final pageWatcher = FakeWatcher(source: TxnSource.page);
@@ -309,15 +322,18 @@ void main() {
       onDone: () async {},
     );
 
+    // 前两页不出现更多识别方式。
     await goToNotifyStep(tester);
-
+    expect(find.text('更多识别方式'), findsNothing);
     expect(
       find.byKey(const ValueKey('permission-enable-accessibility')),
       findsNothing,
     );
 
-    await expandAdvanced(tester);
+    await goToAdvancedStep(tester);
 
+    expect(find.text('第 3/3 步'), findsOneWidget);
+    expect(find.text('更多识别方式'), findsOneWidget);
     expect(find.text('无障碍识别'), findsOneWidget);
     await tapVisible(
       tester,
@@ -342,21 +358,16 @@ void main() {
       onDone: () async {},
     );
 
-    await goToNotifyStep(tester);
+    await goToAdvancedStep(tester);
 
     // 无障碍识别方式改为在「设置 → 高级 → 无障碍识别管理」里配置。
-    await scrollTo(tester, find.byKey(const ValueKey('advanced-expander')));
     expect(find.byKey(const ValueKey('page-read-switch')), findsNothing);
     expect(find.byKey(const ValueKey('page-ocr-switch')), findsNothing);
-
-    await expandAdvanced(tester);
-
-    expect(find.byKey(const ValueKey('page-read-switch')), findsNothing);
     expect(find.byKey(const ValueKey('page-ocr-switch')), findsNothing);
     expect(find.textContaining('无障碍识别管理'), findsOneWidget);
   });
 
-  testWidgets('第二页可以进入账本', (tester) async {
+  testWidgets('第三页可以进入账本', (tester) async {
     final watchers = [
       FakeWatcher(source: TxnSource.notify, granted: true),
       FakeWatcher(source: TxnSource.sms, granted: true),
@@ -374,7 +385,7 @@ void main() {
     );
 
     expect(done, 0);
-    await goToNotifyStep(tester);
+    await goToAdvancedStep(tester);
     await tester.tap(find.text('进入账本'));
     await tester.pumpAndSettle();
     expect(done, 1);
@@ -401,8 +412,7 @@ void main() {
     expect(notifier.requests, 0);
     expect(device.requestBatteryCount, 0);
 
-    await goToNotifyStep(tester);
-    await expandAdvanced(tester);
+    await goToAdvancedStep(tester);
 
     await tapVisible(
       tester,
@@ -477,7 +487,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(pageWatcher.permissionCount, 0);
-    await expandAdvanced(tester);
+    await goToAdvancedStep(tester);
     await tapVisible(
       tester,
       find.byKey(const ValueKey('permission-enable-accessibility')),
@@ -508,8 +518,7 @@ void main() {
       onDone: () async => done++,
     );
 
-    await goToNotifyStep(tester);
-    await expandAdvanced(tester);
+    await goToAdvancedStep(tester);
 
     await tapVisible(
       tester,

@@ -50,7 +50,7 @@ enum _Permission {
 
 class _AndroidPermissionPageState extends State<AndroidPermissionPage>
     with WidgetsBindingObserver {
-  static const _stepCount = 2;
+  static const _stepCount = 3;
 
   int _step = 0;
   _PermissionStatus? _status;
@@ -259,11 +259,36 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
             Expanded(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 220),
-                child: _step == 0
-                    ? _shareStep(theme, colors)
-                    : _notifyStep(theme, colors),
+                child: switch (_step) {
+                  0 => _shareStep(theme, colors),
+                  1 => _notifyStep(theme, colors),
+                  _ => _advancedStep(theme, colors),
+                },
               ),
             ),
+            if (_waitingForReturn || _failed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_waitingForReturn)
+                      Text(
+                        '返回后自动刷新',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.tertiary,
+                        ),
+                      ),
+                    if (_failed)
+                      Text(
+                        '读取权限状态失败，可以逐项打开系统页面，或稍后重新检查。',
+                        style: theme.settingsCaption?.copyWith(
+                          color: colors.error,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
               child: Row(
@@ -284,18 +309,18 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
                     onPressed: _finishing
                         ? null
                         : () {
-                            if (_step == 0) {
-                              _goToStep(1);
-                            } else {
+                            if (_step == _stepCount - 1) {
                               _finish();
+                            } else {
+                              _goToStep(_step + 1);
                             }
                           },
                     child: Text(
                       _finishing
                           ? '正在进入…'
-                          : _step == 0
-                          ? '下一步'
-                          : '进入账本',
+                          : _step == _stepCount - 1
+                          ? '进入账本'
+                          : '下一步',
                     ),
                   ),
                 ],
@@ -352,19 +377,19 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
           ),
         ),
       ],
-      footer: [
+    );
+  }
+
+  /// 第三页：更多识别方式（可选的进阶项）。
+  Widget _advancedStep(ThemeData theme, ColorScheme colors) {
+    final status = _status;
+    return _StepScroll(
+      key: const ValueKey('onboarding-step-advanced'),
+      title: '更多识别方式',
+      subtitle: '都是可选的，用不到就一直关着；随时可以在设置里再开。',
+      action: [
         LedgerGlassCard(
-          clipBehavior: Clip.antiAlias,
-          child: ExpansionTile(
-            key: const ValueKey('advanced-expander'),
-            initiallyExpanded: false,
-            tilePadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-            childrenPadding: EdgeInsets.zero,
-            title: Text('更多识别方式（可选）', style: theme.settingsCardTitle),
-            subtitle: Text(
-              '短信识别、无障碍识别、后台保活等，需要时再开',
-              style: theme.settingsCaption,
-            ),
+          child: Column(
             children: [
               _permissionRow(_Permission.sms, granted: status?.sms),
               _permissionRow(
@@ -376,26 +401,11 @@ class _AndroidPermissionPageState extends State<AndroidPermissionPage>
                 granted: status?.notifications,
               ),
               _permissionRow(_Permission.battery, granted: status?.battery),
-              _autoStartRow(theme, colors, status),
             ],
           ),
         ),
-        if (_waitingForReturn) ...[
-          const SizedBox(height: 12),
-          Text(
-            '返回后自动刷新',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: colors.tertiary,
-            ),
-          ),
-        ],
-        if (_failed) ...[
-          const SizedBox(height: 12),
-          Text(
-            '读取权限状态失败，可以逐项打开系统页面，或稍后重新检查。',
-            style: theme.settingsCaption?.copyWith(color: colors.error),
-          ),
-        ],
+        const SizedBox(height: 12),
+        LedgerGlassCard(child: _autoStartRow(theme, colors, status)),
       ],
     );
   }
@@ -542,21 +552,18 @@ class _StepScroll extends StatelessWidget {
     super.key,
     required this.title,
     required this.subtitle,
-    required this.illustration,
-    required this.bullets,
+    this.illustration,
+    this.bullets = const [],
     this.action = const [],
-    this.footer = const [],
   });
 
   final String title;
   final String subtitle;
-  final Widget illustration;
+  final Widget? illustration;
   final List<String> bullets;
 
   /// 插图与要点之间的主要操作。
   final List<Widget> action;
-
-  final List<Widget> footer;
 
   @override
   Widget build(BuildContext context) {
@@ -573,13 +580,15 @@ class _StepScroll extends StatelessWidget {
             color: colors.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: 20),
-        illustration,
+        if (illustration != null) ...[
+          const SizedBox(height: 20),
+          illustration!,
+        ],
         for (final widget in action) ...[
           const SizedBox(height: 16),
           widget,
         ],
-        const SizedBox(height: 20),
+        if (bullets.isNotEmpty) const SizedBox(height: 20),
         for (final bullet in bullets)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -601,10 +610,6 @@ class _StepScroll extends StatelessWidget {
               ],
             ),
           ),
-        for (final widget in footer) ...[
-          const SizedBox(height: 8),
-          widget,
-        ],
       ],
     );
   }

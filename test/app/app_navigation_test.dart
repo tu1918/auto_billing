@@ -264,7 +264,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 引导页第一页讲截图分享识别，通知识别在第二页。
-    expect(find.text('第 1/2 步'), findsOneWidget);
+    expect(find.text('第 1/3 步'), findsOneWidget);
     expect(find.text('截图分享识别'), findsOneWidget);
     expect(find.text('通知识别'), findsNothing);
     // 进阶识别方式收在第二页的折叠区，首屏不直接列出。
