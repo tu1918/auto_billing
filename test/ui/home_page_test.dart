@@ -750,7 +750,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-income')).first);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(progressOf(TrayPage.income), greaterThan(0));
     expect(progressOf(TrayPage.income), lessThan(1));
     await tester.pumpAndSettle();
@@ -758,7 +758,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('tray-tab-debts')).first);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(progressOf(TrayPage.debts), greaterThan(0));
     expect(progressOf(TrayPage.debts), lessThan(1));
     await tester.pumpAndSettle();

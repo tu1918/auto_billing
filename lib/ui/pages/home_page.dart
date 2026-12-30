@@ -500,7 +500,7 @@ class _HomePageState extends State<HomePage>
       for (final page in _trayAnimatedPages)
         page: AnimationController(
           vsync: this,
-          duration: const Duration(milliseconds: 1600),
+          duration: const Duration(milliseconds: 600),
         ),
     };
     _lastTrayTabIndex = _tabs.index;
