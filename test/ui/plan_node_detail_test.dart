@@ -246,13 +246,14 @@ void main() {
     await tester.pumpAndSettle();
 
     final children = session.planBudgetView.childrenOf(ref.id).toList();
-    expect(children, hasLength(1));
-    final child = children.single;
-    expect(child.title, '定金部分');
+    expect(children, hasLength(2));
+    final child = children.singleWhere((node) => node.title == '定金部分');
     expect(child.amountCents, 120000);
     expect(child.parentId, ref.id);
-    // 父计划自己负责的额度让出子计划占用的部分。
-    expect(session.planBudgetView.ownAmountAt(ref.id), 200000);
+    // 新增子计划后父计划不再「自己负责」：剩余 2000 也拆成另一个子计划。
+    expect(session.planBudgetView.ownAmountAt(ref.id), 0);
+    final remainder = children.singleWhere((node) => node.title == '剩余额度');
+    expect(remainder.amountCents, 200000);
     final policy = session.planSemantics.of(child.id)!;
     expect(policy.usage, PlanUsage.subPlan);
     expect(find.text('定金部分'), findsWidgets);
@@ -314,7 +315,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('plan-node-child-confirm')));
     await tester.pumpAndSettle();
 
-    final child = session.planBudgetView.childrenOf(ref.id).single;
+    final child = session.planBudgetView
+        .childrenOf(ref.id)
+        .singleWhere((node) => node.title == '第一笔报销');
     // 账户关联只留在叶子上：父计划清空，默认预填给新子计划。
     expect(session.planSemantics.of(ref.id)!.preferredAccountId, isNull);
     expect(session.planSemantics.of(child.id)!.preferredAccountId, accountId);

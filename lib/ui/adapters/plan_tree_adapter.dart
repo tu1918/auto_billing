@@ -8,9 +8,12 @@ import '../../domain/model/plan_semantics.dart';
 DateTime planTreeDay(DateTime value) =>
     DateTime(value.year, value.month, value.day);
 
-/// 为新的子计划腾出父计划额度：先让父计划自己负责的部分让位，
-/// 仍不足且父计划是根时按「追加」扩大父计划总额；更上层的未分配额度
-/// 交给创建命令的 fundFromAncestors 沿父链借调。
+/// 新增子计划后自动拆出来的剩余额度子计划的名字。
+const subPlanRemainderTitle = '剩余额度';
+
+/// 为新的子计划腾出父计划额度：先让父计划自己负责的部分让位，再从
+/// 「剩余额度」子计划里让出；仍不足且父计划是根时按「追加」扩大父计划
+/// 总额；更上层的未分配额度交给创建命令的 fundFromAncestors 沿父链借调。
 ///
 /// 逐日投影的合计必须等于自己负责的额度，让出额度和投影缩放必须在同一次
 /// 修订里生效，否则中间状态会违反计划树不变量。
@@ -19,32 +22,101 @@ Future<void> makeRoomInParent(
   String parentId,
   int neededCents,
 ) async {
-  final view = session.planBudgetView;
-  final parent = view.byId(parentId);
+  var view = session.planBudgetView;
+  var parent = view.byId(parentId);
   if (parent == null) throw ArgumentError('父计划不存在');
   var deficit = neededCents - view.availableAt(parentId);
   if (deficit <= 0) return;
+
   final own = view.ownAmountAt(parentId);
   final reduce = own <= 0 ? 0 : (deficit < own ? deficit : own);
-  final newOwn = own - reduce;
-  deficit -= reduce;
-  final grow = deficit > 0 && parent.parentId == null ? deficit : 0;
-  if (reduce == 0 && grow == 0) return;
-  await PlanBudgetUseCase(session: session).revise(
-    RevisePlanBudget(
-      nodeId: parentId,
-      title: parent.title,
-      amountCents: parent.amountCents + grow,
-      ownAmountCents: newOwn,
-      period: parent.period,
-      projection: _projectionAfterOwnChange(
-        parent,
-        newOwn,
-        parent.parentId == null,
+  if (reduce > 0) {
+    await PlanBudgetUseCase(session: session).revise(
+      RevisePlanBudget(
+        nodeId: parentId,
+        title: parent.title,
+        amountCents: parent.amountCents,
+        ownAmountCents: own - reduce,
+        period: parent.period,
+        projection: _projectionAfterOwnChange(
+          parent,
+          own - reduce,
+          parent.parentId == null,
+        ),
+        effectiveOn: planTreeDay(session.now),
       ),
-      effectiveOn: planTreeDay(session.now),
-    ),
-  );
+    );
+    deficit -= reduce;
+    view = session.planBudgetView;
+    parent = view.byId(parentId)!;
+  }
+
+  if (deficit > 0) {
+    final remainder = _remainderChildOf(session, view, parentId);
+    if (remainder != null) {
+      final remainderOwn = view.ownAmountAt(remainder.id);
+      final take = deficit < remainderOwn ? deficit : remainderOwn;
+      if (take > 0) {
+        if (remainderOwn - take <= 0) {
+          // 剩余额度已经全部让完：直接删掉这个空壳，不留下 ¥0 的子计划。
+          await PlanBudgetUseCase(session: session).deleteTree(
+            SealPlanBudget(
+              nodeId: remainder.id,
+              effectiveOn: planTreeDay(session.now),
+            ),
+          );
+        } else {
+          await PlanBudgetUseCase(session: session).revise(
+            RevisePlanBudget(
+              nodeId: remainder.id,
+              title: remainder.title,
+              amountCents: remainder.amountCents - take,
+              ownAmountCents: remainderOwn - take,
+              period: remainder.period,
+              projection: _projectionAfterOwnChange(
+                remainder,
+                remainderOwn - take,
+                false,
+              ),
+              effectiveOn: planTreeDay(session.now),
+            ),
+          );
+        }
+        deficit -= take;
+        view = session.planBudgetView;
+        parent = view.byId(parentId)!;
+      }
+    }
+  }
+
+  if (deficit > 0 && parent.parentId == null) {
+    await PlanBudgetUseCase(session: session).revise(
+      RevisePlanBudget(
+        nodeId: parentId,
+        title: parent.title,
+        amountCents: parent.amountCents + deficit,
+        ownAmountCents: view.ownAmountAt(parentId),
+        period: parent.period,
+        projection: parent.projection,
+        effectiveOn: planTreeDay(session.now),
+      ),
+    );
+  }
+}
+
+/// 父计划下自动拆出来的「剩余额度」子计划；没有返回空。
+PlanBudgetNode? _remainderChildOf(
+  LedgerSession session,
+  PlanBudgetView view,
+  String parentId,
+) {
+  for (final child in view.childrenOf(parentId)) {
+    if (child.title != subPlanRemainderTitle) continue;
+    if (session.planSemantics.of(child.id)?.usage != PlanUsage.subPlan)
+      continue;
+    return child;
+  }
+  return null;
 }
 
 /// 自己负责的额度变化后，把逐日投影按同一比例缩放；额度归零时逐日投影
@@ -144,11 +216,7 @@ Future<void> revisePlanDetail({
   final parentId = node.parentId;
   final day = planTreeDay(date);
   if (parentId != null && amountCents > node.amountCents) {
-    await makeRoomInParent(
-      session,
-      parentId,
-      amountCents - node.amountCents,
-    );
+    await makeRoomInParent(session, parentId, amountCents - node.amountCents);
   }
   await PlanBudgetUseCase(session: session).revise(
     RevisePlanBudget(
@@ -181,8 +249,9 @@ Future<void> revisePlanDetail({
 Future<void> deletePlanDetail({
   required LedgerSession session,
   required String nodeId,
-}) => PlanBudgetUseCase(session: session)
-    .deleteTree(SealPlanBudget(nodeId: nodeId, effectiveOn: planTreeDay(session.now)));
+}) => PlanBudgetUseCase(session: session).deleteTree(
+  SealPlanBudget(nodeId: nodeId, effectiveOn: planTreeDay(session.now)),
+);
 
 /// 父计划长出子项后不再是叶子，预计落点账户只允许留在叶子上：
 /// 把父计划原有的账户关联清掉。
@@ -273,5 +342,61 @@ Future<String> addSubPlan({
     ),
   );
   await _clearParentAccount(session, parentId, parentPolicy);
+  await _splitRemainderAsSubPlan(session, parentId);
   return ref.id;
+}
+
+/// 父预算原本「自己负责」的剩余额度直接留在父项上，看起来像父项的预算被
+/// 新增子计划扣掉了一块。改为把剩余额度也拆成一个「剩余额度」子计划：
+/// 父预算变成纯分配容器（自己负责 0），每一分钱都落在有名字的子计划上。
+Future<void> _splitRemainderAsSubPlan(
+  LedgerSession session,
+  String parentId,
+) async {
+  final view = session.planBudgetView;
+  final parent = view.byId(parentId);
+  if (parent == null) return;
+  final remaining = parent.amountCents - view.allocatedByParent(parentId);
+  if (remaining <= 0) return;
+  final policy = session.planSemantics.of(parentId);
+
+  if (view.ownAmountAt(parentId) > 0) {
+    await PlanBudgetUseCase(session: session).revise(
+      RevisePlanBudget(
+        nodeId: parentId,
+        title: parent.title,
+        amountCents: parent.amountCents,
+        ownAmountCents: 0,
+        period: parent.period,
+        projection: _projectionAfterOwnChange(
+          parent,
+          0,
+          parent.parentId == null,
+        ),
+        effectiveOn: planTreeDay(session.now),
+      ),
+    );
+  }
+
+  final projection =
+      _projectionAfterOwnChange(parent, remaining, parent.parentId == null) ??
+      const PlanBudgetStraightLineProjection();
+  final ref = await PlanBudgetUseCase(session: session).create(
+    CreatePlanBudget(
+      parentId: parentId,
+      title: subPlanRemainderTitle,
+      direction: parent.direction,
+      amountCents: remaining,
+      period: parent.period,
+      projection: projection,
+    ),
+  );
+  await PlanSemanticsUseCase(session: session).configure(
+    ConfigurePlanSemantics(
+      nodeId: ref.id,
+      usage: PlanUsage.subPlan,
+      categoryId: policy?.categoryId,
+      timingCertainty: policy?.timingCertainty ?? TimingCertainty.fixed,
+    ),
+  );
 }

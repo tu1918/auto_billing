@@ -18,6 +18,7 @@ import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/claim_account.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
+import 'package:flowledger/application/usecases/plan_semantics.dart';
 import 'package:flowledger/application/usecases/smart_repayment_plans.dart';
 import 'package:flowledger/application/usecases/delete_txn.dart';
 import 'package:flowledger/application/usecases/link_paths.dart';
@@ -36,6 +37,7 @@ import 'package:flowledger/domain/model/page_shell.dart';
 import 'package:flowledger/domain/model/tray_page.dart';
 import 'package:flowledger/domain/model/planning.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
+import 'package:flowledger/domain/model/plan_semantics.dart';
 import 'package:flowledger/domain/model/plan_funding.dart';
 import 'package:flowledger/domain/model/smart_repayment_plan.dart';
 import 'package:flowledger/domain/model/wechat_transfer.dart';
@@ -553,6 +555,30 @@ Future<void> pumpHome(
 Future<void> _openAddTxnActions(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('add-txn-actions-menu')));
   await tester.pumpAndSettle();
+}
+
+
+Future<String> _addHomeBudget(
+  LedgerSession session, {
+  required String title,
+  required int amountCents,
+}) async {
+  final ref = await PlanBudgetUseCase(session: session).create(
+    CreatePlanBudget(
+      title: title,
+      direction: PlanBudgetDirection.outflow,
+      amountCents: amountCents,
+      period: PlanBudgetPeriod(
+        start: DateTime(t0.year, t0.month, 1),
+        end: DateTime(t0.year, t0.month + 1, 0),
+      ),
+      projection: const PlanBudgetStraightLineProjection(),
+    ),
+  );
+  await PlanSemanticsUseCase(session: session).configure(
+    ConfigurePlanSemantics(nodeId: ref.id),
+  );
+  return ref.id;
 }
 
 void main() {
@@ -1669,6 +1695,58 @@ void main() {
     expect(find.text('今日可用'), findsOneWidget);
     expect(find.textContaining('¥ 0.00 / ¥ 2000.00'), findsOneWidget);
     expect(find.text('暂时没有预算，点击去创建'), findsNothing);
+  });
+
+  testWidgets('首页预算进度可以切换看哪条预算', (tester) async {
+    usePhoneHeight(tester);
+    final session = await sessionWith(sampleOps());
+    await _addHomeBudget(session, title: '餐饮预算', amountCents: 100000);
+    await _addHomeBudget(session, title: '交通预算', amountCents: 50000);
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await pumpHome(tester, session, uiPrefs: prefs);
+
+    // 默认还是总预算（排在前面的那条），点了「预算进度」可以换一条。
+    expect(find.textContaining('¥ 0.00 / ¥ 1000.00'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home-budget-picker-trigger')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('home-budget-progress-sheet')),
+      findsOneWidget,
+    );
+    expect(find.text('交通预算'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('home-budget-option-交通预算')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('¥ 0.00 / ¥ 500.00'), findsOneWidget);
+    expect(find.textContaining('¥ 0.00 / ¥ 1000.00'), findsNothing);
+
+    // 选过的预算存在界面偏好里，重进首页仍然看它。
+    expect(prefs.homeBudgetRef, isNotNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpHome(tester, session, uiPrefs: prefs);
+    expect(find.textContaining('¥ 0.00 / ¥ 500.00'), findsOneWidget);
+  });
+
+  testWidgets('首页预算进度可以改回自动选择', (tester) async {
+    usePhoneHeight(tester);
+    final session = await sessionWith(sampleOps());
+    await _addHomeBudget(session, title: '餐饮预算', amountCents: 100000);
+    await _addHomeBudget(session, title: '交通预算', amountCents: 50000);
+    final prefs = UiPrefsUseCase(store: MemoryUiPrefsStore());
+    await prefs.load();
+    await prefs.setHomeBudgetRef('missing-ref');
+    await pumpHome(tester, session, uiPrefs: prefs);
+
+    // 存的预算已经找不到了：回到默认选择，不白屏。
+    expect(find.textContaining('¥ 0.00 / ¥ 1000.00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('home-budget-picker-trigger')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-budget-option-auto')));
+    await tester.pumpAndSettle();
+    expect(prefs.homeBudgetRef, isNull);
+    expect(find.textContaining('¥ 0.00 / ¥ 1000.00'), findsOneWidget);
   });
 
   testWidgets('首页今日可用与规划页预算日均口径一致', (tester) async {

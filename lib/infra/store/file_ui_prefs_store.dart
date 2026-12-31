@@ -406,6 +406,26 @@ final class FileUiPrefsStore implements UiPrefsStore {
   }
 
   @override
+  Future<String?> loadHomeBudgetRef() async {
+    final value = (await _read())['homeBudgetRef'];
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  @override
+  Future<void> saveHomeBudgetRef(String? ref) async {
+    final raw = await _read();
+    final trimmed = ref?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      raw.remove('homeBudgetRef');
+    } else {
+      raw['homeBudgetRef'] = trimmed;
+    }
+    await _write(raw);
+  }
+
+  @override
   Future<Set<TrayPage>?> loadTrayPages() async {
     final raw = await _read();
     final names = TrayPage.values.asNameMap();
@@ -672,6 +692,14 @@ final class MemoryUiPrefsStore implements UiPrefsStore {
 
   @override
   Future<void> saveHomeStrips(String json) async => homeStripsJson = json;
+
+  String? homeBudgetRef;
+
+  @override
+  Future<String?> loadHomeBudgetRef() async => homeBudgetRef;
+
+  @override
+  Future<void> saveHomeBudgetRef(String? ref) async => homeBudgetRef = ref;
 
   /// null 表示未配置，读默认托盘；空集合表示只剩首页。
   Set<TrayPage>? trayPages;

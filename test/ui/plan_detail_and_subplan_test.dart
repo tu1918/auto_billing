@@ -113,10 +113,15 @@ void main() {
         .childrenOf(rootId)
         .singleWhere((node) => node.title == '交通');
     expect(session.planSemantics.of(subPlan.id)!.usage, PlanUsage.subPlan);
-    // 额度守恒：总额 = 自己负责 + 子计划 + 明细。
+    // 额度守恒：总额 = 自己负责 + 子计划 + 明细。新增子计划后，父预算剩下
+    // 的 400 不再是「自己负责」，而是拆成一个「剩余额度」子计划。
     expect(root.amountCents, 100000);
-    expect(view.ownAmountAt(rootId), 40000);
-    expect(view.allocatedByParent(rootId), 60000);
+    expect(view.ownAmountAt(rootId), 0);
+    expect(view.allocatedByParent(rootId), 100000);
+    final remainder = view
+        .childrenOf(rootId)
+        .singleWhere((node) => node.title == '剩余额度');
+    expect(remainder.amountCents, 40000);
     expect(
       view.ownAmountAt(rootId) + view.allocatedByParent(rootId),
       root.amountCents,
@@ -155,9 +160,10 @@ void main() {
         .fold<int>(0, (sum, flow) => sum + flow.spec.amount.expectedCents);
     expect(planned, 20000);
 
-    // 预算卡的承诺 / 预计同样不重复。
+    // 预算卡的承诺 / 预计同样不重复：子计划、它的明细和剩余额度子计划
+    // 各占各的，合起来正好是整笔预算。
     final envelope = session.budgetNow.envelopes.single;
-    expect(envelope.committedCents + envelope.forecastCents, 20000);
+    expect(envelope.committedCents + envelope.forecastCents, 100000);
   });
 
   testWidgets('子计划下面还能再挂明细，两张卡各归各的', (tester) async {
@@ -195,7 +201,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('plan-node-child-confirm')));
     await tester.pumpAndSettle();
 
-    final subPlan = session.planBudgetView.childrenOf(rootId).single;
+    final subPlan = session.planBudgetView
+        .childrenOf(rootId)
+        .singleWhere((node) => node.title == '交通');
     expect(session.planSemantics.of(subPlan.id)!.usage, PlanUsage.subPlan);
 
     // 进子计划里加一笔明细。

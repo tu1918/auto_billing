@@ -54,6 +54,7 @@ import '../../ports/txn_notifier.dart';
 import '../../application/usecases/plan_reminder_service.dart';
 import '../../ports/ui_prefs.dart';
 import '../ledger_reveal.dart';
+import '../home_budget_progress.dart';
 import '../widgets/accounts_view.dart';
 import '../widgets/add_open_item_dialog.dart';
 import '../widgets/advance_budget_picker.dart';
@@ -65,6 +66,7 @@ import '../widgets/ledger_glass_adaptation.dart';
 import '../widgets/ledger_glass_surface.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/home_strips_section.dart';
+import '../widgets/home_budget_progress_picker.dart';
 import '../widgets/recurring_params_dialog.dart';
 import '../widgets/ledger_money_text.dart';
 import '../widgets/ledger_undo_snackbar.dart';
@@ -148,11 +150,20 @@ String _trayKeySuffix(TrayPage page) => switch (page) {
 };
 
 /// 卡片底部优先展示“总计支出预算”；没有总计预算时退回任一支出预算。
-BudgetEnvelope? _displayBudgetEnvelope(BudgetView budget) {
+///
+/// 用户设置过固定看的预算（[preferredRef]）时优先用它；那条预算已经不在了
+/// 就静默退回默认选择。
+BudgetEnvelope? _displayBudgetEnvelope(
+  LedgerSession session,
+  BudgetView budget, {
+  String? preferredRef,
+}) {
   final outflow = budget.envelopes
       .where((envelope) => envelope.direction == PlanDirection.outflow)
       .toList();
   if (outflow.isEmpty) return null;
+  final selected = homeBudgetProgressEnvelope(session, budget, preferredRef);
+  if (selected != null) return selected;
   return outflow.firstWhere(
     (envelope) =>
         envelope.scope == BudgetScope.total &&
@@ -162,6 +173,12 @@ BudgetEnvelope? _displayBudgetEnvelope(BudgetView budget) {
       orElse: () => outflow.first,
     ),
   );
+}
+
+String? _homeBudgetProgressTitleOf(LedgerSession session, String ref) {
+  final envelope = homeBudgetProgressEnvelope(session, session.budgetNow, ref);
+  if (envelope == null) return null;
+  return homeBudgetProgressTitle(session, envelope);
 }
 
 /// 首页：顶部卡片 + 流水明细；托盘常驻首页与规划，其他管理页可以加入。
@@ -2231,6 +2248,20 @@ class _HomePageState extends State<HomePage>
     if (mounted) setState(() {});
   }
 
+  /// 首页预算进度选哪条预算：配置落在界面偏好里，只改展示不改口径。
+  Future<void> _pickHomeBudgetProgress() async {
+    final prefs = widget.uiPrefs;
+    if (prefs == null) return;
+    final picked = await showHomeBudgetProgressPicker(
+      context,
+      options: homeBudgetProgressOptions(widget.session),
+      selectedRef: prefs.homeBudgetRef,
+    );
+    if (picked == null) return;
+    await prefs.setHomeBudgetRef(picked.isEmpty ? null : picked);
+    if (mounted) setState(() {});
+  }
+
   /// 骨架来自界面偏好，不跟随主题包。
   PageShell get _shell => widget.uiPrefs?.pageShell ?? PageShell.tray;
 
@@ -2291,10 +2322,21 @@ class _HomePageState extends State<HomePage>
             now: now,
             basis: widget.statsBasis,
             obscured: _amountsHidden,
-            budget: _displayBudgetEnvelope(widget.session.budgetNow),
+            budget: _displayBudgetEnvelope(
+              widget.session,
+              widget.session.budgetNow,
+              preferredRef: widget.uiPrefs?.homeBudgetRef,
+            ),
+            budgetTitle: widget.uiPrefs?.homeBudgetRef == null
+                ? null
+                : _homeBudgetProgressTitleOf(
+                    widget.session,
+                    widget.uiPrefs!.homeBudgetRef!,
+                  ),
             guidance: widget.session.spendingGuidance,
             onToggleObscured: () =>
                 setState(() => _amountsHidden = !_amountsHidden),
+            onPickBudget: _pickHomeBudgetProgress,
           ),
           const SizedBox(height: 12),
           HomeStripsSection(
@@ -3524,8 +3566,10 @@ class _MonthCard extends StatelessWidget {
     required this.basis,
     required this.obscured,
     required this.budget,
+    this.budgetTitle,
     required this.guidance,
     required this.onToggleObscured,
+    this.onPickBudget,
   });
 
   final LedgerView view;
@@ -3533,8 +3577,10 @@ class _MonthCard extends StatelessWidget {
   final StatsBasis basis;
   final bool obscured;
   final BudgetEnvelope? budget;
+  final String? budgetTitle;
   final SpendingGuidance guidance;
   final VoidCallback onToggleObscured;
+  final VoidCallback? onPickBudget;
 
   @override
   Widget build(BuildContext context) {
@@ -3624,8 +3670,10 @@ class _MonthCard extends StatelessWidget {
             ),
             _BudgetFooter(
               envelope: budget,
+              budgetTitle: budgetTitle,
               guidance: guidance,
               obscured: obscured,
+              onPickBudget: onPickBudget,
             ),
           ],
         ),
@@ -3638,13 +3686,17 @@ class _MonthCard extends StatelessWidget {
 class _BudgetFooter extends StatelessWidget {
   const _BudgetFooter({
     required this.envelope,
+    this.budgetTitle,
     required this.guidance,
     required this.obscured,
+    this.onPickBudget,
   });
 
   final BudgetEnvelope? envelope;
+  final String? budgetTitle;
   final SpendingGuidance guidance;
   final bool obscured;
+  final VoidCallback? onPickBudget;
 
   @override
   Widget build(BuildContext context) {
@@ -3689,7 +3741,33 @@ class _BudgetFooter extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(child: Text('预算进度', style: theme.textTheme.labelMedium)),
+              Expanded(
+                child: InkWell(
+                  key: const ValueKey('home-budget-picker-trigger'),
+                  onTap: onPickBudget,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('预算进度', style: theme.textTheme.labelMedium),
+                      if (budgetTitle != null)
+                        Flexible(
+                          child: Text(
+                            ' · $budgetTitle',
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      Icon(
+                        Icons.expand_more,
+                        size: 16,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               Text(
                 obscured
                     ? '¥ ••••••'
