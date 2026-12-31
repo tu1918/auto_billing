@@ -419,7 +419,8 @@ final class AdvanceUseCase {
       }
       // 冲本金可以小于流水金额：月供里超出本金的部分是利息，
       // 由还款侧的本金口径在派生层拆出来，不再要求两者相等。
-      if (txn.advanceId != null) {
+      if (txn.advanceId != null && txn.advanceRole != AdvanceRole.settlement) {
+        // 已经是结算腿的流水可以继续核销别的欠条：一笔流水可以分摊给多笔欠条。
         throw ArgumentError('这笔流水已经关联到其他往来');
       }
     }

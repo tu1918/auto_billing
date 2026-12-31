@@ -303,6 +303,185 @@ void main() {
     );
   });
 
+  test('核销对象按往来对象聚合：同一对象名下多笔欠条合成一个对象', () async {
+    final (session, _) = await _session();
+    final advances = AdvanceUseCase(session: session);
+    await advances.createReceivable(
+      externalParty: '小王',
+      amountCents: 30000,
+      borrowedAt: DateTime(2026, 12, 1),
+      reason: '先借的',
+    );
+    await advances.createReceivable(
+      externalParty: '小王',
+      amountCents: 20000,
+      borrowedAt: DateTime(2026, 12, 5),
+      reason: '后借的',
+    );
+    await advances.createReceivable(
+      externalParty: '小李',
+      amountCents: 10000,
+      borrowedAt: DateTime(2026, 12, 2),
+    );
+
+    final objects = writeOffObjects(
+      session,
+      direction: WriteOffDirection.receivable,
+    );
+    expect(objects.map((object) => object.title), ['小王', '小李']);
+    final wang = objects.first;
+    expect(wang.kind, WriteOffObjectKind.party);
+    expect(wang.items, hasLength(2));
+    expect(wang.outstandingCents, 50000);
+    // 同一对象内按发生时间从前往后排：先借的那笔在前。
+    expect(wang.items.first.title, '先借的');
+    expect(wang.items.last.title, '后借的');
+  });
+
+  test('点对象按金额从前到后匹配：金额只够冲最早那笔时只匹配一条', () async {
+    final (session, _) = await _session();
+    final advances = AdvanceUseCase(session: session);
+    await advances.createReceivable(
+      externalParty: '小王',
+      amountCents: 30000,
+      borrowedAt: DateTime(2026, 12, 1),
+      reason: '先借的',
+    );
+    await advances.createReceivable(
+      externalParty: '小王',
+      amountCents: 20000,
+      borrowedAt: DateTime(2026, 12, 5),
+      reason: '后借的',
+    );
+
+    final wang = writeOffObjects(
+      session,
+      direction: WriteOffDirection.receivable,
+    ).first;
+
+    final matched = matchWriteOffItems(wang.items, 30000);
+    expect(matched, hasLength(1));
+    expect(matched.single.title, '先借的');
+
+    // 金额覆盖到第二条时两条都进选中态。
+    final matchedTwo = matchWriteOffItems(wang.items, 40000);
+    expect(matchedTwo, hasLength(2));
+  });
+
+  test('分配金额按从前到后分摊，待还金额不够时返回 null', () async {
+    final (session, _) = await _session();
+    final advances = AdvanceUseCase(session: session);
+    await advances.createReceivable(
+      externalParty: '小王',
+      amountCents: 30000,
+      borrowedAt: DateTime(2026, 12, 1),
+    );
+    await advances.createReceivable(
+      externalParty: '小王',
+      amountCents: 20000,
+      borrowedAt: DateTime(2026, 12, 5),
+    );
+
+    final wang = writeOffObjects(
+      session,
+      direction: WriteOffDirection.receivable,
+    ).first;
+
+    final shares = allocateWriteOffShares(wang.items, 40000, income: true);
+    expect(shares, isNotNull);
+    expect(shares!.map((share) => share.amountCents), [30000, 10000]);
+
+    // 待收封顶：多出来的钱仍留在收入流水里。
+    final capped = allocateWriteOffShares(wang.items, 99999, income: true);
+    expect(capped!.map((share) => share.amountCents), [30000, 20000]);
+
+    // 待还：未结合计不够时不允许核销。
+    expect(
+      allocateWriteOffShares(wang.items, 99999, income: false),
+      isNull,
+    );
+  });
+
+  test('一笔流水可以核销多笔欠条：金额按从前到后分摊', () async {
+    final (session, _) = await _session();
+    final advances = AdvanceUseCase(session: session);
+    await advances.createPayable(
+      externalParty: '小李',
+      amountCents: 50000,
+      borrowedAt: DateTime(2026, 12, 1),
+    );
+    await advances.createPayable(
+      externalParty: '小李',
+      amountCents: 20000,
+      borrowedAt: DateTime(2026, 12, 5),
+    );
+    final txnId = await _addTxn(session, amountCents: 60000);
+
+    final object = writeOffObjects(
+      session,
+      direction: WriteOffDirection.payable,
+    ).first;
+    final shares = allocateWriteOffShares(object.items, 60000, income: false);
+    expect(shares, isNotNull);
+    expect(shares!.map((share) => share.amountCents), [50000, 10000]);
+
+    await applyTxnWriteOffs(session: session, txnId: txnId, shares: shares);
+
+    final borrows = session.view.borrows.toList()
+      ..sort((a, b) => a.borrowedAt.compareTo(b.borrowedAt));
+    expect(borrows.first.outstandingCents, 0);
+    expect(borrows.last.outstandingCents, 10000);
+    expect(borrows.last.repaidCents, 10000);
+    // 还款本金不算个人支出。
+    expect(session.view.expenseCents(DateTime(2026, 12)), 0);
+  });
+
+  test('一笔流水可以分摊到多个计划期次', () async {
+    final (session, _) = await _session();
+    final recurrence = PlanRecurrenceUseCase(session: session);
+    final ruleId = await recurrence.create(
+      CreatePlanRecurrence(
+        title: '房租',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 300000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2026, 12, 1),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.detail),
+      ),
+    );
+    await recurrence.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: DateTime(2027, 1, 31),
+      ),
+    );
+    final expenseId = await _addTxn(
+      session,
+      amountCents: 500000,
+      occurredAt: _t0.add(const Duration(minutes: 6)),
+    );
+
+    final object = writeOffObjects(
+      session,
+      direction: WriteOffDirection.payable,
+    ).first;
+    expect(object.title, '房租');
+    expect(object.items, hasLength(2));
+    final shares = allocateWriteOffShares(object.items, 500000, income: false);
+    expect(shares!.map((share) => share.amountCents), [300000, 200000]);
+
+    await applyTxnWriteOffs(session: session, txnId: expenseId, shares: shares);
+
+    expect(
+      session.projectionQueries.effectivePaidCentsOf(object.items.first.id),
+      300000,
+    );
+    expect(
+      session.projectionQueries.effectivePaidCentsOf(object.items.last.id),
+      200000,
+    );
+  });
+
   test('支出核销到周期期次：写计划结算，超出未结金额直接拒绝', () async {
     final (session, _) = await _session();
     final recurrence = PlanRecurrenceUseCase(session: session);

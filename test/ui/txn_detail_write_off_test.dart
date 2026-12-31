@@ -210,10 +210,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('核销待还'), findsOneWidget);
-    final option = find.byKey(ValueKey('write-off-target-${node.id}'));
-    expect(option, findsOneWidget);
+    expect(find.textContaining('周期期次'), findsNothing);
+    // 点对象：按金额自动匹配这个对象名下的期次条目。
+    await tester.tap(find.byKey(ValueKey('write-off-object-rule:$ruleId')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('write-off-item-${node.id}')), findsOneWidget);
     expect(find.textContaining('周期期次'), findsOneWidget);
-    await tester.tap(option);
+    await tester.tap(find.byKey(const ValueKey('write-off-confirm')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 

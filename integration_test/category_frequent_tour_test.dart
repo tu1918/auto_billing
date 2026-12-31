@@ -197,20 +197,32 @@ void main() {
       lessThan(tester.getTopLeft(find.text('餐饮')).dy),
     );
 
+    // 没有子项的类目点一下就返回并关闭弹层。
     await tester.tap(find.text('早餐'));
     await settle(tester);
     await shot(tester, 'freq02_expense_selected');
-    expect(find.text('选择类目'), findsOneWidget);
-    expect(find.text('已选：餐饮 / 早餐'), findsOneWidget);
-
-    await tester.tap(find.widgetWithText(FilledButton, '确定'));
-    await settle(tester);
-    await shot(tester, 'freq03_expense_confirmed');
+    expect(find.text('选择类目'), findsNothing);
     expect(find.text('结果：cat:expense.food.breakfast / clear=false'), findsOneWidget);
+
+    // 有子项的大类只展开二级，弹层不关；再点没有子项的子类才返回。
+    await tester.tap(find.byKey(const ValueKey('open-expense')));
+    await settle(tester);
+    await tester.tap(find.text('餐饮'));
+    await settle(tester);
+    await shot(tester, 'freq03_expense_expanded');
+    expect(find.text('选择类目'), findsOneWidget);
+    expect(find.text('已选：餐饮'), findsOneWidget);
+
+    // 常用区与展开的二级里都有「午餐」，这里点二级里的那条。
+    await tester.tap(find.text('午餐').last);
+    await settle(tester);
+    await shot(tester, 'freq04_expense_confirmed');
+    expect(find.text('选择类目'), findsNothing);
+    expect(find.text('结果：cat:expense.food.lunch / clear=false'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('open-income')));
     await settle(tester);
-    await shot(tester, 'freq04_income_picker');
+    await shot(tester, 'freq05_income_picker');
     expect(find.text('常用'), findsOneWidget);
     expect(find.text('工资'), findsWidgets);
     expect(find.text('早餐'), findsNothing);

@@ -148,10 +148,10 @@ void main() {
                     child: const Text('打开流水详情'),
                   ),
                   FilledButton(
-                    onPressed: () => showWriteOffTargetPicker(
+                    onPressed: () => showWriteOffObjectPicker(
                       context,
                       income: false,
-                      targets: writeOffTargets(
+                      objects: writeOffObjects(
                         session,
                         direction: WriteOffDirection.payable,
                       ),
@@ -211,11 +211,14 @@ void main() {
     await tester.tap(find.text('打开核销'));
     await _settle(tester);
     expect(find.text('核销待还'), findsOneWidget);
+    // 同一周期规则的各期次合成一个对象（标题是规则名）。
+    expect(find.text('每月房租'), findsOneWidget);
+    // 点对象：按金额自动匹配，期次条目展开并进入选中态。
+    await tester.tap(find.text('每月房租'));
+    await _settle(tester);
     expect(
-      find.byKey(ValueKey('write-off-target-${occurrence.nodeId}')),
+      find.byKey(ValueKey('write-off-item-${occurrence.nodeId}')),
       findsOneWidget,
     );
-    // 当前期与最近未开始的一期都在核销候选里（标题同为「每月房租」）。
-    expect(find.text('每月房租'), findsNWidgets(2));
   });
 }

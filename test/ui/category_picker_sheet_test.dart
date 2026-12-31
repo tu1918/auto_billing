@@ -7,6 +7,19 @@ import 'package:flowledger/ui/widgets/category_picker_sheet.dart';
 
 const _tree = CategoryTree(nodes: builtInCategories);
 
+/// 带一个没有下级的大类，用来验证「没有子项就直接返回」。
+const _treeWithLeafRoot = CategoryTree(
+  nodes: [
+    ...builtInCategories,
+    Category(
+      id: 'cat:expense.standalone',
+      name: '独苗',
+      kind: CategoryKind.expense,
+      builtIn: true,
+    ),
+  ],
+);
+
 final _frequentSection = find.byKey(
   const ValueKey('category-frequent-section'),
 );
@@ -15,10 +28,12 @@ class _PickerHost extends StatefulWidget {
   const _PickerHost({
     required this.frequentCategoryIds,
     this.kind = CategoryKind.expense,
+    this.tree = _tree,
   });
 
   final List<String> frequentCategoryIds;
   final CategoryKind kind;
+  final CategoryTree tree;
 
   @override
   State<_PickerHost> createState() => _PickerHostState();
@@ -30,7 +45,7 @@ class _PickerHostState extends State<_PickerHost> {
   Future<void> _open() async {
     final choice = await showCategoryPicker(
       context,
-      tree: _tree,
+      tree: widget.tree,
       kind: widget.kind,
       frequentCategoryIds: widget.frequentCategoryIds,
     );
@@ -64,12 +79,14 @@ Future<void> _pumpPicker(
   WidgetTester tester, {
   required List<String> frequentCategoryIds,
   CategoryKind kind = CategoryKind.expense,
+  CategoryTree tree = _tree,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       home: _PickerHost(
         frequentCategoryIds: frequentCategoryIds,
         kind: kind,
+        tree: tree,
       ),
     ),
   );
@@ -119,7 +136,7 @@ void main() {
     expect(find.text('交通'), findsOneWidget);
   });
 
-  testWidgets('点常用项只选中，按确定才返回选择', (tester) async {
+  testWidgets('点常用项里没有子项的类目，直接返回选择并关闭弹层', (tester) async {
     await _pumpPicker(
       tester,
       frequentCategoryIds: const ['cat:expense.food.lunch'],
@@ -128,10 +145,46 @@ void main() {
     await tester.tap(find.text('午餐'));
     await tester.pumpAndSettle();
 
+    expect(find.text('选择类目'), findsNothing);
+    expect(find.text('结果：cat:expense.food.lunch / false'), findsOneWidget);
+  });
+
+  testWidgets('点没有子项的大类，直接返回选择并关闭弹层', (tester) async {
+    await _pumpPicker(tester, frequentCategoryIds: const [], tree: _treeWithLeafRoot);
+
+    await tester.tap(find.text('独苗'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('选择类目'), findsNothing);
+    expect(find.text('结果：cat:expense.standalone / false'), findsOneWidget);
+  });
+
+  testWidgets('点有子项的大类只展开二级，弹层不关闭，可再按确定选大类', (
+    tester,
+  ) async {
+    await _pumpPicker(tester, frequentCategoryIds: const []);
+
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
+
+    // 有下级的大类只展开，不直接返回。
     expect(find.text('选择类目'), findsOneWidget);
-    expect(find.text('已选：餐饮 / 午餐'), findsOneWidget);
+    expect(find.text('已选：餐饮'), findsOneWidget);
+    expect(find.text('午餐'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, '确定'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('选择类目'), findsNothing);
+    expect(find.text('结果：cat:expense.food / false'), findsOneWidget);
+  });
+
+  testWidgets('展开二级后点没有子项的子类，直接返回并关闭弹层', (tester) async {
+    await _pumpPicker(tester, frequentCategoryIds: const []);
+
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('午餐'));
     await tester.pumpAndSettle();
 
     expect(find.text('选择类目'), findsNothing);

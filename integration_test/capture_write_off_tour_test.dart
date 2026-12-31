@@ -142,7 +142,6 @@ void main() {
         ),
       ),
     );
-    final borrow = session.view.borrows.single;
     final txn = session.view.captureReviewTxns.single;
 
     await tester.pumpWidget(
@@ -184,7 +183,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('capture-review-write-off')));
     await _settle(tester);
     expect(find.text('核销待还'), findsOneWidget);
-    await tester.tap(find.byKey(ValueKey('write-off-target-${borrow.id}')));
+    await tester.tap(find.byKey(const ValueKey('write-off-object-party:小李')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('write-off-confirm')));
     await _settle(tester);
     expect(find.text('还款方式'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('write-off-method-partial')));

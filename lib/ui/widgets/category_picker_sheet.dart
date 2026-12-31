@@ -64,6 +64,23 @@ class _CategoryPickerSheetState extends State<_CategoryPickerSheet> {
     Navigator.of(context).pop((id: _pendingId, clear: _pendingId == null));
   }
 
+  /// 点类目后的处理。
+  ///
+  /// 没有下级的类目（叶子类目）直接返回并关闭弹层；带下级的大类先展开二级，
+  /// 由用户在二级里挑，挑完仍可直接返回。
+  void _handleSelected(String? id) {
+    if (id == null) {
+      // 未分类没有下级：直接返回未分类并关闭弹层。
+      Navigator.of(context).pop((id: null, clear: true));
+      return;
+    }
+    if (widget.tree.childrenOf(id).isEmpty) {
+      Navigator.of(context).pop((id: id, clear: false));
+      return;
+    }
+    setState(() => _pendingId = id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -123,7 +140,7 @@ class _CategoryPickerSheetState extends State<_CategoryPickerSheet> {
             tree: widget.tree,
             kind: widget.kind,
             selectedId: _pendingId,
-            onSelected: (id) => setState(() => _pendingId = id),
+            onSelected: _handleSelected,
             frequentCategoryIds: widget.frequentCategoryIds,
           ),
           const SizedBox(height: 12),
