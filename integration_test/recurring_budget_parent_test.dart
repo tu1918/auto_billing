@@ -209,6 +209,9 @@ void main() {
       matching: find.text(ruleTitle),
     );
     await waitFor(tester, option);
+    // 点对象：按金额自动匹配它名下的期次条目。
+    await tester.tap(option.first);
+    await settle(tester, ms: 900);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('write-off-targets')),
@@ -216,7 +219,7 @@ void main() {
       ),
       findsWidgets,
     );
-    await tester.tap(option.first);
+    await tester.tap(find.byKey(const ValueKey('write-off-confirm')));
     await settle(tester, ms: 900);
 
     // 5) 核销后：详情出现「已核销」标记；「计划」行显示上级预算而不是期次。

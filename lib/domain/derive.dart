@@ -1742,16 +1742,30 @@ LedgerView derive(
       if (linkedId != null && linkedId.isNotEmpty) {
         final targetId = survivorId(linkedId);
         final index = txns.indexWhere((txn) => txn.id == targetId);
-        if (index >= 0 &&
-            txns[index].direction == expectedDirection &&
-            txns[index].advanceId == null) {
-          txns[index] = txns[index].copyWith(
-            advanceId: borrow.id,
-            advanceRole: AdvanceRole.settlement,
-            advanceKind: borrow.advanceKind,
-            advanceState: borrow.state,
-            advanceSettledCents: event.amountCents,
-          );
+        final linked = index >= 0 ? txns[index] : null;
+        if (linked != null && linked.direction == expectedDirection) {
+          if (linked.advanceId == null) {
+            txns[index] = linked.copyWith(
+              advanceId: borrow.id,
+              advanceRole: AdvanceRole.settlement,
+              advanceKind: borrow.advanceKind,
+              advanceState: borrow.state,
+              advanceSettledCents: event.amountCents,
+            );
+          } else if (linked.advanceRole == AdvanceRole.settlement) {
+            // 一笔流水核销多笔欠条：结算金额累加，口径仍是「不算收入支出」。
+            txns[index] = linked.copyWith(
+              advanceSettledCents: linked.advanceSettledCents + event.amountCents,
+            );
+          } else {
+            advanceIssues.add(
+              PendingItem(
+                kind: PendingKind.advanceIssue,
+                txnId: linked.id,
+                message: '垫付结算关联的流水对不上，未自动改统计',
+              ),
+            );
+          }
         } else {
           advanceIssues.add(
             PendingItem(

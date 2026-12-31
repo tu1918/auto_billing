@@ -202,6 +202,15 @@ final class PlanFundingUseCase {
   );
 
   /// 把账本里已经存在的流水归属到计划，不再次写入流水或改变余额。
+  /// 把一笔流水追加归属到计划：不撤销流水已有的归属，
+  /// 一笔流水可以分摊给多个计划。
+  Future<void> linkExisting({
+    required PlanSettlementKind kind,
+    required String nodeId,
+    required String txnId,
+    required int amountCents,
+  }) => _linkExisting(kind, nodeId, txnId, amountCents);
+
   Future<void> linkExistingIncome({
     required String nodeId,
     required String txnId,

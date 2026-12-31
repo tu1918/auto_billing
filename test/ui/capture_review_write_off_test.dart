@@ -212,7 +212,6 @@ void main() {
       externalParty: '小李',
       amountCents: 1200,
     );
-    final borrow = session.view.borrows.single;
     await _openSheet(
       tester,
       session,
@@ -227,7 +226,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('capture-review-write-off')));
     await tester.pumpAndSettle();
     expect(find.text('核销待还'), findsOneWidget);
-    await tester.tap(find.byKey(ValueKey('write-off-target-${borrow.id}')));
+    await tester.tap(find.byKey(const ValueKey('write-off-object-party:小李')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('write-off-confirm')));
     await tester.pumpAndSettle();
 
     expect(find.text('还款方式'), findsNothing);
@@ -243,7 +244,6 @@ void main() {
       externalParty: '小李',
       amountCents: 5000,
     );
-    final borrow = session.view.borrows.single;
     await _openSheet(
       tester,
       session,
@@ -252,7 +252,9 @@ void main() {
     );
 
     await _openWriteOffMenu(tester);
-    await tester.tap(find.byKey(ValueKey('write-off-target-${borrow.id}')));
+    await tester.tap(find.byKey(const ValueKey('write-off-object-party:小李')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('write-off-confirm')));
     await tester.pumpAndSettle();
 
     expect(find.text('还款方式'), findsOneWidget);
@@ -273,7 +275,6 @@ void main() {
       externalParty: '小李',
       amountCents: 500,
     );
-    final borrow = session.view.borrows.single;
     await _openSheet(
       tester,
       session,
@@ -282,7 +283,9 @@ void main() {
     );
 
     await _openWriteOffMenu(tester);
-    await tester.tap(find.byKey(ValueKey('write-off-target-${borrow.id}')));
+    await tester.tap(find.byKey(const ValueKey('write-off-object-party:小李')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('write-off-confirm')));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('超出待还金额'), findsWidgets);
@@ -298,7 +301,6 @@ void main() {
       externalParty: '小王',
       amountCents: 1200,
     );
-    final borrow = session.view.borrows.single;
     final txn = session.view.captureReviewTxns.single;
     await _openSheet(
       tester,
@@ -313,7 +315,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('capture-review-write-off')));
     await tester.pumpAndSettle();
     expect(find.text('核销待收'), findsOneWidget);
-    await tester.tap(find.byKey(ValueKey('write-off-target-${borrow.id}')));
+    await tester.tap(find.byKey(const ValueKey('write-off-object-party:小王')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('write-off-confirm')));
     await tester.pumpAndSettle();
 
     expect(session.view.captureReviewTxns, isEmpty);
@@ -330,7 +334,6 @@ void main() {
       externalParty: '小李',
       amountCents: 5000,
     );
-    final borrow = session.view.borrows.single;
     await _openSheet(
       tester,
       session,
@@ -339,7 +342,9 @@ void main() {
     );
 
     await _openWriteOffMenu(tester);
-    await tester.tap(find.byKey(ValueKey('write-off-target-${borrow.id}')));
+    await tester.tap(find.byKey(const ValueKey('write-off-object-party:小李')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('write-off-confirm')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('write-off-method-installment')));
     await tester.pumpAndSettle();

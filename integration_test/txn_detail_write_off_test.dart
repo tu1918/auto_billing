@@ -157,6 +157,11 @@ void main() {
       matching: find.text('核销测试房租'),
     );
     await waitFor(tester, option);
+    // 留时间给外部截图核销对象选择弹层。
+    await settle(tester, ms: 2500);
+    // 点对象：按金额自动匹配它名下的期次条目，条目展开并进入选中态。
+    await tester.tap(option.first);
+    await settle(tester, ms: 800);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('write-off-targets')),
@@ -164,9 +169,7 @@ void main() {
       ),
       findsWidgets,
     );
-    // 留时间给外部截图核销对象选择弹层。
-    await settle(tester, ms: 2500);
-    await tester.tap(option.first);
+    await tester.tap(find.byKey(const ValueKey('write-off-confirm')));
     await settle(tester, ms: 800);
     await waitFor(tester, find.textContaining('已核销'));
     await settle(tester, ms: 2500);
