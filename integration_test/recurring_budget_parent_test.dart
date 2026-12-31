@@ -53,7 +53,7 @@ void main() {
 
   testWidgets('周期事件归属预算：核销后详情显示上级预算与核销标记', (tester) async {
     final stamp = DateTime.now().millisecondsSinceEpoch % 100000;
-    final budgetTitle = '宠物预算$stamp';
+    final budgetTitle = '支出预算';
     final ruleTitle = '宠物医保$stamp';
     final txnDesc = '医保缴费$stamp';
 
@@ -100,23 +100,12 @@ void main() {
       find.byKey(const ValueKey('expense-plan-create-budget')),
     );
     await tester.tap(find.byKey(const ValueKey('expense-plan-create-budget')));
-    await waitFor(tester, find.byKey(const ValueKey('expense-plan-title')));
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-title')),
-      budgetTitle,
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-amount')),
-      '500',
-    );
+    // 新建支出预算是周期预算规则：走「添加预算」的周期与额度。
+    await waitFor(tester, find.byKey(const ValueKey('budget-amount')));
+    await tester.enterText(find.byKey(const ValueKey('budget-amount')), '500');
     await settle(tester, ms: 400);
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
+    await tester.tap(find.byKey(const ValueKey('budget-save')));
     await settle(tester, ms: 700);
-    final leverage = find.byKey(const ValueKey('income-leverage-confirm'));
-    if (leverage.evaluate().isNotEmpty) {
-      await tester.tap(leverage);
-      await settle(tester, ms: 700);
-    }
     await waitFor(tester, find.text(budgetTitle));
 
     // 2) 新建周期支出，并把「归属预算」选成刚才那笔预算。

@@ -761,6 +761,8 @@ class _TxnDetailSheetState extends State<_TxnDetailSheet> {
   Future<void> _pickPlan() async {
     final actions = widget.planLinkActions;
     if (actions == null || _busy) return;
+    await actions.prepareCandidates?.call();
+    if (!mounted) return;
     final links = _planLinks;
     final choice = await showLinkedPlanPicker(
       context,

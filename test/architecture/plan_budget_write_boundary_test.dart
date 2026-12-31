@@ -15,8 +15,9 @@ void main() {
       source,
       isNot(contains('BudgetUseCase(session: widget.session).create')),
     );
-    expect(source, isNot(contains('createUnifiedBudgetFromEntry')));
-    expect(source, isNot(contains('showBudgetEntryDialog')));
+    // 新建支出预算走统一预算适配器（周期预算规则），不再是旧预算入口。
+    expect(source, contains('createUnifiedBudgetFromEntry'));
+    expect(source, contains('showBudgetEntryDialog'));
     expect(source, isNot(contains('planning-add-plan')));
     expect(source, isNot(contains("ValueKey('plan-add')")));
   });

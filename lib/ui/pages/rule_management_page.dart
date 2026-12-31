@@ -27,6 +27,8 @@ import '../widgets/ledger_page_shell.dart';
 import '../widgets/page_more_menu.dart';
 import '../widgets/page_toolbar.dart';
 import '../widgets/ledger_form_dialog.dart';
+import '../adapters/budget_entry_plan_adapter.dart';
+import '../widgets/budget_entry_dialog.dart';
 import '../widgets/plan_create_tray.dart';
 import '../widgets/saving_plan_create_tray.dart';
 import 'income_plan_create_page.dart';
@@ -270,7 +272,10 @@ class _PlanRulesViewState extends State<PlanRulesView> {
   Future<void> _createExpenseRecurring() =>
       _createRecurring(PlanBudgetDirection.outflow);
 
-  /// 支出预算 / 支出目标：先在托盘选类型，再进只含该类型字段的创建页。
+  /// 支出预算 / 支出目标：先在托盘选类型。
+  ///
+  /// 支出预算是周期生成的预算规则（和预算页「添加预算」同一条链路），期次由
+  /// 规则生成，不是一次性计划实例；支出目标仍进支出计划编辑器。
   Future<void> _createExpensePlan() async {
     final mode = await showPlanCreateTray<ExpensePlanMode>(
       context,
@@ -280,7 +285,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
           key: ValueKey('expense-plan-create-budget'),
           icon: Icons.pie_chart_outline,
           title: '支出预算',
-          subtitle: '总额度、期间、类目与今日可用；可挂明细',
+          subtitle: '周期生成的预算规则：周期、额度、类目与今日可用',
           value: ExpensePlanMode.budget,
         ),
         PlanCreateType(
@@ -293,6 +298,27 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       ],
     );
     if (mode == null || !mounted) return;
+    if (mode == ExpensePlanMode.budget) {
+      final input = await showBudgetEntryDialog(
+        context,
+        view: widget.session.view,
+      );
+      if (input == null || !mounted) return;
+      try {
+        await createUnifiedBudgetFromEntry(
+          session: widget.session,
+          input: input,
+        );
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text('保存失败：$error')));
+        }
+      }
+      await _afterChange();
+      return;
+    }
     await _pushEditor(
       ExpensePlanEditorPage(
         session: widget.session,

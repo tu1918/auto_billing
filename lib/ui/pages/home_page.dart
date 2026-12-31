@@ -1450,6 +1450,8 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _addWechatTransferNotice(WechatTransferNotice notice) async {
+    await ensureNextBudgetOccurrences(widget.session);
+    if (!mounted) return;
     final result = await showAddTxnDialog(
       context,
       view: widget.session.view,
@@ -1653,6 +1655,8 @@ class _HomePageState extends State<HomePage>
   Future<void> _addTxn() async {
     final autoFocusAmount = !_addTxnOpened;
     _addTxnOpened = true;
+    await ensureNextBudgetOccurrences(widget.session);
+    if (!mounted) return;
     final result = await showAddTxnDialog(
       context,
       view: widget.session.view,

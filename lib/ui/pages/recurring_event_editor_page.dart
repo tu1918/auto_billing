@@ -221,17 +221,10 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
 
   /// 归属预算：这条周期事件的期次物化后挂到同名预算的同期节点下面。
   ///
-  /// 候选包含周期预算规则（按期解析到覆盖期次日的那一期）和不带规则的
-  /// 单期预算节点（期间覆盖期次日时挂上去）。
+  /// 只能归属到周期预算规则：预算设置是周期生成的规则，不是计划实例。
   Future<void> _pickBudget() async {
     final session = widget.session;
-    final today = _today;
     final recurrence = session.planRecurrences;
-    final occurrenceIds = <String>{
-      for (final occurrences in recurrence.occurrences.values)
-        for (final occurrence in occurrences) occurrence.nodeId,
-    };
-    final closed = session.planBudgetLifecycleOn(today).closedNodeIds;
     final budgetRules = [
       for (final rule in recurrence.activeRules)
         if (rule.defaults.usage == PlanUsage.budget &&
@@ -239,15 +232,6 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
             rule.id != widget.ruleId)
           rule,
     ]..sort((a, b) => a.title.compareTo(b.title));
-    final singleBudgets = [
-      for (final node in session.planBudgetView.nodes)
-        if (!closed.contains(node.id) &&
-            !occurrenceIds.contains(node.id) &&
-            node.direction == _direction &&
-            session.planSemantics.of(node.id)?.usage == PlanUsage.budget &&
-            (node.period.end == null || !node.period.end!.isBefore(today)))
-          node,
-    ]..sort((a, b) => a.period.start.compareTo(b.period.start));
     final picked = await showLedgerModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -271,16 +255,6 @@ class _RecurringEventEditorPageState extends State<RecurringEventEditorPage> {
                 ),
                 selected: rule.id == _budgetId,
                 onTap: () => Navigator.of(sheetContext).pop(rule.id),
-              ),
-            for (final node in singleBudgets)
-              ListTile(
-                key: ValueKey('recurring-event-budget-${node.id}'),
-                title: Text(node.title),
-                subtitle: Text(
-                  '${_shortPeriodText(node.period)} · ¥ ${Money(node.amountCents)}',
-                ),
-                selected: node.id == _budgetId,
-                onTap: () => Navigator.of(sheetContext).pop(node.id),
               ),
           ],
         ),
@@ -715,14 +689,3 @@ String _cadenceText(PlanRecurrenceRule rule) {
   };
   return rule.interval <= 1 ? '每$unit' : '每 ${rule.interval} $unit';
 }
-
-String _shortPeriodText(PlanBudgetPeriod period) {
-  final end = period.end;
-  final start = _monthDay(period.start);
-  if (end == null || end == period.start) return start;
-  return '$start–${_monthDay(end)}';
-}
-
-String _monthDay(DateTime value) =>
-    '${value.month.toString().padLeft(2, '0')}.'
-    '${value.day.toString().padLeft(2, '0')}';

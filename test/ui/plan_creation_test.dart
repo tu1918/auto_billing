@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowledger/application/session/ledger_session.dart';
 import 'package:flowledger/application/usecases/plan_budget.dart';
+import 'package:flowledger/application/usecases/plan_recurrence.dart';
+import 'package:flowledger/application/usecases/plan_semantics.dart';
 import 'package:flowledger/domain/model/plan.dart';
 import 'package:flowledger/domain/model/plan_budget.dart';
 import 'package:flowledger/domain/model/ledger_view.dart';
@@ -156,8 +158,32 @@ Future<void> revealInList(WidgetTester tester, Finder target) async {
   await tester.pumpAndSettle();
 }
 
+
+/// 直接建一个非规则期次的支出预算节点（带「支出预算」语义），给编辑器修订用。
+Future<String> seedBudgetNode(
+  LedgerSession session, {
+  String title = '预算',
+  int amountCents = 100000,
+  required DateTime start,
+  DateTime? end,
+}) async {
+  final nodeId = (await PlanBudgetUseCase(session: session).create(
+    CreatePlanBudget(
+      title: title,
+      direction: PlanBudgetDirection.outflow,
+      amountCents: amountCents,
+      period: PlanBudgetPeriod(start: start, end: end),
+      projection: const PlanBudgetStraightLineProjection(),
+    ),
+  )).id;
+  await PlanSemanticsUseCase(session: session).configure(
+    ConfigurePlanSemantics(nodeId: nodeId, usage: PlanUsage.budget),
+  );
+  return nodeId;
+}
+
 void main() {
-  testWidgets('新建静态支出预算', (tester) async {
+  testWidgets('新建支出预算建成周期预算规则，期次由规则生成', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
     await pumpRules(tester, session);
     await openCreate(
@@ -166,43 +192,35 @@ void main() {
       typeKey: 'expense-plan-create-budget',
     );
 
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-title')),
-      '十二月预算',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-amount')),
-      '1000',
-    );
-    await saveExpensePlan(tester);
+    // 支出预算是周期生成的规则：走「添加预算」的周期与额度。
+    expect(find.text('添加预算'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('budget-amount')), '1000');
+    await tester.tap(find.byKey(const ValueKey('budget-save')));
+    await tester.pumpAndSettle();
 
+    final rule = session.planRecurrences.current.values.single;
+    expect(rule.defaults.usage, PlanUsage.budget);
+    expect(rule.amountCents, 100000);
+    expect(rule.unit, PlanRecurrenceUnit.month);
+    // 期次由规则生成（本月期），不是一次性计划节点。
     final envelope = session.budgetNow.envelopes.single;
-    expect(envelope.direction, PlanDirection.outflow);
     expect(envelope.allocatedCents, 100000);
-    // 新计划默认今天开始（2026-12-15），结束日默认到本月底。
-    expect(envelope.periodStart, DateTime(2026, 12, 15));
+    expect(envelope.periodStart, DateTime(2026, 12, 1));
     expect(envelope.periodEnd, DateTime(2027, 1, 1));
     expect(session.planSemantics.of(envelope.planId)?.usage, PlanUsage.budget);
-    expect(find.text('十二月预算'), findsOneWidget);
   });
 
-  testWidgets('新建支出计划可清空结束日；动态今日可用要先有结束日', (tester) async {
+  testWidgets('编辑支出预算可清空结束日；动态今日可用要先有结束日', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    final nodeId = await seedBudgetNode(
+      session,
+      title: '长期预算',
+      start: DateTime(2026, 12, 15),
+      end: DateTime(2027, 1, 1),
+    );
     await pumpRules(tester, session);
-    await openCreate(
-      tester,
-      'plan-create-expensePlan',
-      typeKey: 'expense-plan-create-budget',
-    );
+    await editNode(tester, nodeId);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-title')),
-      '长期预算',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-amount')),
-      '1000',
-    );
     await tester.tap(find.byKey(const ValueKey('expense-plan-end-clear')));
     await tester.pumpAndSettle();
     expect(find.text('没有结束日时，动态显示今日可用按关闭处理'), findsOneWidget);
@@ -220,66 +238,10 @@ void main() {
 
     await saveExpensePlan(tester);
 
-    final node = session.planBudgetView.nodes.single;
+    final node = session.planBudgetView.byId(nodeId)!;
     expect(node.period.start, DateTime(2026, 12, 15));
     expect(node.period.end, isNull);
     expect(session.planSemantics.of(node.id)!.dailyPacingEnabled, isFalse);
-  });
-
-  testWidgets('新建动态预算按明细反推总额', (tester) async {
-    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    await pumpRules(tester, session);
-    await openCreate(
-      tester,
-      'plan-create-expensePlan',
-      typeKey: 'expense-plan-create-budget',
-    );
-
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-title')),
-      '按事项预算',
-    );
-    await tester.tap(find.text('动态预算'));
-    await tester.pumpAndSettle();
-
-    await tapMoreAction(tester, 'expense-plan-add-item');
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('budget-item-title')),
-      '房租',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('budget-item-amount')),
-      '300',
-    );
-    await tester.tap(find.text('保存').last);
-    await tester.pumpAndSettle();
-
-    await tapMoreAction(tester, 'expense-plan-add-item');
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('budget-item-title')),
-      '吃饭',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('budget-item-amount')),
-      '200',
-    );
-    await tester.tap(find.text('保存').last);
-    await tester.pumpAndSettle();
-
-    await saveExpensePlan(tester);
-
-    final envelope = session.budgetNow.envelopes.single;
-    expect(envelope.allocatedCents, 50000);
-    expect(session.planBudgetView.childrenOf(envelope.planId), hasLength(2));
-    expect(
-      session.planBudgetView
-          .childrenOf(envelope.planId)
-          .map((node) => node.title)
-          .toSet(),
-      {'房租', '吃饭'},
-    );
   });
 
   testWidgets('新建周期支出规则并物化未来期次', (tester) async {
@@ -304,6 +266,52 @@ void main() {
     expect(rule.defaults.usage, PlanUsage.detail);
     expect(session.planRecurrences.occurrencesOf(rule.id), isNotEmpty);
     expect(find.byKey(ValueKey('rule-${rule.id}')), findsOneWidget);
+  });
+
+  testWidgets('归属预算只能选周期预算规则，不列一次性预算节点', (tester) async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await seedBudgetNode(
+      session,
+      title: '一次性预算',
+      start: DateTime(2026, 12, 1),
+      end: DateTime(2027, 1, 1),
+    );
+    final ruleId = await PlanRecurrenceUseCase(session: session).create(
+      CreatePlanRecurrence(
+        title: '每月预算',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 200000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2026, 12, 1),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.budget),
+      ),
+    );
+    await pumpRules(tester, session);
+    await openCreate(tester, 'plan-create-recurringEvent');
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-event-title')),
+      '房租',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('recurring-event-amount')),
+      '200',
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('recurring-event-budget')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const ValueKey('recurring-event-budget')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(ValueKey('recurring-event-budget-$ruleId')),
+      findsOneWidget,
+    );
+    // 一次性预算节点不再出现在归属预算的候选里。
+    expect(find.text('一次性预算'), findsNothing);
   });
 
   testWidgets('收入页新建周期收入规则默认收入方向', (tester) async {
@@ -483,21 +491,13 @@ void main() {
 
   testWidgets('支出预算可以打开编辑器修订和删除', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await seedBudgetNode(
+      session,
+      title: '可编辑预算',
+      start: DateTime(2026, 12, 1),
+      end: DateTime(2027, 1, 1),
+    );
     await pumpRules(tester, session);
-    await openCreate(
-      tester,
-      'plan-create-expensePlan',
-      typeKey: 'expense-plan-create-budget',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-title')),
-      '可编辑预算',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-amount')),
-      '1000',
-    );
-    await saveExpensePlan(tester);
 
     final envelope = session.budgetNow.envelopes.single;
     await editNode(tester, envelope.planId);
@@ -617,21 +617,13 @@ void main() {
 
   testWidgets('静态预算编辑时可以追加明细并从自己负责额度让出', (tester) async {
     final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    await seedBudgetNode(
+      session,
+      title: '静态预算',
+      start: DateTime(2026, 12, 1),
+      end: DateTime(2027, 1, 1),
+    );
     await pumpRules(tester, session);
-    await openCreate(
-      tester,
-      'plan-create-expensePlan',
-      typeKey: 'expense-plan-create-budget',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-title')),
-      '静态预算',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-amount')),
-      '1000',
-    );
-    await saveExpensePlan(tester);
 
     final envelope = session.budgetNow.envelopes.single;
     await editNode(tester, envelope.planId);
@@ -757,42 +749,6 @@ void main() {
     // 编辑收在「更多操作 → 编辑」里。
     await tapMoreAction(tester, 'plan-node-edit');
     expect(find.byKey(const ValueKey('plan-editor-page')), findsOneWidget);
-  });
-
-  testWidgets('新建支出预算超出收入负债比上限时先确认，确认后仍可保存', (tester) async {
-    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
-    await pumpRules(tester, session);
-    await openCreate(
-      tester,
-      'plan-create-expensePlan',
-      typeKey: 'expense-plan-create-budget',
-    );
-
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-title')),
-      '超前消费预算',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-amount')),
-      '1000',
-    );
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
-    await tester.pumpAndSettle();
-
-    // 没有收入计划与实际收入，任何缺口都算超出上限，先弹出确认。
-    expect(find.text('超出收入负债比上限'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('income-leverage-rebalance')),
-      findsOneWidget,
-    );
-    expect(session.budgetNow.envelopes, isEmpty);
-
-    await tester.tap(find.byKey(const ValueKey('income-leverage-confirm')));
-    await tester.pumpAndSettle();
-
-    expect(session.budgetNow.envelopes, hasLength(1));
-    expect(session.budgetNow.envelopes.single.allocatedCents, 100000);
-    expect(find.text('超前消费预算'), findsOneWidget);
   });
 
   testWidgets('收入周期规则可以填写基准金额并物化到期次', (tester) async {

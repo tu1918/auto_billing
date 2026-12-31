@@ -200,6 +200,90 @@ void main() {
     );
   });
 
+  test('预算规则的期次也能选：当下这一期和下一月的预算都在候选里', () async {
+    final (session, _) = await planningSession(now: _now);
+    final recurrence = PlanRecurrenceUseCase(session: session);
+    final ruleId = await recurrence.create(
+      CreatePlanRecurrence(
+        title: '生活费预算',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 300000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2026, 12, 1),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.budget),
+      ),
+    );
+    // 创建时只物化到当前期。
+    await recurrence.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: DateTime(2026, 12, 1),
+      ),
+    );
+    expect(session.planRecurrences.occurrencesOf(ruleId), hasLength(1));
+
+    // 「选计划」前会先把下一期的预算期次补齐物化出来。
+    await ensureNextBudgetOccurrences(session);
+    final occurrences = session.planRecurrences.occurrencesOf(ruleId);
+    expect(occurrences, hasLength(2));
+    expect(occurrences.last.period.start, DateTime(2027, 1, 1));
+
+    final candidates = planCandidatesForEntry(
+      session,
+      flow: FlowKind.expense,
+      occurredAt: _now,
+    );
+    final ids = candidates.map((candidate) => candidate.nodeId).toSet();
+    expect(ids, containsAll(occurrences.map((item) => item.nodeId)));
+    expect(
+      candidates
+          .firstWhere((candidate) => candidate.nodeId == occurrences.last.nodeId)
+          .periodStart,
+      DateTime(2027, 1, 1),
+    );
+  });
+
+  testWidgets('记一笔可以选下一月的预算期次', (tester) async {
+    final (session, _) = await planningSession(now: _now);
+    final recurrence = PlanRecurrenceUseCase(session: session);
+    final ruleId = await recurrence.create(
+      CreatePlanRecurrence(
+        title: '生活费预算',
+        direction: PlanBudgetDirection.outflow,
+        amountCents: 300000,
+        unit: PlanRecurrenceUnit.month,
+        anchorDate: DateTime(2026, 12, 1),
+        defaults: const PlanRecurrenceDefaults(usage: PlanUsage.budget),
+      ),
+    );
+    await recurrence.materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: DateTime(2026, 12, 1),
+      ),
+    );
+    await ensureNextBudgetOccurrences(session);
+    final next = session.planRecurrences.occurrencesOf(ruleId).last;
+
+    final box = await _openAddTxn(tester, session);
+    await tester.tap(find.byKey(const ValueKey('add-txn-plan-picker')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(ValueKey('plan-node-option:${next.nodeId}')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(ValueKey('plan-node-option:${next.nodeId}')));
+    await tester.pumpAndSettle();
+    expect(find.text('生活费预算'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextFormField, '金额（元）'), '30');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(box.result, isA<AddTxnEntry>());
+    expect((box.result as AddTxnEntry).input.planLink?.nodeId, next.nodeId);
+  });
+
   testWidgets('记一笔可以选支出预算，并把节点带回流水输入', (tester) async {
     final (session, _) = await planningSession(now: _now);
     final budget = await _createNode(
