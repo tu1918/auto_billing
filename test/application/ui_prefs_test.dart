@@ -8,6 +8,26 @@ import 'package:flowledger/infra/store/file_ui_prefs_store.dart';
 import 'package:flowledger/ports/ui_prefs.dart';
 
 void main() {
+  test('首页预算进度引用默认自动，设置后新实例读回', () async {
+    final store = MemoryUiPrefsStore();
+    final prefs = UiPrefsUseCase(store: store);
+    await prefs.load();
+    expect(prefs.homeBudgetRef, isNull);
+
+    await prefs.setHomeBudgetRef('rule:r1');
+    expect(prefs.homeBudgetRef, 'rule:r1');
+
+    final reopened = UiPrefsUseCase(store: store);
+    await reopened.load();
+    expect(reopened.homeBudgetRef, 'rule:r1');
+
+    await reopened.setHomeBudgetRef(null);
+    expect(reopened.homeBudgetRef, isNull);
+    final cleared = UiPrefsUseCase(store: store);
+    await cleared.load();
+    expect(cleared.homeBudgetRef, isNull);
+  });
+
   test('账户功能首次按已有账户证据决定并持久化', () async {
     final store = MemoryUiPrefsStore();
     final prefs = UiPrefsUseCase(store: store);

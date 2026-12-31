@@ -47,6 +47,7 @@ final class UiPrefsUseCase {
   bool _autoOpenCaptureReview = false;
   Set<String> _readTodoIds = {};
   HomeStripsSettings _homeStrips = const HomeStripsSettings.fallback();
+  String? _homeBudgetRef;
   Set<TrayPage>? _trayPages;
 
   Set<TxnNotifyType> get notifications => {..._notifications};
@@ -103,6 +104,9 @@ final class UiPrefsUseCase {
   /// 首页提示条的显示配置。
   HomeStripsSettings get homeStrips => _homeStrips;
 
+  /// 首页预算进度固定看哪条预算；null 表示自动（优先总支出预算）。
+  String? get homeBudgetRef => _homeBudgetRef;
+
   /// 用户加入常驻托盘的展示页；首页固定常驻，不在这里。
   ///
   /// 从未配置过时返回默认托盘（收入、分配、往来）；用户全部移出时返回空集。
@@ -142,6 +146,7 @@ final class UiPrefsUseCase {
     if (rawStrips != null) {
       _homeStrips = HomeStripsSettings.fromJsonString(rawStrips);
     }
+    _homeBudgetRef = await store.loadHomeBudgetRef();
     _trayPages = switch (await store.loadTrayPages()) {
       null => null,
       final pages => {...pages},
@@ -205,6 +210,13 @@ final class UiPrefsUseCase {
   Future<void> setHomeStrips(HomeStripsSettings settings) async {
     await store.saveHomeStrips(settings.toJsonString());
     _homeStrips = settings;
+  }
+
+  Future<void> setHomeBudgetRef(String? ref) async {
+    final value = ref?.trim();
+    final normalized = value == null || value.isEmpty ? null : value;
+    await store.saveHomeBudgetRef(normalized);
+    _homeBudgetRef = normalized;
   }
 
   Future<void> setTrayPages(Set<TrayPage> pages) async {

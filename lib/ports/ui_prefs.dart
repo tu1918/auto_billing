@@ -208,6 +208,11 @@ abstract interface class UiPrefsStore {
 
   Future<void> saveHomeStrips(String json);
 
+  /// 首页预算进度固定看哪条预算：预算规则 / 预算节点的引用；null 表示自动。
+  Future<String?> loadHomeBudgetRef();
+
+  Future<void> saveHomeBudgetRef(String? ref);
+
   /// 用户加入常驻托盘的展示页；首页固定常驻，不在这里。
   ///
   /// null 表示从未配置过（读取默认托盘：收入、分配、往来）；空集合表示
