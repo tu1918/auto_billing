@@ -3,16 +3,19 @@ import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
 import '../../application/usecases/plan_funding.dart';
+import '../../application/usecases/plan_recurrence.dart';
 import '../../core/money.dart';
 import '../../domain/model/draft.dart';
 import '../../domain/model/ledger_view.dart';
 import '../../domain/model/plan_budget.dart';
+import '../../domain/model/plan_recurrence.dart';
 import '../../domain/model/plan_semantics.dart';
+import '../../domain/plan_recurrence_schedule.dart';
 
 /// 一条流水可以归属到的一个计划。
 ///
-/// 关联计划只列不随时间展开的计划：周期规则生成的期次只用于核销，
-/// 不在这里出现。
+/// 预算规则的期次就是各期预算（含下一期），也能在选计划里挑；周期事件
+/// （detail）的期次只用于核销，不在这里出现。
 final class TxnPlanCandidate {
   const TxnPlanCandidate({
     required this.nodeId,
@@ -97,7 +100,11 @@ final class TxnPlanLinkActions {
     required this.link,
     required this.replaceLinks,
     required this.writeOffsOf,
+    this.prepareCandidates,
   });
+
+  /// 打开选计划弹层前先做的事：把预算规则下一期的期次补齐物化。
+  final Future<void> Function()? prepareCandidates;
 
   /// 这条流水还能归属到的有效计划。
   final List<TxnPlanCandidate> Function(Txn txn) candidates;
@@ -119,6 +126,7 @@ final class TxnPlanLinkActions {
 /// 把会话里的统一计划节点包成详情弹层要用的写操作。
 TxnPlanLinkActions txnPlanLinkActionsFor(LedgerSession session) =>
     TxnPlanLinkActions(
+      prepareCandidates: () => ensureNextBudgetOccurrences(session),
       candidates: (txn) => txnPlanCandidates(session, txn),
       linksOf: (txn) => txnPlanLinks(session, txn),
       link: (txn, nodeId, amountCents) async {
@@ -183,10 +191,13 @@ List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
   final closed = session.planBudgetLifecycleOn(session.now).closedNodeIds;
   final funding = session.planFunding;
   final projectionQueries = session.projectionQueries;
-  // 周期规则物化出来的期次只用于核销，不进关联计划。
+  // 周期事件（detail）物化出来的期次只用于核销，不进关联计划；预算规则的
+  // 期次就是各期预算（含下一期），照常列出来。
   final occurrenceNodeIds = <String>{
-    for (final occurrences in session.planRecurrences.occurrences.values)
-      for (final occurrence in occurrences) occurrence.nodeId,
+    for (final entry in session.planRecurrences.occurrences.entries)
+      if (session.planRecurrences.byId(entry.key)?.defaults.usage !=
+          PlanUsage.budget)
+        for (final occurrence in entry.value) occurrence.nodeId,
   };
   final candidates = <TxnPlanCandidate>[];
   for (final node in tree.nodes) {
@@ -237,6 +248,22 @@ List<TxnPlanCandidate> _planCandidates(LedgerSession session) {
     return left.nodeId.compareTo(right.nodeId);
   });
   return candidates;
+}
+
+/// 「选计划」可以选下一期的预算：先把每条预算规则下一期的期次补齐物化。
+///
+/// 预算规则创建时只物化到当前期；下一期要选了才有。物化按 key 去重，重
+/// 复调用不会重复生成。
+Future<void> ensureNextBudgetOccurrences(LedgerSession session) async {
+  final today = planBudgetDay(session.now);
+  for (final rule in session.planRecurrences.activeRules) {
+    if (rule.defaults.usage != PlanUsage.budget) continue;
+    final next = nextPlanRecurrenceStart(rule, today);
+    if (next == null) continue;
+    await PlanRecurrenceUseCase(session: session).materialize(
+      MaterializePlanRecurrence(ruleId: rule.id, throughDay: next),
+    );
+  }
 }
 
 /// 把一笔流水归属到计划；只写结算记录，不写流水、不动余额。
@@ -405,6 +432,8 @@ Future<int?> linkSelectedTxnsToPlan({
     return null;
   }
 
+  await ensureNextBudgetOccurrences(session);
+  if (!context.mounted) return null;
   final candidates = txnPlanCandidates(session, pending.first);
   if (candidates.isEmpty) {
     _showPlanLinkMessage(context, '没有可关联的计划');

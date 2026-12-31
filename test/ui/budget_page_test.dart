@@ -5,6 +5,8 @@ import 'package:flowledger/application/usecases/add_txn.dart';
 import 'package:flowledger/application/usecases/budget.dart';
 import 'package:flowledger/application/usecases/budget_transfer.dart';
 import 'package:flowledger/application/usecases/plan.dart';
+import 'package:flowledger/application/usecases/plan_recurrence.dart';
+import 'package:flowledger/domain/model/plan_recurrence.dart';
 import 'package:flowledger/application/usecases/funding_allocation.dart';
 import 'package:flowledger/application/usecases/planning.dart';
 import 'package:flowledger/domain/model/budget.dart';
@@ -455,4 +457,43 @@ void main() {
     expect(session.planFunding.actualPaidByNode(nodeId), 12000);
     expect(session.planFunding.settlements.single.ledgerTxnId, txn.id);
   });
+
+  testWidgets('BP-P05 预算页修订预算改到周期规则上，这期及以后一起改', (tester) async {
+    usePhoneHeight(tester);
+    final (session, _) = await planningSession();
+    final nodeId = await createUnifiedBudgetFromEntry(
+      session: session,
+      input: const BudgetEntryInput(
+        direction: PlanDirection.outflow,
+        period: BudgetPeriodUnit.month,
+        scope: BudgetScope.total,
+        allocatedCents: 100000,
+      ),
+    );
+    final ruleId = session.planRecurrences.current.values.single.id;
+    await PlanRecurrenceUseCase(session: session).materialize(
+      MaterializePlanRecurrence(
+        ruleId: ruleId,
+        throughDay: DateTime(2026, 12, 1),
+      ),
+    );
+    final nextNodeId = session.planRecurrences.occurrencesOf(ruleId).last.nodeId;
+
+    await tester.pumpWidget(MaterialApp(home: BudgetPage(session: session)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(ValueKey('budget-edit:$nodeId')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('budget-revise-amount')),
+      '800.00',
+    );
+    await tester.tap(find.byKey(const ValueKey('budget-revise-save')));
+    await tester.pumpAndSettle();
+
+    expect(session.budgetNow.envelopes.single.allocatedCents, 80000);
+    expect(session.planRecurrences.byId(ruleId)!.amountCents, 80000);
+    expect(session.planBudgetView.byId(nextNodeId)!.amountCents, 80000);
+  });
+
 }

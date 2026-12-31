@@ -586,6 +586,8 @@ class _CaptureReviewCardState extends State<_CaptureReviewCard> {
   Future<void> _pickPlan() async {
     if (_saving) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    await ensureNextBudgetOccurrences(_sheet.session);
+    if (!mounted) return;
     final candidates = _planOptions;
     if (candidates.isEmpty) {
       _message('没有可关联的收支计划');

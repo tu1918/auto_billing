@@ -94,26 +94,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('allocation-add-expense')));
     await settle(tester, ms: 600);
     await tester.tap(find.byKey(const ValueKey('expense-plan-create-budget')));
-    await waitFor(tester, find.byKey(const ValueKey('expense-plan-title')));
+    // 新建支出预算是周期预算规则：走「添加预算」的周期与额度。
+    await waitFor(tester, find.byKey(const ValueKey('budget-amount')));
     await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-title')),
-      '生活费',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('expense-plan-amount')),
+      find.byKey(const ValueKey('budget-amount')),
       '5000',
     );
     await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('expense-plan-save')));
+    await tester.tap(find.byKey(const ValueKey('budget-save')));
     await settle(tester, ms: 600);
-    final leverageConfirm = find.byKey(
-      const ValueKey('income-leverage-confirm'),
-    );
-    if (leverageConfirm.evaluate().isNotEmpty) {
-      await tester.tap(leverageConfirm);
-      await settle(tester, ms: 600);
-    }
-    await waitFor(tester, find.text('生活费'));
+    await waitFor(tester, find.text('支出预算'));
 
     // 新建攒钱计划 → 固定攒 → 目标攒。
     await scrollTo(tester, find.byKey(const ValueKey('allocation-add-saving')));

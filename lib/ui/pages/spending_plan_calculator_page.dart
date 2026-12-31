@@ -4,8 +4,8 @@ import '../../application/session/ledger_session.dart';
 import '../../core/money.dart';
 import '../../domain/model/plan.dart';
 import '../../domain/model/spending_plan_view.dart';
-import '../../domain/rules/report.dart';
-import 'expense_plan_editor_page.dart';
+import '../adapters/budget_entry_plan_adapter.dart';
+import '../widgets/budget_entry_dialog.dart';
 
 /// 支出规划计算器：选规划对象、问上限、问「假如在某天花一笔」。
 ///
@@ -108,19 +108,14 @@ class _SpendingPlanCalculatorPageState
   }
 
   Future<void> _newExpensePlan() async {
-    final created = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => ExpensePlanEditorPage(
-          session: widget.session,
-          initialPeriod: ReportPeriod(
-            unit: ReportPeriodUnit.day,
-            start: widget.rangeStart,
-            end: widget.rangeEnd,
-          ),
-        ),
-      ),
+    // 支出预算是周期生成的预算规则（和预算页「添加预算」同一条链路）。
+    final input = await showBudgetEntryDialog(
+      context,
+      view: widget.session.view,
     );
-    if (created == true && mounted) setState(() {});
+    if (input == null || !mounted) return;
+    await createUnifiedBudgetFromEntry(session: widget.session, input: input);
+    if (mounted) setState(() {});
   }
 
   @override
