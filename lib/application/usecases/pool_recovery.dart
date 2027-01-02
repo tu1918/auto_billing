@@ -41,7 +41,7 @@ final class PoolRecoveryUseCase {
     final today = DateTime(now.year, now.month, now.day);
     final ref = await PlanBudgetUseCase(session: session).create(
       CreatePlanBudget(
-        title: '补回资金池 · ${assessment.periodKey}',
+        title: '存回上月超支 · ${assessment.periodKey}',
         direction: PlanBudgetDirection.inflow,
         amountCents: assessment.deficitCents,
         period: PlanBudgetPeriod(start: today, end: _addMonths(today, count)),

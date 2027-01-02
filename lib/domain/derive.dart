@@ -2117,6 +2117,7 @@ LedgerView derive(
 
   return LedgerView(
     accounts: accountTracking ? accountList : const [],
+    accountTrackingEnabled: accountTracking,
     txns: txns,
     deletedTxns: merged
         .where((txn) => deletedIds.contains(txn.id))
