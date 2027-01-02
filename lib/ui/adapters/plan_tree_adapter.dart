@@ -28,6 +28,21 @@ Future<void> makeRoomInParent(
   var deficit = neededCents - view.availableAt(parentId);
   if (deficit <= 0) return;
 
+  // 预算的总额是用户定的上限：子预算只能从父预算里分出来，不能反向把父预算
+  // 总额撑大。普通计划没有这条约束（保持原有的「追加」行为）。
+  final isBudget =
+      (session.planSemantics.of(parentId)?.usage ?? PlanUsage.budget) ==
+      PlanUsage.budget;
+  if (isBudget) {
+    final remainder = _remainderChildOf(session, view, parentId);
+    final room =
+        (view.ownAmountAt(parentId) > 0 ? view.ownAmountAt(parentId) : 0) +
+        (remainder == null ? 0 : view.ownAmountAt(remainder.id));
+    if (deficit > room) {
+      throw ArgumentError('子预算金额不能超过父预算剩余额度');
+    }
+  }
+
   final own = view.ownAmountAt(parentId);
   final reduce = own <= 0 ? 0 : (deficit < own ? deficit : own);
   if (reduce > 0) {
@@ -89,7 +104,7 @@ Future<void> makeRoomInParent(
     }
   }
 
-  if (deficit > 0 && parent.parentId == null) {
+  if (deficit > 0 && parent.parentId == null && !isBudget) {
     await PlanBudgetUseCase(session: session).revise(
       RevisePlanBudget(
         nodeId: parentId,

@@ -1,4 +1,4 @@
-enum LegacyPlanSourceKind { plan, futureFlow, budget, recurringRule }
+enum LegacyPlanSourceKind { plan, futureFlow, budget, budgetNode, recurringRule }
 
 final class PlanMigrationLink {
   const PlanMigrationLink({

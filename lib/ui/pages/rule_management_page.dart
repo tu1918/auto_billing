@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../../application/session/ledger_session.dart';
+import '../../application/usecases/plan_recurrence.dart';
 import '../../application/usecases/pool_recovery.dart';
 import '../../application/usecases/ui_prefs.dart';
 import '../../core/money.dart';
@@ -113,6 +114,21 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _maybePromptPoolDeficit(),
       );
+    }
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _ensureCurrentBudgets(),
+    );
+  }
+
+  /// 跨月后预算规则当期期次还没物化：进来先补齐，否则「支出预算」列表是空的。
+  Future<void> _ensureCurrentBudgets() async {
+    try {
+      final created = await PlanRecurrenceUseCase(
+        session: widget.session,
+      ).materializeBudgetOccurrencesThrough(widget.session.now);
+      if (created > 0 && mounted) setState(() {});
+    } catch (_) {
+      // 物化失败不挡列表，下次进入再试。
     }
   }
 
@@ -342,7 +358,10 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     );
   }
 
-  /// 所有周期规则物化出来的期次节点（连同子树）不再作为独立规则重复列出。
+  /// 周期规则物化出来的期次节点（连同子树）不按普通节点重复列出。
+  ///
+  /// 预算规则的「当期」期次例外：它就是当期预算卡，留在「支出预算」列表里；
+  /// 预算规则的其它期次（过去 / 下一期）以及非预算规则的期次照常隐藏。
   Set<String> get _occurrenceNodeIds {
     final view = widget.session.planBudgetView;
     final ids = <String>{};
@@ -353,10 +372,17 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       }
     }
 
+    final currentBudgetNodeIds = {
+      for (final envelope in widget.session.budgetNow.envelopes) envelope.planId,
+    };
     for (final rule in widget.session.planRecurrences.current.values) {
+      final isBudgetRule = rule.defaults.usage == PlanUsage.budget;
       for (final occurrence in widget.session.planRecurrences.occurrencesOf(
         rule.id,
       )) {
+        if (isBudgetRule && currentBudgetNodeIds.contains(occurrence.nodeId)) {
+          continue;
+        }
         final node = view.byId(occurrence.nodeId);
         if (node != null) visit(node);
       }
@@ -721,7 +747,8 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       (rule) =>
           rule.direction == PlanBudgetDirection.inflow &&
           !_isDueRule(rule) &&
-          !rule.defaults.savingPlan,
+          !rule.defaults.savingPlan &&
+          rule.defaults.usage != PlanUsage.budget,
     );
     final segments = _segments(
       direction: PlanBudgetDirection.inflow,
@@ -791,7 +818,9 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     );
     final expenseRules = _rules(
       (rule) =>
-          rule.direction == PlanBudgetDirection.outflow && !_isDueRule(rule),
+          rule.direction == PlanBudgetDirection.outflow &&
+          !_isDueRule(rule) &&
+          rule.defaults.usage != PlanUsage.budget,
     );
     return ListView(
       key: const ValueKey('allocation-rules-list'),

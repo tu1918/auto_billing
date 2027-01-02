@@ -29,6 +29,7 @@ import '../application/usecases/import_local_bills.dart';
 import '../application/usecases/link_paths.dart';
 import '../application/usecases/page_extensions.dart';
 import '../application/usecases/plan_migration.dart';
+import '../application/usecases/plan_recurrence.dart';
 import '../application/usecases/replay_parses.dart';
 import '../application/usecases/retention.dart';
 import '../application/usecases/theme_extensions.dart';
@@ -258,11 +259,13 @@ Future<BootData> bootstrap() async {
           migration.migratedPlans +
           migration.migratedFlows +
           migration.migratedBudgets +
+          migration.migratedBudgetNodes +
           migration.migratedRules;
       final pending =
           migration.pendingPlans +
           migration.pendingFlows +
           migration.pendingBudgets +
+          migration.pendingBudgetNodes +
           migration.pendingRules;
       if (migrated > 0 || pending > 0) {
         diagnostics.log(LogLevel.info, 'plan_migration', {
@@ -281,6 +284,16 @@ Future<BootData> bootstrap() async {
     if (removedLegacyBudgets > 0) {
       diagnostics.log(LogLevel.info, 'legacy_budgets_closed', {
         'legacyPlans': removedLegacyBudgets,
+      });
+    }
+    // 预算规则跨月后当期期次要靠读取前补齐；启动时先把当期预算物化出来。
+    try {
+      await PlanRecurrenceUseCase(
+        session: session,
+      ).materializeBudgetOccurrencesThrough(session.now);
+    } on Object catch (error) {
+      diagnostics.log(LogLevel.warning, 'budget_materialize_failed', {
+        'error': '$error',
       });
     }
     final accountTrackingEnabled = await uiPrefs.ensureAccountTrackingEnabled(
