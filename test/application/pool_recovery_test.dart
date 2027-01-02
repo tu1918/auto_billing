@@ -68,7 +68,7 @@ void main() {
     expect(policy.periodicSaveCents, 133334);
     expect(
       session.planBudgetView.byId(goalId)!.title,
-      contains('补回资金池'),
+      contains('存回上月超支'),
     );
     expect(session.planBudgetView.byId(goalId)!.amountCents, 400000);
     // 已经安排过，不再重复提示。
