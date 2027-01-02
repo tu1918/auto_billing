@@ -704,6 +704,7 @@ final class LedgerView {
     this.totalFundsBaselineCents = 0,
     this.totalFundsBaselineAt,
     this.incomeLeverageLimitPercent = defaultIncomeLeverageLimitPercent,
+    this.accountTrackingEnabled = true,
   }) : _txns = txns;
 
   factory LedgerView.empty() => const LedgerView(
@@ -718,6 +719,9 @@ final class LedgerView {
   );
 
   final List<Account> accounts;
+
+  /// 账户追踪关闭时按一个默认资金池核算：没有账户归因的流水也照常流入/流出一个池。
+  final bool accountTrackingEnabled;
   final List<Txn> _txns;
 
   /// 用户明确删除后仍保留在账本里的流水，供审计 / 回收站使用。
@@ -1008,16 +1012,20 @@ final class LedgerView {
     return AccountKind.funds;
   }
 
-  TxnEffects effectsOf(Txn txn) => txnEffectsOf(txn, accountKind: _kindOf(txn));
+  TxnEffects effectsOf(Txn txn) => accountTrackingEnabled
+      ? txnEffectsOf(txn, accountKind: _kindOf(txn))
+      : txnEffectsOf(txn, accountKind: AccountKind.funds, singlePool: true);
 }
 
 TxnEffects txnEffectsOf(
   Txn txn, {
   AccountKind accountKind = AccountKind.funds,
+  /// 账户追踪关闭时所有流水都归一个默认资金池：没有 accountId 也照常动余额。
+  bool singlePool = false,
 }) {
   final effective = txn.isEffective;
   final balanceAffects =
-      txn.accountId != null &&
+      (singlePool || txn.accountId != null) &&
       !txn.isClosed &&
       !txn.isAccountUnread &&
       txn.affectsBalance;

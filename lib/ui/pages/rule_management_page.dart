@@ -141,8 +141,8 @@ class _PlanRulesViewState extends State<PlanRulesView> {
     final mode = await showLedgerDialog<PoolDeficitMode>(
       context: context,
       builder: (dialogContext) => LedgerFormDialog(
-        title: const Text('上期超额消耗了资金池'),
-        confirmLabel: '下期一次性补回',
+        title: Text('上个月支出比收入多了 ¥ ${Money(pending.deficitCents)}'),
+        confirmLabel: '这个月一次性存回',
         confirmKey: const ValueKey('pool-deficit-one-off'),
         onConfirm: () =>
             Navigator.of(dialogContext).pop(PoolDeficitMode.oneOff),
@@ -152,10 +152,9 @@ class _PlanRulesViewState extends State<PlanRulesView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '¥ ${Money(pending.deficitCents)} · '
-              '${pending.periodStart.year}-${pending.periodStart.month.toString().padLeft(2, '0')}'
-              '\n流入 ¥ ${Money(pending.inflowCents)}，流出 ¥ ${Money(pending.outflowCents)}，'
-              '差额需要从后面的收入补回。',
+              '${pending.periodStart.year} 年 ${pending.periodStart.month} 月：'
+              '支出 ¥ ${Money(pending.outflowCents)}，收入 ¥ ${Money(pending.inflowCents)}。'
+              '\n这个月要存回 ¥ ${Money(pending.deficitCents)} 吗？',
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -166,14 +165,14 @@ class _PlanRulesViewState extends State<PlanRulesView> {
                   onPressed: () =>
                       Navigator.of(dialogContext)
                           .pop(PoolDeficitMode.installment),
-                  child: const Text('分 3 期慢慢补回'),
+                  child: const Text('分 3 期存回'),
                 ),
                 TextButton(
                   key: const ValueKey('pool-deficit-dismiss'),
                   onPressed: () =>
                       Navigator.of(dialogContext)
                           .pop(PoolDeficitMode.dismissed),
-                  child: const Text('暂不补回'),
+                  child: const Text('先不存回'),
                 ),
               ],
             ),
@@ -188,7 +187,7 @@ class _PlanRulesViewState extends State<PlanRulesView> {
       await _afterChange();
       if (mode != PoolDeficitMode.dismissed) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('已生成资金池补回目标')));
+            .showSnackBar(const SnackBar(content: Text('已创建存回目标')));
       }
     } catch (error) {
       if (!mounted) return;

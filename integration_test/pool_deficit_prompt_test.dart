@@ -77,12 +77,12 @@ void main() {
       ),
     );
     await settle(tester);
-    expect(find.text('上期超额消耗了资金池'), findsOneWidget);
+    expect(find.text('上个月支出比收入多了 ¥ 9000.00'), findsOneWidget);
     await shot(tester, '11-pool-deficit-dialog');
 
     await tester.tap(find.byKey(const ValueKey('pool-deficit-installment')));
     await settle(tester);
-    expect(find.textContaining('补回资金池'), findsWidgets);
+    expect(find.textContaining('存回上月超支'), findsWidgets);
     await shot(tester, '12-pool-deficit-goal');
   });
 }
