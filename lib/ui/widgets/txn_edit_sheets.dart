@@ -282,6 +282,17 @@ class _TxnClassificationSheetState extends State<TxnClassificationSheet> {
     ));
   }
 
+  /// 点类目后的处理：没有下级的类目（叶子类目）直接确认并关闭弹层；
+  /// 带下级的大类先展开二级，由用户在二级里挑。
+  void _handleCategorySelected(String? id) {
+    if (id != null && widget.view.categories.childrenOf(id).isNotEmpty) {
+      setState(() => _categoryId = id);
+      return;
+    }
+    _categoryId = id;
+    _confirm();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -342,7 +353,7 @@ class _TxnClassificationSheetState extends State<TxnClassificationSheet> {
                     tree: tree,
                     kind: kind,
                     selectedId: _categoryId,
-                    onSelected: (id) => setState(() => _categoryId = id),
+                    onSelected: _handleCategorySelected,
                     frequentCategoryIds: frequentCategoryIdsOf(
                       widget.view,
                       kind: kind,
