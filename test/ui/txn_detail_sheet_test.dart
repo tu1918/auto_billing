@@ -864,9 +864,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('午餐'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '确定'));
-    await tester.pumpAndSettle();
 
+    expect(find.text('修改分类'), findsNothing);
     expect(saved, 'cat:expense.food.lunch');
   });
 
