@@ -23,6 +23,8 @@ final class PlanMigrationSummary {
     required this.pendingFlows,
     required this.migratedBudgets,
     required this.pendingBudgets,
+    this.migratedBudgetNodes = 0,
+    this.pendingBudgetNodes = 0,
     this.migratedRules = 0,
     this.pendingRules = 0,
     this.retiredDueCompanions = 0,
@@ -34,6 +36,10 @@ final class PlanMigrationSummary {
   final int pendingFlows;
   final int migratedBudgets;
   final int pendingBudgets;
+
+  /// 旧「支出预算」统一节点（不是周期规则）迁成预算规则的条数。
+  final int migratedBudgetNodes;
+  final int pendingBudgetNodes;
   final int migratedRules;
   final int pendingRules;
 
@@ -135,6 +141,43 @@ final class PlanMigrationUseCase {
       await _migrateBudget(envelope);
       migratedBudgets++;
     }
+    // 上一版「支出预算」是一次性 PlanBudgetNode；现在预算是一种周期规则。
+    // 把还活跃、没有规则来源的旧预算节点包成预算规则，原节点当首期。
+    var migratedBudgetNodes = 0;
+    var pendingBudgetNodes = 0;
+    final occurrenceNodeIds = {
+      for (final occurrences in session.planRecurrences.occurrences.values)
+        for (final occurrence in occurrences) occurrence.nodeId,
+    };
+    final closedBudgetNodeIds = session
+        .planBudgetLifecycleOn(session.now)
+        .closedNodeIds;
+    for (final node in session.planBudgetView.nodes) {
+      if (node.parentId != null) continue;
+      if (occurrenceNodeIds.contains(node.id)) continue;
+      if (closedBudgetNodeIds.contains(node.id)) continue;
+      final usage = session.planSemantics.of(node.id)?.usage ?? PlanUsage.budget;
+      if (usage != PlanUsage.budget) continue;
+      if (session.planMigration.linkOf(
+            LegacyPlanSourceKind.budgetNode,
+            node.id,
+          ) !=
+          null) {
+        continue;
+      }
+      final reason = _budgetNodePendingReason(node);
+      if (reason != null) {
+        await _recordPending(
+          LegacyPlanSourceKind.budgetNode,
+          node.id,
+          reason,
+        );
+        pendingBudgetNodes++;
+        continue;
+      }
+      await _migrateBudgetNode(node);
+      migratedBudgetNodes++;
+    }
     var migratedRules = 0;
     var pendingRules = 0;
     for (final rule in session.legacyPlanning.rules) {
@@ -166,6 +209,8 @@ final class PlanMigrationUseCase {
       pendingFlows: pendingFlows,
       migratedBudgets: migratedBudgets,
       pendingBudgets: pendingBudgets,
+      migratedBudgetNodes: migratedBudgetNodes,
+      pendingBudgetNodes: pendingBudgetNodes,
       migratedRules: migratedRules,
       pendingRules: pendingRules,
       retiredDueCompanions: retiredDueCompanions,
@@ -529,6 +574,103 @@ final class PlanMigrationUseCase {
     await _recordResolved(LegacyPlanSourceKind.budget, envelope.planId, ruleId);
   }
 
+  String? _budgetNodePendingReason(PlanBudgetNode node) {
+    if (node.period.end == null) return '旧预算没有结束日，无法判断预算周期';
+    if (_budgetNodeUnit(node.period) == null) {
+      return '旧预算的期间不是标准周期，无法推断预算周期';
+    }
+    if (node.amountCents <= 0) return '旧预算金额无效';
+    return null;
+  }
+
+  /// 把旧的一次性支出预算节点包成一条预算周期规则，原节点当首期。
+  Future<void> _migrateBudgetNode(PlanBudgetNode node) async {
+    final policy = session.planSemantics.of(node.id);
+    final unit = _budgetNodeUnit(node.period)!;
+    final start = planBudgetDay(node.period.start);
+    final ownAmountCents = session.planBudgetView.ownAmountAt(node.id);
+    var ruleId = '';
+    await session.run((tx) async {
+      tx.append((id, now) {
+        ruleId = id;
+        return PlanRecurrenceRuleCreated(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          rule: PlanRecurrenceRule(
+            id: id,
+            title: node.title,
+            direction: node.direction,
+            amountCents: node.amountCents,
+            ownAmountCents: ownAmountCents,
+            unit: unit,
+            interval: 1,
+            anchorDate: start,
+            placement: PlanRecurrencePlacement.spread,
+            effectiveFrom: start,
+            defaults: PlanRecurrenceDefaults(
+              categoryId: policy?.categoryId,
+              counterpartyId: policy?.counterpartyId,
+              preferredAccountId: policy?.preferredAccountId,
+              rolloverPolicy:
+                  policy?.rolloverPolicy ?? BudgetRolloverPolicy.none,
+              dailyPacingEnabled: policy?.dailyPacingEnabled ?? true,
+              dailyPaceCents: policy?.dailyPaceCents,
+              usage: PlanUsage.budget,
+              timingCertainty:
+                  policy?.timingCertainty ?? TimingCertainty.fixed,
+              windowDays: policy?.windowDays ?? 0,
+            ),
+          ),
+        );
+      });
+      tx.append(
+        (id, now) => PlanRecurrenceMaterialized(
+          id: id,
+          deviceId: tx.deviceId,
+          recordedAt: now,
+          ruleId: ruleId,
+          occurrences: [
+            PlanRecurrenceOccurrence(
+              index: 0,
+              key: '$ruleId:${start.toIso8601String().substring(0, 10)}',
+              nodeId: node.id,
+              period: node.period,
+            ),
+          ],
+        ),
+      );
+    });
+    await PlanRecurrenceUseCase(session: session).materialize(
+      MaterializePlanRecurrence(ruleId: ruleId, throughDay: _today()),
+    );
+    await _recordResolved(LegacyPlanSourceKind.budgetNode, node.id, ruleId);
+  }
+
+  /// 旧预算的期间（含首尾）能对上哪种标准周期。
+  PlanRecurrenceUnit? _budgetNodeUnit(PlanBudgetPeriod period) {
+    final end = period.end;
+    if (end == null) return null;
+    final start = planBudgetDay(period.start);
+    final last = planBudgetDay(end);
+    if (last == start) return PlanRecurrenceUnit.day;
+    if (last == DateTime(start.year, start.month, start.day + 6)) {
+      return PlanRecurrenceUnit.week;
+    }
+    DateTime dayBefore(DateTime value) =>
+        DateTime(value.year, value.month, value.day - 1);
+    if (last == dayBefore(_addMonthsClamped(start, 1))) {
+      return PlanRecurrenceUnit.month;
+    }
+    if (last == dayBefore(_addMonthsClamped(start, 3))) {
+      return PlanRecurrenceUnit.quarter;
+    }
+    if (last == dayBefore(_addMonthsClamped(start, 12))) {
+      return PlanRecurrenceUnit.year;
+    }
+    return null;
+  }
+
   String? _planPendingReason(Plan plan) {
     final spec = plan.spec;
     if (plan.closed) return '已关闭计划保留为历史，不自动重开';
@@ -691,4 +833,12 @@ final class PlanMigrationUseCase {
     BudgetPeriodUnit.quarter => PlanRecurrenceUnit.quarter,
     BudgetPeriodUnit.year => PlanRecurrenceUnit.year,
   };
+}
+
+DateTime _addMonthsClamped(DateTime from, int months) {
+  final total = from.month - 1 + months;
+  final year = from.year + total ~/ 12;
+  final month = total % 12 + 1;
+  final lastDay = DateTime(year, month + 1, 0).day;
+  return DateTime(year, month, from.day > lastDay ? lastDay : from.day);
 }

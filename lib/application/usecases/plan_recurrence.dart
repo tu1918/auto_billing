@@ -250,6 +250,21 @@ final class PlanRecurrenceUseCase {
     return created;
   }
 
+  /// 把未停止的预算规则截至 [day] 的期次补齐物化。
+  ///
+  /// 预算列表与首页只读已物化的节点：跨月后当期预算还没有节点，读取前先
+  /// 调这里。已有期次按 key 去重，重复调用不会重复生成。
+  Future<int> materializeBudgetOccurrencesThrough(DateTime day) async {
+    var created = 0;
+    for (final rule in session.planRecurrences.activeRules) {
+      if (rule.defaults.usage != PlanUsage.budget) continue;
+      created += await materialize(
+        MaterializePlanRecurrence(ruleId: rule.id, throughDay: day),
+      );
+    }
+    return created;
+  }
+
   /// 把截至 [throughDay] 开始且尚未生成的期次一次物化为普通预算节点。
   Future<int> materialize(MaterializePlanRecurrence command) async {
     var createdCount = 0;

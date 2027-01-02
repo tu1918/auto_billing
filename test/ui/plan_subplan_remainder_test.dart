@@ -152,4 +152,40 @@ void main() {
     expect(view.byId(rootId)!.amountCents, 100000);
     expect(diagnosePlanBudget(view), isEmpty);
   });
+
+  test('子预算超过父预算剩余额度时拒绝，父预算总额不变', () async {
+    final (session, _) = await planningSession(now: DateTime(2026, 12, 15));
+    final rootId = await createExpenseBudgetTree(
+      session: session,
+      title: '12 月支出预算',
+      period: _december(),
+      totalCents: 100000,
+      ownCents: 100000,
+      items: const [],
+    );
+    await addSubPlan(
+      session: session,
+      parentId: rootId,
+      title: '交通',
+      amountCents: 20000,
+      start: DateTime(2026, 12, 1),
+      end: DateTime(2026, 12, 31),
+    );
+
+    await expectLater(
+      addSubPlan(
+        session: session,
+        parentId: rootId,
+        title: '餐饮',
+        amountCents: 90000,
+        start: DateTime(2026, 12, 1),
+        end: DateTime(2026, 12, 31),
+      ),
+      throwsArgumentError,
+    );
+    final view = session.planBudgetView;
+    expect(view.byId(rootId)!.amountCents, 100000);
+    expect(view.allocatedByParent(rootId), 100000);
+    expect(diagnosePlanBudget(view), isEmpty);
+  });
 }
